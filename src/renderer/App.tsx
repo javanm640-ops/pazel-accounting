@@ -11,61 +11,58 @@ import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 
 type Sub = { label: string; page: string; intent?: string };
-type NavItem = { key: string; num: string; label: string; icon: string; badge?: string; subs: Sub[] };
+type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
 const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'اصلی', items: [
-    { key: 'dashboard', num: '01', label: 'داشبورد', icon: 'dashboard', subs: [
-      { label: 'خلاصه عملکرد', page: 'dashboard' },
-      { label: 'کالاهای کم‌موجودی', page: 'warehouse', intent: 'low-stock' },
-    ] },
+    { key: 'dashboard', label: 'داشبورد', icon: 'dashboard', subs: [] },
   ] },
   { title: 'عملیات فروشگاه', items: [
-    { key: 'sale', num: '02', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
+    { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
       { label: 'فاکتور جدید', page: 'sale' },
       { label: 'اسناد فروش و مرجوعی', page: 'ledger' },
     ] },
-    { key: 'purchase', num: '03', label: 'خرید', icon: 'buy', subs: [
+    { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
       { label: 'فاکتور خرید جدید', page: 'purchase' },
       { label: 'اسناد خرید', page: 'ledger' },
     ] },
-    { key: 'products', num: '04', label: 'کالاها', icon: 'box', subs: [
+    { key: 'products', label: 'کالاها', icon: 'box', subs: [
       { label: 'فهرست کالاها', page: 'products' },
       { label: 'کالای جدید', page: 'products', intent: 'new-product' },
     ] },
-    { key: 'warehouse', num: '05', label: 'انبار', icon: 'warehouse', subs: [
+    { key: 'warehouse', label: 'انبار', icon: 'warehouse', subs: [
       { label: 'موجودی انبار', page: 'warehouse', intent: 'all-stock' },
       { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock' },
     ] },
-    { key: 'parties', num: '06', label: 'مشتریان و تأمین‌کنندگان', icon: 'users', subs: [
+    { key: 'parties', label: 'مشتریان و تأمین‌کنندگان', icon: 'users', subs: [
       { label: 'مشتریان', page: 'parties', intent: 'customers' },
       { label: 'تأمین‌کنندگان', page: 'parties', intent: 'suppliers' },
       { label: 'مشتری جدید', page: 'parties', intent: 'new-customer' },
     ] },
   ] },
   { title: 'مالی', items: [
-    { key: 'payments', num: '07', label: 'دریافت و پرداخت', icon: 'wallet', subs: [
+    { key: 'payments', label: 'دریافت و پرداخت', icon: 'wallet', subs: [
       { label: 'دریافت‌ها', page: 'payments', intent: 'receipts' },
       { label: 'پرداخت‌ها و هزینه‌ها', page: 'payments', intent: 'payments' },
       { label: 'ثبت هزینه', page: 'payments', intent: 'expense' },
     ] },
-    { key: 'cheques', num: '08', label: 'چک‌ها', icon: 'cheque', subs: [
+    { key: 'cheques', label: 'چک‌ها', icon: 'cheque', subs: [
       { label: 'همه چک‌ها', page: 'cheques', intent: 'all-cheques' },
       { label: 'در انتظار پاس شدن', page: 'cheques', intent: 'due-cheques' },
       { label: 'ثبت چک جدید', page: 'cheques', intent: 'new-cheque' },
     ] },
-    { key: 'ledger', num: '09', label: 'حسابداری', icon: 'book', subs: [
+    { key: 'ledger', label: 'حسابداری', icon: 'book', subs: [
       { label: 'دفتر کل و معین', page: 'ledger' },
       { label: 'تراز آزمایشی', page: 'ledger' },
       { label: 'سند برگشتی', page: 'ledger' },
     ] },
-    { key: 'reports', num: '10', label: 'گزارش‌ها', icon: 'chart', subs: [
+    { key: 'reports', label: 'گزارش‌ها', icon: 'chart', subs: [
       { label: 'فروش و سود', page: 'reports' },
       { label: 'پرفروش‌ترین کالاها', page: 'reports' },
       { label: 'بدهی مشتریان و تأمین‌کنندگان', page: 'parties', intent: 'customers' },
     ] },
   ] },
   { title: 'سیستم', items: [
-    { key: 'settings', num: '11', label: 'تنظیمات', icon: 'settings', subs: [
+    { key: 'settings', label: 'تنظیمات', icon: 'settings', subs: [
       { label: 'کاربران سیستم', page: 'settings' },
       { label: 'بررسی به‌روزرسانی', page: 'settings' },
       { label: 'امنیت و وضعیت برنامه', page: 'settings' },
@@ -180,14 +177,13 @@ export default function App() {
               <div key={item.key} className="nav-group">
                 <button className={`nav-item ${page === item.key ? 'active' : ''}`}
                   onClick={() => { setPage(item.key); setActiveSub(''); setOpenMenu(openMenu === item.key ? null : item.key); }}
-                  title={`${item.num} ${item.label}`} aria-expanded={openMenu === item.key}>
-                  <span className="nav-num">{item.num}</span>
+                  title={item.label} aria-expanded={openMenu === item.key}>
                   <Icon name={item.icon} size={20} />
                   <span className="nav-label">{item.label}</span>
                   {item.badge && <span className="nav-badge">{item.badge}</span>}
-                  <span className={`nav-chev ${openMenu === item.key ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>
+                  {item.subs.length > 0 && <span className={`nav-chev ${openMenu === item.key ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>}
                 </button>
-                {!collapsed && openMenu === item.key && (
+                {!collapsed && openMenu === item.key && item.subs.length > 0 && (
                   <div className="submenu">
                     {item.subs.map(sub => (
                       <button key={sub.label} className={`sub-item ${activeSub === item.key + ':' + sub.label ? 'active' : ''}`}
