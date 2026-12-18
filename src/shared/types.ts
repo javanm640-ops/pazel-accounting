@@ -7,4 +7,4 @@ export interface DocLineInput { productId: number; qty: number; unitPriceRials?:
 export interface PaymentInput { method: Exclude<PaymentMethod, 'credit'>; amountRials: number; bankAccountId?: number; }
 export interface SaleInput { customerId?: number | null; dateIso?: string; lines: DocLineInput[]; discountPercentBp?: number; discountAmountRials?: number; shippingRials?: number; payments?: PaymentInput[]; note?: string; }
 export interface PurchaseInput { supplierId: number; dateIso?: string; lines: DocLineInput[]; freightRials?: number; payments?: PaymentInput[]; cheque?: { bankAccountId: number; chequeNumber: string; dueDateIso: string; amountRials: number }; note?: string; }
-export interface ReturnInput { originalDocumentId: number; dateIso?: string; lines: { productId: number; qty: number }[]; payments?: PaymentInput[]; note?: string; }
+export interface ReturnInput { originalDocumentId: number; dateIso?: string; lines: { productId: number; qty: number; condition?: 'sellable' | 'defective' }[]; payments?: PaymentInput[]; note?: string; }

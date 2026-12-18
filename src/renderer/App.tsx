@@ -3,6 +3,7 @@ import { api, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard, Reports } from './pages/Dashboard';
 import { PurchasePage, ReceiptPreview, SalePage } from './pages/Sale';
+import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { ChequesPage, LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
 import { toShamsi } from '../shared/format';
@@ -18,12 +19,10 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'عملیات فروشگاه', items: [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
-      { label: 'فاکتور جدید', page: 'sale' },
-      { label: 'اسناد فروش و مرجوعی', page: 'ledger' },
+      { label: 'برگشت از فروش', page: 'sales-return' },
     ] },
     { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
-      { label: 'فاکتور خرید جدید', page: 'purchase' },
-      { label: 'اسناد خرید', page: 'ledger' },
+      { label: 'برگشت از خرید', page: 'purchase-return' },
     ] },
     { key: 'products', label: 'کالاها', icon: 'box', subs: [
       { label: 'فهرست کالاها', page: 'products' },
@@ -70,7 +69,10 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
 ];
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
-const TITLES: Record<string, string> = Object.fromEntries(NAV.map(i => [i.key, i.label]));
+const TITLES: Record<string, string> = {
+  ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
+  'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید',
+};
 
 export default function App() {
   const [page, setPage] = useState('dashboard');
@@ -180,7 +182,7 @@ export default function App() {
           </div>
         ) : (
           <div key={section.title} className="nav-group">
-            <button className={`nav-item ${section.items.some(i => i.key === page) ? 'active' : ''}`}
+            <button className={`nav-item ${section.items.some(i => i.key === page || i.subs.some(x => x.page === page)) ? 'active' : ''}`}
               onClick={() => setOpenMenu(openMenu === section.title ? null : section.title)}
               title={section.title} aria-expanded={openMenu === section.title}>
               <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'مالی' ? 'wallet' : 'settings'} size={20} />
@@ -190,11 +192,18 @@ export default function App() {
             {!collapsed && openMenu === section.title && (
               <div className="submenu">
                 {section.items.map(item => (
-                  <button key={item.key} className={`sub-item ${page === item.key ? 'active' : ''}`}
-                    onClick={() => { setPage(item.key); setActiveSub(''); }}>
-                    <span className="sub-dot" />{item.label}
-                    {item.badge && <span className="nav-badge">{item.badge}</span>}
-                  </button>))}
+                  <div key={item.key}>
+                    <button className={`sub-item ${page === item.key ? 'active' : ''}`}
+                      onClick={() => { setPage(item.key); setActiveSub(''); }}>
+                      <span className="sub-dot" />{item.label}
+                      {item.badge && <span className="nav-badge">{item.badge}</span>}
+                    </button>
+                    {(item.key === 'sale' || item.key === 'purchase') && item.subs.map(sub => (
+                      <button key={sub.page} className={`sub-item nested ${page === sub.page ? 'active' : ''}`}
+                        onClick={() => { setPage(sub.page); setActiveSub(sub.page); }}>
+                        <Icon name="swap" size={13} />{sub.label}
+                      </button>))}
+                  </div>))}
               </div>)}
           </div>
         ))}
@@ -245,6 +254,8 @@ export default function App() {
           ) : page === 'dashboard' ? <Dashboard s={store} />
             : page === 'sale' ? <SalePage s={store} onDoc={d => { setLastDoc(d); setShowPrint(true); }} />
             : page === 'purchase' ? <PurchasePage s={store} />
+            : page === 'sales-return' ? <ReturnPage s={store} kind="sale" />
+            : page === 'purchase-return' ? <ReturnPage s={store} kind="purchase" />
             : page === 'products' ? <ProductsPage s={store} intent={intent} />
             : page === 'warehouse' ? <ProductsPage s={store} warehouseOnly intent={intent} />
             : page === 'parties' ? <PartiesPage s={store} intent={intent} />

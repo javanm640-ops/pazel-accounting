@@ -189,8 +189,10 @@ export class AccountingService {
       if (!orig) throw new Error('original document not found');
       const expected = kind === 'sales_return' ? 'sale' : 'purchase';
       if (orig.doc_type !== expected) throw new Error(`return must reference a ${expected} document`);
-      let total = 0; let costTotal = 0;
+      if (!input.lines.length) throw new Error('return needs at least one line');
+      let total = 0; let costTotal = 0; let defectiveCost = 0;
       const rows = input.lines.map(l => {
+        if (!(l.qty > 0)) throw new Error('return qty must be positive');
         const ol = this.one('SELECT * FROM document_lines WHERE document_id=? AND product_id=?', orig.id, l.productId);
         if (!ol) throw new Error('product not on original document');
         const already = Number(this.one(`SELECT COALESCE(SUM(dl.qty),0) q FROM document_lines dl JOIN documents d ON d.id=dl.document_id
@@ -201,7 +203,10 @@ export class AccountingService {
         const amount = Math.round((ol.net_rials * l.qty) / ol.qty);
         const cost = Math.round((ol.cost_rials * l.qty) / ol.qty);
         total += amount; costTotal += cost;
-        return { p, qty: l.qty, price: ol.unit_price_rials, amount, cost };
+        // کالای معیوب برگشتی از فروش به موجودی قابل فروش برنمی‌گردد.
+        const defective = kind === 'sales_return' && l.condition === 'defective';
+        if (defective) defectiveCost += cost;
+        return { p, qty: l.qty, price: ol.unit_price_rials, amount, cost, defective };
       });
       const payments = input.payments ?? [];
       const paid = payments.reduce((s, p) => s + p.amountRials, 0);
@@ -211,10 +216,12 @@ export class AccountingService {
       for (const r of rows) {
         const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials) VALUES (?,?,?,?,?,0,?,?)',
           docId, r.p.id, r.qty, r.price, r.amount, r.amount, r.cost);
-        const sign = kind === 'sales_return' ? 1 : -1;
-        const moveAmount = kind === 'sales_return' ? r.cost : -r.cost;
-        this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
-          r.p.id, docId, lineId, sign * r.qty, r.qty ? Math.round((r.cost * COST_SCALE) / r.qty) : 0, moveAmount, kind);
+        if (!r.defective) {
+          const sign = kind === 'sales_return' ? 1 : -1;
+          const moveAmount = kind === 'sales_return' ? r.cost : -r.cost;
+          this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
+            r.p.id, docId, lineId, sign * r.qty, r.qty ? Math.round((r.cost * COST_SCALE) / r.qty) : 0, moveAmount, kind);
+        }
       }
       this.recordPayments(docId, orig.party_type, orig.party_id, date, payments);
       const jl: JLine[] = [];
@@ -225,7 +232,10 @@ export class AccountingService {
           if (!orig.party_id) throw new Error('unpaid sales return needs original customer');
           jl.push({ account: '1030', tafziliType: 'customer', tafziliId: orig.party_id, credit: remainder });
         }
-        jl.push({ account: '1040', debit: costTotal }, { account: '5010', credit: costTotal });
+        // بخش سالم به انبار برمی‌گردد؛ بهای بخش معیوب ضایعات می‌شود، نه موجودی.
+        if (costTotal - defectiveCost > 0) jl.push({ account: '1040', debit: costTotal - defectiveCost });
+        if (defectiveCost > 0) jl.push({ account: '6030', debit: defectiveCost });
+        jl.push({ account: '5010', credit: costTotal });
       } else {
         for (const p of payments) jl.push({ ...this.paymentAccount(p), debit: p.amountRials });
         if (remainder > 0) jl.push({ account: '2010', tafziliType: 'supplier', tafziliId: orig.party_id, debit: remainder });

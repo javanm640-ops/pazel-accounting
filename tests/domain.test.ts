@@ -46,6 +46,15 @@ describe('stock + weighted average', () => {
     expect(s.stockOf(count.id).qty).toBe(15);
     expect(s.stockOf(count.id).valueRials).toBe(2500); // left at purchase cost 100, not average
   });
+  it('defective sales return does not re-enter sellable stock', () => {
+    const { supplier, customer, count } = setup();
+    s.postPurchase({ supplierId: supplier, lines: [{ productId: count.id, qty: 10, unitPriceRials: 100 }] });
+    const sale = s.postSale({ customerId: customer, lines: [{ productId: count.id, qty: 4 }], payments: [{ method: 'cash', amountRials: 800 }] });
+    s.postSalesReturn({ originalDocumentId: sale, lines: [{ productId: count.id, qty: 1, condition: 'defective' }], payments: [{ method: 'cash', amountRials: 200 }] });
+    expect(s.stockOf(count.id)).toEqual(expect.objectContaining({ qty: 6, valueRials: 600 })); // no restock
+    s.postSalesReturn({ originalDocumentId: sale, lines: [{ productId: count.id, qty: 1, condition: 'sellable' }], payments: [{ method: 'cash', amountRials: 200 }] });
+    expect(s.stockOf(count.id)).toEqual(expect.objectContaining({ qty: 7, valueRials: 700 })); // healthy restocks at original cost
+  });
   it('low stock threshold 2', () => {
     const { supplier, count } = setup();
     s.postPurchase({ supplierId: supplier, lines: [{ productId: count.id, qty: 3, unitPriceRials: 100 }] });
