@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
 import * as path from 'node:path';
 import { openDb } from './db';
 import { AccountingService } from './service';
@@ -33,8 +33,13 @@ function registerIpc(): void {
 }
 
 function createWindow(): void {
+  // اندازهٔ پنجره متناسب با صفحهٔ نمایش: نه بزرگ‌تر از مانیتور، نه آن‌قدر کوچک که صفحه‌ها گیر کنند.
+  const area = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1280, height: 820, title: 'حسابداری پازل سلامتی', autoHideMenuBar: true,
+    width: Math.min(1440, Math.floor(area.width * 0.94)),
+    height: Math.min(920, Math.floor(area.height * 0.94)),
+    minWidth: Math.min(1024, area.width), minHeight: Math.min(640, area.height),
+    center: true, title: 'حسابداری پازل سلامتی', autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,

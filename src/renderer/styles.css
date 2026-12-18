@@ -271,3 +271,87 @@ html[data-theme="dark"] .update-banner{color:var(--ink)}
   body.printing-labels .modal{box-shadow:none;border:0;background:#fff;width:auto;max-height:none}
   body.printing-labels .modal .card-head{display:none}
 }
+
+/* ---- اندازهٔ هوشمند متناسب با صفحهٔ نمایش (بازبینی سراسری) ---- */
+:root{--pad:clamp(8px,1vw,16px);--gap:clamp(8px,.9vw,14px)}
+body{font-size:clamp(13px,11px + .28vw,15px);line-height:1.55}
+.shell{height:100dvh}
+.sidebar{width:clamp(196px,15.5vw,252px);margin:var(--pad) var(--pad) var(--pad) 0;padding:14px 10px}
+.sidebar.collapsed{width:66px}
+.brand{padding-bottom:10px}.brand img{width:38px;height:38px}
+.nav-item{padding:8px 10px;gap:9px}
+.sub-item{padding:6px 9px;font-size:.92em}
+.main{padding:var(--pad);gap:var(--gap);min-width:0}
+.topbar{padding:8px 14px;gap:9px;flex-wrap:wrap}
+.topbar h2{font-size:clamp(15px,1.1vw,18px)}
+.shortcut-strip{padding:5px 8px}
+.shortcut-btn{padding:6px 10px;font-size:.92em}
+.content{overflow-x:hidden;min-width:0;padding-bottom:12px}
+.card{padding:clamp(12px,1.1vw,18px);margin-bottom:var(--gap);min-width:0}
+.card-head{margin-bottom:10px}
+.card-head h3{font-size:clamp(14px,1vw,16px)}
+.grid{gap:var(--gap)}
+.grid.kpi{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.grid.two{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+.grid.sale{grid-template-columns:minmax(0,1fr) clamp(280px,24vw,340px)}
+.kpi-card{padding:14px;margin-bottom:var(--gap)}
+.kpi-icon{width:46px;height:46px;border-radius:14px}
+.kpi-card .value{font-size:clamp(16px,1.2vw,19px)}
+.field{min-width:min(150px,100%)}
+.search-box{min-width:min(220px,100%)}
+.input,select.input,textarea.input{padding:8px 11px;min-width:0}
+.btn{padding:8px 15px;max-width:100%}
+.btn.big{padding:12px;font-size:1.05em}
+.table-wrap{overflow:auto;max-height:min(68dvh,760px);scrollbar-gutter:stable}
+.table{font-size:.94em}
+.table th{position:sticky;top:0;z-index:3;padding:9px 11px}
+.table td{padding:8px 11px}
+.pay-methods{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
+.total-bar{padding:12px 16px;font-size:1.12em;flex-wrap:wrap;gap:8px}
+.receipt{width:min(320px,100%)}
+.label-preview{width:min(230px,100%)}
+.toast{max-width:min(460px,92vw)}
+.update-banner{margin:0;flex-wrap:wrap}
+.suggest-box{min-width:min(320px,82vw);max-width:88vw;max-height:52dvh;overflow-y:auto}
+/* فهرست پیشنهاد کالا نباید زیر جدول بریده شود */
+.table-wrap:has(.suggest-box){overflow:visible;max-height:none}
+img,svg,canvas{max-width:100%}
+/* پنجره‌های بازشونده: سربرگ و دکمهٔ بستن همیشه دیده می‌شوند، بدنه اسکرول می‌خورد */
+.modal-back{padding:clamp(8px,2vh,18px);place-items:center}
+.modal{width:min(560px,100%);max-height:calc(100dvh - 20px);padding:0;display:flex;flex-direction:column;overflow:hidden}
+.modal.wide{width:min(880px,100%)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto;
+  padding:14px 18px 10px;border-bottom:1px solid var(--border-soft)}
+.modal-head h3{font-size:1.05em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal-close{flex:0 0 auto}
+.modal-body{overflow-y:auto;overflow-x:hidden;padding:14px 18px 18px;min-height:0;scrollbar-gutter:stable}
+.modal-body .row.end,.modal-body .row:last-child{flex-wrap:wrap}
+/* صفحه‌های کوچک‌تر: منو خودکار جمع، فاصله‌ها کمتر */
+@media(max-width:1240px){
+  .topbar .chip{display:none}
+  .topbar .chip:last-of-type{display:inline-flex}
+}
+@media(max-width:1180px){
+  .sidebar{width:68px;padding:12px 8px}
+  .sidebar .nav-label,.sidebar .brand-text,.sidebar .side-foot,.sidebar .nav-section-title,
+  .sidebar .nav-badge,.sidebar .nav-chev,.sidebar .nav-num,.sidebar .submenu{display:none}
+  .sidebar .nav-item{justify-content:center;padding:9px 5px}
+  .brand{justify-content:center;padding-inline:0}
+  .grid.sale{grid-template-columns:1fr}
+}
+@media(max-width:860px){
+  .sidebar{width:58px;margin:8px 8px 8px 0;border-radius:16px}
+  .main{padding:8px;gap:8px}
+  .user-chip>div:last-child{display:none}
+  .topbar .chip{display:none!important}
+  .pay-methods{grid-template-columns:repeat(2,1fr)}
+  .tabs{flex-wrap:wrap;border-radius:14px}
+  .modal-head,.modal-body{padding-inline:13px}
+}
+@media(max-height:820px){
+  .card{padding:12px}.kpi-card{padding:11px}.kpi-icon{width:40px;height:40px}
+  .brand{padding-bottom:6px}.nav-item{padding:7px 10px}
+  .topbar{padding:6px 12px}.shortcut-btn{padding:5px 9px}
+  .table td{padding:7px 10px}.empty{padding:20px 10px}
+}
+@media print{.modal{max-height:none;overflow:visible}.modal-body{overflow:visible}}

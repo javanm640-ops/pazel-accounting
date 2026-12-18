@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { fmtInput, parseTomanToRials } from './api';
 
 const paths: Record<string, string> = {
@@ -63,11 +63,18 @@ export function Field({ label, children }: any) {
 }
 
 export function Modal({ title, onClose, children, wide }: any) {
+  // Esc همیشه پنجره را می‌بندد تا هیچ پنجره‌ای گیر نکند.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
   return (
     <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal glass-strong ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}>
-        <div className="card-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="بستن"><Icon name="x" size={18} /></button></div>
-        {children}
+      <div className={`modal glass-strong ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head"><h3>{title}</h3>
+          <button className="icon-btn modal-close" onClick={onClose} aria-label="بستن" title="بستن (Esc)"><Icon name="x" size={18} /></button></div>
+        <div className="modal-body">{children}</div>
       </div>
     </div>
   );
