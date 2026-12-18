@@ -163,12 +163,14 @@ describe('complete party profile + quick purchase master data', () => {
     old.exec(`CREATE TABLE suppliers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT, address TEXT, national_id TEXT, economic_code TEXT, credit_limit_rials INTEGER NOT NULL DEFAULT 0);
       INSERT INTO suppliers(name,phone) VALUES ('تأمین‌کننده قدیمی','0513');`);
     old.close();
-    const svc = new AccountingService(openDb(file));
+    const db = openDb(file);
+    const svc = new AccountingService(db);
     const rows = svc.listSuppliers();
     expect(rows).toHaveLength(1);
     expect(rows[0].name).toBe('تأمین‌کننده قدیمی');
     expect(rows[0].party_type).toBe('individual');
     expect(rows[0].active).toBe(1);
+    db.close(); // Windows cannot delete an open SQLite file (EPERM in CI)
     fs.rmSync(file, { force: true });
   });
 });

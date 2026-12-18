@@ -247,17 +247,20 @@ describe('phase6: reports + adjustment', () => {
     const { DatabaseSync } = await import('node:sqlite');
     const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
     const file = path.join(os.tmpdir(), `pazel-old2-${Date.now()}.sqlite`);
-    const svc1 = new AccountingService(openDb(file));
+    const db1 = openDb(file);
+    const svc1 = new AccountingService(db1);
     const sup = svc1.createSupplier({ name: 'قدیمی' });
     const prod = svc1.createProduct({ name: 'کالا', barcode: '77', unit: 'count', storePriceRials: 2000, sitePriceRials: 2000 });
     svc1.postPurchase({ supplierId: sup, lines: [{ productId: prod.id, qty: 5, unitPriceRials: 1000 }] });
     // simulate old check constraint by checking data survives reopen + new tables exist
-    const svc2 = new AccountingService(openDb(file));
+    const db2 = openDb(file);
+    const svc2 = new AccountingService(db2);
     expect(svc2.stockOf(prod.id).qty).toBe(5);
     expect(svc2.partyBalance('supplier', sup)).toBe(5000);
     expect(svc2.listBanks().length).toBeGreaterThan(20);
     expect(svc2.findProducts('77')).toHaveLength(1);
     void DatabaseSync;
+    db1.close(); db2.close(); // Windows cannot delete an open SQLite file (EPERM in CI)
     fs.rmSync(file, { force: true });
   });
 });
