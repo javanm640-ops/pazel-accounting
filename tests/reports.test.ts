@@ -132,7 +132,7 @@ describe('گزارش چک: دادهٔ قبلی/ناقص نباید صفحه را
   });
 });
 
-import { asArray, normalizeDashboardCards, normalizeReportData, REPORT_KEYS } from '../src/shared/reportRows';
+import { asArray, normalizeDashboardCards, normalizeReportData, normalizeStoreData, STORE_LIST_FIELDS, REPORT_KEYS } from '../src/shared/reportRows';
 describe('محافظ .map: هر گزارش با دادهٔ خالی/ناقص/اشتباه کرش نمی‌کند', () => {
   const partials: any[] = [undefined, null, {}, [], { rows: undefined }, { rows: 'x' }, 'متن', 42,
     { dash: undefined, bounced: undefined, overdue: undefined, waste: undefined, discrepancies: undefined,
@@ -178,5 +178,25 @@ describe('برگشتی: گزارشات ← خرید به تفکیک کالا', (
     }
     const ok = normalizeReportData('purchase-by-product', [{ id: 1, name: 'عسل', qty: 2, net: 1000, vat: 0 }]);
     expect(ok.map((r: any) => r.name)).toEqual(['عسل']);
+  });
+});
+
+describe('برگشتی: کرش ReportsPage با فیلدهای undefined استور (v0.5.4)', () => {
+  it('normalizeStoreData همه فیلدهای فهرستی undefined را فهرست خالی می‌کند', () => {
+    const st = normalizeStoreData({ suppliers: undefined, products: null, cheques: 'x', stats: undefined });
+    for (const f of STORE_LIST_FIELDS) {
+      expect(Array.isArray(st[f])).toBe(true);
+      expect(() => st[f].map((x: any) => x.id)).not.toThrow();
+      expect(st[f].length).toBe(0);
+    }
+    expect(st.stats).toEqual({});
+    const ok = normalizeStoreData({ suppliers: [{ id: 1, name: 'الف' }] });
+    expect(ok.suppliers.map((x: any) => x.name)).toEqual(['الف']);
+    expect(normalizeStoreData(undefined).products).toEqual([]);
+  });
+  it('داده گزارش با statement/payments/cheques undefined قابل map است', () => {
+    const d = normalizeReportData('supplier-statement', { supplier: undefined });
+    for (const f of ['statement', 'purchases', 'payments', 'cheques'])
+      expect(() => d[f].map((x: any) => x)).not.toThrow();
   });
 });

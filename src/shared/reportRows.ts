@@ -95,3 +95,13 @@ export function normalizeReportData(key: string, data: any): any {
   const d = normalizeReportDataInner(key, data);
   return d && typeof d === 'object' && !Array.isArray(d) ? sanitizeArrayFields(d) : d;
 }
+
+/** استور رابط: هر فیلد فهرستیِ undefined/ناقص در مبدأ فهرست خالی می‌شود تا هیچ صفحه‌ای روی `.map` نیفتد. */
+export const STORE_LIST_FIELDS = ['products', 'customers', 'suppliers', 'banks', 'cheques', 'alerts',
+  'lowStock', 'series', 'users', 'payments', 'journal', 'documents'] as const;
+export function normalizeStoreData(data: any): Record<string, any> {
+  const d = asObject(data);
+  const out: Record<string, any> = { ...d, stats: asObject(d.stats) };
+  for (const f of STORE_LIST_FIELDS) out[f] = asArray(d[f]);
+  return out;
+}

@@ -174,7 +174,7 @@ export function PurchaseInvoicesPage({ s }: { s: Store }) {
           <SearchBox value={q} onChange={setQ} placeholder="جست‌وجوی شماره فاکتور یا کالا یا تأمین‌کننده…" />
           <select className="input" style={{ maxWidth: 220 }} value={supplierId} onChange={e => setSupplierId(+e.target.value)}>
             <option value={0}>همه تأمین‌کنندگان</option>
-            {s.suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+            {asArray(s?.suppliers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
           <select className="input" style={{ maxWidth: 180 }} value={status} onChange={e => setStatus(e.target.value)}>
             <option value="all">همه وضعیت‌های سند</option>
@@ -226,7 +226,7 @@ export function DashboardCards({ s }: { s: Store }) {
       <div className="grid two">
         <Card title="چک‌های سررسید نزدیک" icon="cheque"
           action={<button className="btn ghost" onClick={() => goReport('cheque-due')}>همه سررسیدها</button>}>
-          {cards.nearCheques.length ? <DataTable rows={cards.nearCheques.slice(0, 6)} emptyText="" cols={[
+          {asArray(cards?.nearCheques).length ? <DataTable rows={asArray(cards?.nearCheques).slice(0, 6)} emptyText="" cols={[
             { key: 'num', title: 'شماره چک', render: (c: any) => c.cheque_number },
             { key: 'dir', title: 'نوع', render: (c: any) => c.direction === 'receivable' ? 'دریافتی' : 'پرداختی' },
             { key: 'due', title: 'سررسید', render: (c: any) => c.due_date_iso < todayIso()
@@ -238,7 +238,7 @@ export function DashboardCards({ s }: { s: Store }) {
           action={<button className="btn ghost" onClick={() => goReport('supplier-balances')}>مانده همه</button>}>
           <div className="summary-line"><span>بدهی کل به تأمین‌کنندگان</span>
             <strong><button className="btn ghost" onClick={() => goReport('supplier-balances')}>{faMoney(cards.supplierDebtRials)}</button></strong></div>
-          {cards.supplierDebtors.length ? cards.supplierDebtors.map((d: any) => (
+          {asArray(cards?.supplierDebtors).length ? asArray(cards?.supplierDebtors).map((d: any) => (
             <div key={d.id} className="summary-line"><span>{d.name}</span>
               <button className="btn ghost" onClick={() => s.goIntent?.('reports', 'report:supplier-statement:' + d.id)}>{faMoney(d.balanceRials)}</button></div>
           )) : <Empty text="بدهی به تأمین‌کننده‌ای نیست" />}
@@ -247,14 +247,14 @@ export function DashboardCards({ s }: { s: Store }) {
       <div className="grid two">
         <Card title="کالاهای کمبود" icon="alert"
           action={<button className="btn ghost" onClick={() => goReport('reorder')}>پیشنهاد سفارش</button>}>
-          {cards.lowStock.length ? <DataTable rows={cards.lowStock.slice(0, 6)} emptyText="" cols={[
+          {asArray(cards?.lowStock).length ? <DataTable rows={asArray(cards?.lowStock).slice(0, 6)} emptyText="" cols={[
             { key: 'name', title: 'کالا', render: (p: any) => p.name },
             { key: 'stock', title: 'موجودی', render: (p: any) => <Badge kind="warn">{formatQty(p.stockQty, p.unit)}</Badge> },
             { key: 'min', title: 'حداقل', render: (p: any) => faNum(p.minStock) },
           ]} /> : <Empty text="کالای کمبودی نیست" />}
         </Card>
         <Card title="آخرین اسناد ثبت‌شده" icon="book">
-          {cards.lastDocuments.length ? <DataTable rows={cards.lastDocuments} emptyText="" cols={[
+          {asArray(cards?.lastDocuments).length ? <DataTable rows={asArray(cards?.lastDocuments)} emptyText="" cols={[
             { key: 'doc', title: 'سند', render: (d: any) => <button className="btn ghost" onClick={() => setDetailId(d.id)}>
               {DOC_FA[d.doc_type] ?? d.doc_type} {faNum(d.doc_number)}</button> },
             { key: 'date', title: 'تاریخ', render: (d: any) => toShamsi(d.date_iso) },
@@ -368,9 +368,9 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         case 'cheques-all': return api().listCheques(extra.chequeDir === 'all' ? {} : { direction: extra.chequeDir });
         case 'cheque-due': return { dash: await api().chequeDashboard(), rows: await api().chequeAlerts(30) };
         case 'cheque-bounced': return { bounced: await api().listCheques({ status: 'bounced' }),
-          overdue: (await api().chequeAlerts(0)).filter((c: any) => c.due_date_iso < todayIso()) };
+          overdue: asArray(await api().chequeAlerts(0)).filter((c: any) => c?.due_date_iso < todayIso()) };
         case 'cheque-monthly': return api().chequeMonthlyCommitments();
-        case 'cheque-history': return param ? { cheque: s.cheques.find(c => c.id === param), rows: await api().chequeEvents(param) } : null;
+        case 'cheque-history': return param ? { cheque: asArray(s?.cheques).find((c: any) => c.id === param), rows: await api().chequeEvents(param) } : null;
         case 'stock': case 'inventory-value': return api().inventoryValueReport();
         case 'kardex': return param ? api().productKardex(param, from, to) : null;
         case 'reorder': return api().reorderSuggestions();
@@ -397,13 +397,13 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   const saveCurrent = async () => {
     const name = prompt('نام این گزارش ذخیره‌شده؟', REPORT_TITLES[key] ?? key);
     if (!name) return;
-    const next = [...saved.filter(x => x.name !== name),
+    const next = [...asArray(saved).filter(x => x.name !== name),
       { name, reportKey: key, rangeKey: range.key, from: range.from, to: range.to, param }];
     setSaved(next);
     await s.act(() => api().setSetting('saved_reports', JSON.stringify(next)), 'گزارش در «گزارش‌های من» ذخیره شد');
   };
   const removeSaved = async (name: string) => {
-    const next = saved.filter(x => x.name !== name);
+    const next = asArray(saved).filter(x => x.name !== name);
     setSaved(next);
     await api().setSetting('saved_reports', JSON.stringify(next)).catch(() => {});
   };
@@ -536,7 +536,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
       case 'waste': {
         const rows = [...data.adjustments, ...data.wasteDocs];
         return { rows, empty: 'ضایعات یا تعدیلی در این بازه ثبت نشده است',
-          summary: `ضایعات و کسری انبار: ${money(data.waste.wasteRials)} — مغایرت‌های دریافتی: ${faNum(data.discrepancies.length)} مورد`,
+          summary: `ضایعات و کسری انبار: ${money(data.waste.wasteRials)} — مغایرت‌های دریافتی: ${faNum(asArray(data?.discrepancies).length)} مورد`,
           cols: [
           { key: 'doc', title: 'سند', render: (r: any) => docBtn(r), csv: (r: any) => r.doc_number },
           { key: 'date', title: 'تاریخ', render: (r: any) => toShamsi(r.date_iso), csv: (r: any) => toShamsi(r.date_iso) },
@@ -618,17 +618,17 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   const exportCsv = () => {
     if (!v) return;
     downloadCsv(`pazel-report-${key}.csv`, [
-      v.cols.map((c: any) => c.title + (c.className === 'num-cell' ? ' (تومان)' : '')),
-      ...v.rows.map((r: any) => v.cols.map((c: any) => c.csv ? c.csv(r) : '')),
+      asArray(v?.cols).map((c: any) => c.title + (c.className === 'num-cell' ? ' (تومان)' : '')),
+      ...asArray(v?.rows).map((r: any) => asArray(v?.cols).map((c: any) => c.csv ? c.csv(r) : '')),
     ]);
   };
 
   return (
     <div className="grid" style={{ gridTemplateColumns: '260px 1fr', alignItems: 'start', gap: 14 }}>
       <Card title="گزارشات" icon="chart">
-        {saved.length > 0 && <div style={{ marginBottom: 12 }}>
+        {asArray(saved).length > 0 && <div style={{ marginBottom: 12 }}>
           <h4 style={{ margin: '4px 0 8px' }}>گزارش‌های من</h4>
-          {saved.map(x => <div key={x.name} className="row" style={{ justifyContent: 'space-between' }}>
+          {asArray(saved).map(x => <div key={x.name} className="row" style={{ justifyContent: 'space-between' }}>
             <button className="btn ghost" onClick={() => {
               setKey(x.reportKey); setParam(x.param ?? 0);
               setRange({ key: x.rangeKey, from: x.from, to: x.to });
@@ -660,20 +660,20 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
                 <Field label={key === 'supplier-statement' ? 'تأمین‌کننده' : 'کالا (اختیاری)'}>
                   <select className="input" style={{ minWidth: 220 }} value={param} onChange={e => setParam(+e.target.value)}>
                     <option value={0}>{key === 'supplier-statement' ? 'انتخاب تأمین‌کننده…' : 'همه کالاها'}</option>
-                    {(key === 'supplier-statement' ? s.suppliers : s.products).map((x: any) =>
+                    {asArray(key === 'supplier-statement' ? s?.suppliers : s?.products).map((x: any) =>
                       <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select></Field>)}
               {(key === 'kardex') && (
                 <Field label="کالا"><select className="input" style={{ minWidth: 220 }} value={param}
                   onChange={e => setParam(+e.target.value)}>
                   <option value={0}>انتخاب کالا…</option>
-                  {s.products.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {asArray(s?.products).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select></Field>)}
               {key === 'cheque-history' && (
                 <Field label="چک"><select className="input" style={{ minWidth: 260 }} value={param}
                   onChange={e => setParam(+e.target.value)}>
                   <option value={0}>انتخاب چک…</option>
-                  {s.cheques.map((c: any) => <option key={c.id} value={c.id}>
+                  {asArray(s?.cheques).map((c: any) => <option key={c.id} value={c.id}>
                     {c.direction === 'receivable' ? 'دریافتی' : 'پرداختی'} {c.cheque_number} — {faMoney(c.amount_rials)} — {toShamsi(c.due_date_iso)}</option>)}
                 </select></Field>)}
               {key === 'cheques-all' && (
@@ -704,7 +704,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
                   <div className="summary-line"><span>تأمین‌کننده</span><strong>{data.supplier?.name}</strong></div>
                   <div className="summary-line"><span>مانده حساب (بدهی ما)</span><strong>{money(data.balanceRials)}</strong></div>
                   <h4 style={{ margin: '14px 0 8px' }}>کارنامه حساب</h4>
-                  <DataTable rows={data.statement.map((r: any, i: number) => ({ ...r, id: i }))} emptyText="گردشی ثبت نشده است" cols={[
+                  <DataTable rows={asArray(data?.statement).map((r: any, i: number) => ({ ...r, id: i }))} emptyText="گردشی ثبت نشده است" cols={[
                     { key: 'date', title: 'تاریخ', render: (r: any) => toShamsi(r.date_iso) },
                     { key: 'desc', title: 'شرح', render: (r: any) => r.description },
                     { key: 'doc', title: 'سند', render: (r: any) => r.document_id ? docBtn({ id: r.document_id }, faNum(r.doc_number ?? '')) : '—' },
@@ -713,7 +713,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
                     { key: 'bal', title: 'مانده', className: 'num-cell', render: (r: any) => money(r.balance) },
                   ]} />
                   <h4 style={{ margin: '14px 0 8px' }}>خریدها</h4>
-                  <DataTable rows={data.purchases} emptyText="خریدی از این تأمین‌کننده نیست" cols={[
+                  <DataTable rows={asArray(data?.purchases)} emptyText="خریدی از این تأمین‌کننده نیست" cols={[
                     { key: 'doc', title: 'فاکتور خرید', render: (r: any) => docBtn(r, faNum(r.doc_number)) },
                     { key: 'date', title: 'تاریخ', render: (r: any) => toShamsi(r.date_iso) },
                     { key: 'total', title: 'مبلغ کل', className: 'num-cell', render: (r: any) => money(r.total_rials) },
@@ -721,14 +721,14 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
                     { key: 'st', title: 'تسویه', render: (r: any) => payBadge(r.balance.status) },
                   ]} />
                   <h4 style={{ margin: '14px 0 8px' }}>پرداخت‌ها و چک‌ها</h4>
-                  <p className="muted">پرداخت‌ها: {data.payments.length ? data.payments.map((p: any) =>
+                  <p className="muted">پرداخت‌ها: {asArray(data?.payments).length ? asArray(data?.payments).map((p: any) =>
                     `${toShamsi(p.date_iso)} ${METHOD_FA[p.method] ?? p.method} ${money(p.amount_rials)}`).join(' — ') : '—'}</p>
-                  <p className="muted">چک‌ها: {data.cheques.length ? data.cheques.map((c: any) =>
+                  <p className="muted">چک‌ها: {asArray(data?.cheques).length ? asArray(data?.cheques).map((c: any) =>
                     `${c.cheque_number} ${money(c.amount_rials)} سررسید ${toShamsi(c.due_date_iso)} (${CHEQUE_STATUS_FA[c.status] ?? c.status})`).join(' — ') : '—'}</p>
                 </div>) : <Empty text="تأمین‌کننده را انتخاب کنید تا کارنامه‌اش بیاید" />)
               : v ? <>
                   {v.summary && <p className="chip" style={{ marginBottom: 10 }}>{v.summary}</p>}
-                  <DataTable rows={v.rows} emptyText={v.empty} cols={v.cols}
+                  <DataTable rows={asArray(v?.rows)} emptyText={v.empty} cols={asArray(v?.cols)}
                     onRowDoubleClick={(r: any) => { if (r.document_id || r.doc_type) setDetailId(r.id ?? r.document_id); }} />
                 </>
               : <Empty text={key === 'kardex' ? 'کالا را انتخاب کنید تا کارتکسش بیاید'

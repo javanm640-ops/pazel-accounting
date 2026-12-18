@@ -12,6 +12,7 @@ import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
 import { AllocationCard, ChequesFullPage, RemindersCard, SettingsExtra } from './pages/Modules';
 import { toShamsi } from '../shared/format';
 import { APP_VERSION, versionLabel } from './buildInfo';
+import { normalizeStoreData } from '../shared/reportRows';
 import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 
@@ -111,7 +112,7 @@ export default function App() {
         api().listCheques(), api().chequeAlerts(7), api().lowStock(), api().dashboardStats(),
         api().salesSeries(30), api().listUsers(), api().listPayments(300), api().journalList(500), api().listDocuments(100),
       ]);
-    setData({ products: asArray(products), customers: asArray(customers), suppliers: asArray(suppliers), banks: asArray(banks), cheques: asArray(cheques), alerts: asArray(alerts), lowStock: asArray(lowStock), stats: stats ?? {}, series: asArray(series), users: asArray(users), payments: asArray(payments), journal: asArray(journal), documents: asArray(documents) });
+    setData(normalizeStoreData({ products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents }));
   }, []);
 
   useEffect(() => {
