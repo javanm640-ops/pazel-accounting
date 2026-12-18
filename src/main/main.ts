@@ -1,0 +1,41 @@
+import { app, BrowserWindow, ipcMain } from 'electron';
+import * as path from 'node:path';
+import { openDb } from './db';
+import { AccountingService } from './service';
+
+let service: AccountingService;
+
+function registerIpc(): void {
+  const methods = [
+    'listProducts', 'createProduct', 'listCustomers', 'createCustomer', 'listSuppliers', 'createSupplier',
+    'listBankAccounts', 'postSale', 'postPurchase', 'postSalesReturn', 'postPurchaseReturn', 'reverseDocument',
+    'issueCheque', 'payCheque', 'listCheques', 'chequeAlerts', 'recordExpense', 'recordPartyPayment',
+    'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
+  ] as const;
+  for (const m of methods) {
+    ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));
+  }
+}
+
+function createWindow(): void {
+  const win = new BrowserWindow({
+    width: 1280, height: 820, title: 'حسابداری پازل سلامتی',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+    },
+  });
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) void win.loadURL(devUrl);
+  else void win.loadFile(path.join(__dirname, '../renderer/index.html'));
+}
+
+app.whenReady().then(() => {
+  const dbPath = process.env.PAZEL_DB_PATH ?? path.join(app.getPath('userData'), 'pazel-accounting.sqlite');
+  service = new AccountingService(openDb(dbPath));
+  if (process.env.PAZEL_SEED === '1') service.seedDemo();
+  registerIpc();
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

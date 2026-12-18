@@ -1,0 +1,21 @@
+* { box-sizing: border-box; font-family: Tahoma, 'Segoe UI', sans-serif; }
+body { margin: 0; background: #f4f6f4; color: #1c2b21; direction: rtl; }
+header { background: #059669; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
+nav { display: flex; gap: 8px; padding: 10px 20px; flex-wrap: wrap; }
+nav button, button.primary { background: #fff; border: 1px solid #059669; color: #047857; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+nav button.active, button.primary { background: #059669; color: #fff; }
+main { padding: 0 20px 30px; }
+.card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+table { width: 100%; border-collapse: collapse; }
+th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: right; }
+input, select { padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; margin: 4px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.alert { background: #fef3c7; border: 1px solid #d97706; padding: 10px; border-radius: 8px; margin-bottom: 10px; }
+.error { background: #fee2e2; border: 1px solid #dc2626; padding: 10px; border-radius: 8px; }
+.receipt { width: 300px; margin: auto; background: #fff; border: 1px dashed #999; padding: 14px; font-size: 13px; }
+.receipt h3 { text-align: center; margin: 4px 0; }
+.label { width: 220px; margin: 12px auto; background: #fff; border: 1px solid #999; text-align: center; padding: 8px; }
+.label .brand { background: #111; color: #fff; font-weight: bold; padding: 4px; }
+.barcode { display: flex; justify-content: center; gap: 2px; margin: 8px 0; direction: ltr; }
+.barcode span { background: #111; height: 42px; }
+@media print { header, nav, .noprint { display: none; } body { background: #fff; } }
