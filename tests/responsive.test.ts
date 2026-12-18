@@ -14,7 +14,11 @@ describe('responsive sizing', () => {
   });
   it('modal never traps user: sticky head, scrolling body, Esc close', () => {
     expect(css).toContain('.modal-body{overflow-y:auto');
-    expect(css).toContain('max-height:calc(100dvh - 20px)');
+    expect(css).toContain('max-height:calc(100dvh - 32px)');
+    expect(css).toContain('.modal-back{display:flex;padding:16px;overflow-y:auto;z-index:200}');
+    expect(css).toContain('margin:auto');
+    expect(ui).toContain('createPortal(');
+    expect(ui).toContain('document.body');
     expect(ui).toContain("e.key === 'Escape'");
     expect(ui).toContain('modal-close');
   });

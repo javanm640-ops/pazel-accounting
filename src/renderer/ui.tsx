@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { fmtInput, parseTomanToRials } from './api';
 
 const paths: Record<string, string> = {
@@ -69,14 +70,15 @@ export function Modal({ title, onClose, children, wide }: any) {
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, [onClose]);
-  return (
+  // پورتال به بدنهٔ سند: پنجره داخل کارت شیشه‌ای (backdrop-filter) گیر نمی‌کند و همیشه کل صفحه را می‌پوشاند.
+  return createPortal(
     <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`modal glass-strong ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head"><h3>{title}</h3>
           <button className="icon-btn modal-close" onClick={onClose} aria-label="بستن" title="بستن (Esc)"><Icon name="x" size={18} /></button></div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </div>, document.body,
   );
 }
 

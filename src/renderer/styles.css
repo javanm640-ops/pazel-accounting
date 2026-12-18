@@ -317,15 +317,16 @@ body{font-size:clamp(13px,11px + .28vw,15px);line-height:1.55}
 .table-wrap:has(.suggest-box){overflow:visible;max-height:none}
 img,svg,canvas{max-width:100%}
 /* پنجره‌های بازشونده: سربرگ و دکمهٔ بستن همیشه دیده می‌شوند، بدنه اسکرول می‌خورد */
-.modal-back{padding:clamp(8px,2vh,18px);place-items:center}
-.modal{width:min(560px,100%);max-height:calc(100dvh - 20px);padding:0;display:flex;flex-direction:column;overflow:hidden}
+.modal-back{display:flex;padding:16px;overflow-y:auto;z-index:200}
+.modal{width:min(560px,100%);max-height:calc(100dvh - 32px);margin:auto;padding:0;display:flex;flex-direction:column;overflow:hidden;flex:0 1 auto}
 .modal.wide{width:min(880px,100%)}
-.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto;
+.modal-head{position:sticky;top:0;z-index:2;background:inherit;display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto;
   padding:14px 18px 10px;border-bottom:1px solid var(--border-soft)}
 .modal-head h3{font-size:1.05em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .modal-close{flex:0 0 auto}
 .modal-body{overflow-y:auto;overflow-x:hidden;padding:14px 18px 18px;min-height:0;scrollbar-gutter:stable}
 .modal-body .row.end,.modal-body .row:last-child{flex-wrap:wrap}
+.modal-body>.row.end:last-child{position:sticky;bottom:-18px;padding:10px 0 2px;background:linear-gradient(transparent,var(--glass-strong,#fff) 35%)}
 /* صفحه‌های کوچک‌تر: منو خودکار جمع، فاصله‌ها کمتر */
 @media(max-width:1240px){
   .topbar .chip{display:none}
