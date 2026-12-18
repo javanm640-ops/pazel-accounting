@@ -69,10 +69,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "حسابداری پازل سلامتی",
       "installerLanguages": [
-        "fa_IR",
         "en_US"
       ],
-      "language": "1065",
       "deleteAppDataOnUninstall": false
     }
   }
