@@ -42,10 +42,22 @@ function createWindow(): void {
   });
   win.setMenuBarVisibility(false);
   const devUrl = process.env.VITE_DEV_SERVER_URL;
+  // خطای رابط در ترمینال دیده شود تا صفحهٔ سفید بی‌علت نماند.
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 2) console.error('[رابط]', message);
+  });
+  win.webContents.on('did-fail-load', (_e, code, desc) => {
+    console.error('[بارگذاری ناموفق]', code, desc);
+    if (devUrl) setTimeout(() => { void win.loadURL(devUrl); }, 1000);
+  });
   if (devUrl) void win.loadURL(devUrl);
   else void win.loadFile(path.join(__dirname, '../renderer/index.html'));
 }
 
+if (process.env.VITE_DEV_SERVER_URL) {
+  // کش حالت توسعه جدا از برنامهٔ نصبی باشد تا قفل کش و صفحهٔ سفید پیش نیاید؛ دیتابیس همان قبلی است.
+  app.setPath('sessionData', path.join(app.getPath('userData'), 'dev-session'));
+}
 app.whenReady().then(() => {
   // منوی پیش‌فرض Electron (File/Edit/…) حذف است؛ میان‌برها داخل خود برنامه‌اند.
   Menu.setApplicationMenu(null);

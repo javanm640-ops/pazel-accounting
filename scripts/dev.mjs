@@ -53,7 +53,7 @@ if (!existsSync(path.join(root, 'node_modules', 'vite'))) {
   shutdown(1);
 }
 console.log(`در حال اجرای سرور توسعه روی ${DEV_URL} …`);
-const vite = runNode('node_modules/vite/bin/vite.js', ['--port', String(PORT), '--strictPort']);
+const vite = runNode('node_modules/vite/bin/vite.js', ['--port', String(PORT), '--strictPort', '--force']);
 vite.on('exit', (code) => { if (!shuttingDown) shutdown(code ?? 1); });
 
 if (!(await waitForVite())) {
