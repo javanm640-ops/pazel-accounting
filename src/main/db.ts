@@ -116,7 +116,9 @@ function migrate(db: Db): void {
     module TEXT NOT NULL, action TEXT NOT NULL, PRIMARY KEY(role_id, module, action));
   CREATE INDEX IF NOT EXISTS idx_role_perm ON role_permissions(role_id);
   `);
-  addMissingColumns(db, 'users', { username: 'TEXT', role_id: 'INTEGER', last_activity_at: 'TEXT' });
+  addMissingColumns(db, 'users', { username: 'TEXT', role_id: 'INTEGER', last_activity_at: 'TEXT',
+    max_discount_bp: 'INTEGER NOT NULL DEFAULT 0', max_payment_rials: 'INTEGER NOT NULL DEFAULT 0',
+    max_invoice_rials: 'INTEGER NOT NULL DEFAULT 0' });
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL;');
   addMissingColumns(db, 'suppliers', PARTY_COLUMNS);
   addMissingColumns(db, 'customers', PARTY_COLUMNS);
@@ -264,6 +266,17 @@ function seedReference(db: Db): void {
     if (Number(res.changes) > 0)
       for (const k of flattenPermissions(r.permissions)) { const [m, a] = k.split('.'); insPerm.run(roleId, m, a); }
   }
+  // نام تازهٔ نقش مالک؛ فقط اگر مدیر نام پیش‌فرض قبلی را عوض نکرده باشد.
+  db.prepare("UPDATE roles SET name='مالک سیستم' WHERE key='system_admin' AND name='مدیر سیستم'").run();
+  // مجوزهای حساس برای نقش‌های پیش‌فرضِ موجود، فقط یک بار (ویرایش بعدی مدیر برگردانده نمی‌شود).
+  const rbacMarker = db.prepare("SELECT value FROM settings WHERE key='rbac_sensitive_v1'").get() as any;
+  if (!rbacMarker) {
+    for (const r of DEFAULT_ROLES) {
+      const row = db.prepare('SELECT id FROM roles WHERE key=?').get(r.key) as any;
+      if (row) for (const k of (r.permissions.sensitive ?? [])) insPerm.run(row.id, 'sensitive', k);
+    }
+    db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES ('rbac_sensitive_v1','1')").run();
+  }
   // کاربران قبلی: نام کاربری و نقش تازه از روی نقش قدیمی؛ نام نمایشی همان قبلی می‌ماند.
   const legacyUsers = db.prepare('SELECT id, role, username, role_id FROM users').all() as any[];
   for (const u of legacyUsers) {
@@ -274,7 +287,7 @@ function seedReference(db: Db): void {
 
   const settings: [string, string][] = [
     ['schema_version', '2'], ['price_alert_threshold_bp', '500'], ['cheque_reminder_days', '3'],
-    ['safety_stock_default', '2'], ['vat_default_bp', '0'],
+    ['safety_stock_default', '2'], ['vat_default_bp', '0'], ['auto_lock_minutes', '0'],
     // همگام‌سازی سایت: پیش‌فرض غیرفعال؛ کلید API فقط وقتی کاربر وارد کند ساخته می‌شود.
     ['sync_enabled', '0'], ['sync_base_url', ''], ['sync_cursor', '0'],
     ['sync_last_at', ''], ['sync_last_status', ''], ['sync_last_error', ''], ['sync_last_error_kind', ''],

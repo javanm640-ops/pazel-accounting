@@ -17,7 +17,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
     expect(roles.map((r: any) => r.key)).toEqual(
       expect.arrayContaining(['system_admin', 'financial_manager', 'accountant', 'seller', 'cashier']));
     const admin = roles.find((r: any) => r.key === 'system_admin');
-    expect(admin.permissions).toHaveLength(160); // 16 ماژول × 10 اقدام
+    expect(admin.permissions).toHaveLength(174); // 16 ماژول × 10 اقدام + 14 مجوز حساس
     const st = s.authStatus();
     expect(st.users).toHaveLength(2);
     expect(st.users.every((u: any) => u.role === 'system_admin' && u.username)).toBe(true);
@@ -27,6 +27,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
   it('cashier: sale allowed, purchase/settings/users/reports denied at API level', () => {
     const p = s.createProduct({ name: 'عسل', unit: 'count', storePriceRials: 100000, sitePriceRials: 100000 });
     const sup = s.createSupplier({ name: 'تأمین‌کننده' });
+    s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty: 5, unitPriceRials: 50000 }] });
     makeUser('cashier1', 'cashier');
     expect(() => s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty: 1, unitPriceRials: 50000 }] })).toThrow(/اجازه/);
     expect(() => s.setSetting('cheque_reminder_days', '5')).toThrow(/اجازه/);
@@ -34,7 +35,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
     expect(() => s.listUsers()).toThrow(/اجازه/);
     expect(() => s.purchaseReport()).toThrow(/اجازه/);
     expect(() => s.exportEncryptedBackup('1234')).toThrow(/اجازه/);
-    // فروش مجاز است (موجودی صفر هم سند می‌خورد؛ فقط مجوز سنجیده می‌شود)
+    // فروش عادی با موجودی کافی مجاز است؛ فروش با موجودی منفی مجوز حساس جدا می‌خواهد
     expect(s.postSale({ lines: [{ productId: p.id, qty: 1 }], payments: [{ method: 'cash', amountRials: 100000 }] })).toBeGreaterThan(0);
   });
 

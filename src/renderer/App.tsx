@@ -170,6 +170,16 @@ export default function App() {
   const doLogout = useCallback(async () => {
     try { setAuth(await api().logout()); toast('قفل شد؛ برای ادامه وارد شوید'); } catch (e: any) { toast(e.message, 'err'); }
   }, [toast]);
+  useEffect(() => { // قفل خودکار بعد از بی‌فعالیتی
+    const mins = Number(auth?.autoLockMinutes ?? 0);
+    if (!mins || !auth?.loginRequired || !auth?.currentUser) return;
+    let timer: any;
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => void doLogout(), mins * 60000); };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+    events.forEach(e => window.addEventListener(e, arm, { passive: true }));
+    arm();
+    return () => { clearTimeout(timer); events.forEach(e => window.removeEventListener(e, arm)); };
+  }, [auth?.autoLockMinutes, auth?.loginRequired, auth?.currentUser, doLogout]);
   useEffect(() => { // تم تیره/روشن ذخیره‌شده
     document.documentElement.dataset.theme = localStorage.getItem('pazel.theme') ?? 'light';
     api().getSetting('ui_theme', '').then((v: string) => {
@@ -267,8 +277,7 @@ export default function App() {
   }, [gq, globalSearch]);
 
   if (auth && auth.loginRequired && !auth.currentUser) return (
-    <AuthLogin users={auth.users} version={versionLabel()}
-      onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} toast={toast} />);
+    <AuthLogin onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} toast={toast} />);
 
   return (
     <div className="shell">
@@ -498,31 +507,27 @@ export default function App() {
   );
 }
 
-function AuthLogin({ users, version, onDone, toast }: any) {
-  const [userId, setUserId] = useState(users?.[0]?.id ?? 1);
+function AuthLogin({ onDone, toast }: any) {
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    try { onDone(await api().login(userId, password)); }
-    catch (e: any) { toast(e.message, 'err'); setPassword(''); } finally { setBusy(false); }
+    try { onDone(await api().login(username.trim(), password)); }
+    catch (e: any) { toast('نام کاربری یا رمز اشتباه است', 'err'); setPassword(''); } finally { setBusy(false); }
   };
   return (
     <div className="auth-wrap">
-      <div className="glass auth-card">
+      <div className="glass auth-card auth-card-simple">
         <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
-        <h2>ورود به حسابداری پازل سلامتی</h2>
-        <div className="row" style={{ justifyContent: 'center' }}>
-          {(users ?? []).filter((u: any) => u.active && u.has_password).map((u: any) => (
-            <button key={u.id} className={`btn ${userId === u.id ? 'primary' : 'ghost'}`} onClick={() => setUserId(u.id)}>
-              {u.name} — {ROLE_FA[u.role as 'manager' | 'limited'] ?? u.role}</button>))}
-        </div>
-        <input className="input auth-pass" type="password" placeholder="رمز یا پین" value={password} autoFocus
+        <input className="input" dir="ltr" placeholder="نام کاربری" value={username} autoFocus
+          autoComplete="username" onChange={e => setUsername(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && username.trim() && password) void submit(); }} />
+        <input className="input" type="password" placeholder="کلمه عبور" value={password}
           autoComplete="current-password" onChange={e => setPassword(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && password) void submit(); }} />
-        <button className="btn primary big" disabled={!password || busy} onClick={() => void submit()}>ورود</button>
-        <p className="muted auth-note">رمز فراموش شد؟ مدیر کامل دیگر از تنظیمات می‌تواند رمز تازه بگذارد.</p>
-        <div className="muted">{version}</div>
+          onKeyDown={e => { if (e.key === 'Enter' && username.trim() && password) void submit(); }} />
+        <button className="btn primary big" disabled={!username.trim() || !password || busy}
+          onClick={() => void submit()}>ورود</button>
       </div>
     </div>);
 }
