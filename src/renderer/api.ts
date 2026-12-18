@@ -1,5 +1,6 @@
 declare global { interface Window { api?: Record<string, (...args: any[]) => Promise<any>> } }
 import { asArray } from '../shared/reportRows';
+import { wrapApi } from '../shared/apiWrap';
 export { asArray };
 /** روش‌هایی که همیشه فهرست برمی‌گردانند؛ پاسخ ناقص/undefined در مرز رابط فهرست خالی می‌شود. */
 const LIST_METHODS = new Set([
@@ -13,17 +14,8 @@ const LIST_METHODS = new Set([
 ]);
 export const api = () => {
   if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود');
-  const raw = window.api;
-  return new Proxy(raw, {
-    get: (target, prop: string) => {
-      const fn = target[prop];
-      if (typeof fn !== 'function') return fn;
-      return async (...args: any[]) => {
-        const r = await fn(...args);
-        return LIST_METHODS.has(prop) ? asArray(r) : r;
-      };
-    },
-  });
+  // Proxy روی آبجکت contextBridge ممنوع است (ویژگی‌هایش read-only و non-configurable‌اند)؛ کپی ساده.
+  return wrapApi(window.api, LIST_METHODS);
 };
 
 export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
