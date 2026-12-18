@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, asArray, downloadCsv, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { formatQty, toShamsi } from '../../shared/format';
 import { normalizeChequeDashboard } from '../../shared/reportRows';
 
@@ -213,7 +214,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
           </div>
           <div className="row">
             <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
-            <Field label="سررسید"><input className="input" type="date" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></Field>
+            <Field label="سررسید"><ShamsiDatePicker value={f.due} onChange={due => setF({ ...f, due })} ariaLabel="سررسید چک" /></Field>
             <Field label="بابت"><input className="input" value={f.purpose} onChange={e => setF({ ...f, purpose: e.target.value })} placeholder="مثل بابت فاکتور خرید" /></Field>
           </div>
           <div className="row">

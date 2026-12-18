@@ -77,3 +77,27 @@ declare global {
   }
 }
 export const updaterApi = () => window.updater;
+
+declare global {
+  interface Window {
+    attachments?: {
+      save: (name: string, dataBase64: string) => Promise<string>;
+      read: (filePath: string) => Promise<string>;
+    };
+  }
+}
+/** تصویر پیوست را در پوشهٔ دادهٔ برنامه کپی می‌کند و مسیر ذخیره‌شده را برمی‌گرداند. */
+export async function saveAttachmentFile(file: File): Promise<{ path: string; dataUrl: string }> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+  const base64 = dataUrl.split(',')[1] ?? '';
+  if (!window.attachments) throw new Error('ذخیرهٔ پیوست فقط داخل برنامهٔ Electron کار می‌کند');
+  const savedPath = await window.attachments.save(file.name, base64);
+  return { path: savedPath, dataUrl };
+}
+export const readAttachment = (filePath: string): Promise<string> =>
+  window.attachments ? window.attachments.read(filePath) : Promise.reject(new Error('پیوست در دسترس نیست'));

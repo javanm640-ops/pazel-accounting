@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
 import { versionLabel } from '../buildInfo';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
 import type { UpdateState } from '../api';
@@ -64,7 +65,7 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
           <div className="row">
             <Field label="شماره چک"><input className="input num" value={f.number} onChange={e => setF({ ...f, number: e.target.value })} /></Field>
             <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
-            <Field label="سررسید"><input className="input" type="date" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></Field>
+            <Field label="سررسید"><ShamsiDatePicker value={f.due} onChange={due => setF({ ...f, due })} ariaLabel="سررسید چک" /></Field>
           </div>
           <div className="row end"><button className="btn ghost" onClick={() => setForm(false)}>انصراف</button>
             <button className="btn primary" disabled={!f.supplierId || !f.number || !f.amount || !f.due}

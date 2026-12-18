@@ -100,6 +100,9 @@ export default function App() {
   const [confirmDocId, setConfirmDocId] = useState(0);
   const [detailDocId, setDetailDocId] = useState(0);
   const [searchData, setSearchData] = useState<any>(null);
+  const [showHelp, setShowHelp] = useState(false);
+  const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
+  const [scanSound, setScanSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
   const toastId = useRef(0);
   const updateState = useUpdateState();
 
@@ -128,7 +131,11 @@ export default function App() {
       if (v === 'dark' || v === 'light') {
         document.documentElement.dataset.theme = v;
         localStorage.setItem('pazel.theme', v);
+        setTheme(v);
       }
+    }).catch(() => {});
+    api().getSetting('purchase_sound', '').then((v: string) => {
+      if (v) { setScanSound(v !== 'off'); localStorage.setItem('pazel.purchaseSound', v); }
     }).catch(() => {});
   }, []);
 
@@ -144,6 +151,24 @@ export default function App() {
     }
   }, [refresh, toast]);
 
+
+  const toggleTheme = useCallback(() => {
+    setTheme(prev => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem('pazel.theme', next);
+      void api().setSetting('ui_theme', next).catch(() => {});
+      return next;
+    });
+  }, []);
+  const toggleScanSound = useCallback(() => {
+    setScanSound(prev => {
+      const next = !prev;
+      localStorage.setItem('pazel.purchaseSound', next ? 'on' : 'off');
+      void api().setSetting('purchase_sound', next ? 'on' : 'off').catch(() => {});
+      return next;
+    });
+  }, []);
 
   const quick = useCallback((type: string) => {
     const go = (pg: string, it?: string) => { setPage(pg); if (it) setIntent({ type: it, nonce: Date.now() }); };
@@ -258,7 +283,6 @@ export default function App() {
             ['payment', 'پرداخت', 'wallet', 'F7'],
             ['cheques', 'چک‌ها', 'cheque', 'F8'],
             ['reports', 'گزارش‌ها', 'chart', 'F10'],
-            ['update', 'بررسی به‌روزرسانی', 'refresh', 'F12'],
           ] as const).map(([type, label, icon, key]) => (
             <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
               <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
@@ -268,8 +292,13 @@ export default function App() {
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
           <h2 className={page === 'sales-return' || page === 'purchase-return' ? 'title-return' : ''}>{TITLES[page]}</h2>
           <span className="spacer" />
-          <span className="chip warn"><span className="dot" />حالت آفلاین — همگام‌سازی سایت هنوز فعال نیست</span>
+          <span className="offline-dot" title="حالت آفلاین — همگام‌سازی سایت هنوز فعال نیست" aria-label="حالت آفلاین" />
           <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
+          <button className="icon-btn" aria-label="تم تیره/روشن" title={theme === 'dark' ? 'تم روشن' : 'تم تیره'} onClick={toggleTheme}>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
+          <button className="icon-btn" aria-label="صدای اسکن" title={scanSound ? 'صدای اسکن: روشن' : 'صدای اسکن: خاموش'} onClick={toggleScanSound}>
+            <Icon name={scanSound ? 'volume' : 'volumeOff'} size={18} /></button>
+          <button className="icon-btn help-btn" aria-label="راهنمای میان‌برها" title="راهنمای میان‌برها" onClick={() => setShowHelp(true)}>؟</button>
           <button className="icon-btn" aria-label="جست‌وجوی سراسری" onClick={() => setGlobalSearch(true)}><Icon name="search" size={18} /></button>
           <button className="icon-btn" aria-label="اعلان‌ها" onClick={() => setPage(data?.alerts?.length ? 'cheques' : 'products')}>
             <Icon name="bell" size={18} />
@@ -354,6 +383,44 @@ export default function App() {
         <DocConfirmModal s={store} docId={confirmDocId} onClose={() => setConfirmDocId(0)} />)}
       {detailDocId > 0 && store && (
         <DocDetailModal s={store} docId={detailDocId} onClose={() => setDetailDocId(0)} />)}
+      {showHelp && (
+        <Modal wide title="راهنمای میان‌برهای صفحه‌کلید" onClose={() => setShowHelp(false)}>
+          <div className="help-grid">
+            <div>
+              <h4>سراسری برنامه</h4>
+              <ul className="help-list">
+                <li><span className="kbd">F2</span> فروش جدید (در فاکتور خرید: جستجوی کالا)</li>
+                <li><span className="kbd">F3</span> خرید جدید</li>
+                <li><span className="kbd">F4</span> کالای جدید</li>
+                <li><span className="kbd">F5</span> مشتری جدید</li>
+                <li><span className="kbd">F6</span> دریافت</li>
+                <li><span className="kbd">F7</span> پرداخت</li>
+                <li><span className="kbd">F8</span> چک‌ها</li>
+                <li><span className="kbd">F9</span> ثبت فروش</li>
+                <li><span className="kbd">F10</span> گزارش‌ها</li>
+                <li><span className="kbd">Ctrl+K</span> جست‌وجوی سراسری</li>
+                <li><span className="kbd">Esc</span> بستن پنجره</li>
+              </ul>
+              <p className="muted">بررسی به‌روزرسانی در منوی «سیستم ← تنظیمات» است.</p>
+            </div>
+            <div>
+              <h4>فاکتور خرید</h4>
+              <ul className="help-list">
+                <li><span className="kbd">Enter</span> انتخاب کالا ← مقدار ← قیمت ← ردیف بعد</li>
+                <li><span className="kbd">Shift+Enter</span> ساخت کالای جدید همان‌جا</li>
+                <li><span className="kbd">↑</span><span className="kbd">↓</span> انتخاب از فهرست پیشنهادها</li>
+                <li><span className="kbd">Tab</span> فیلدهای فرعی</li>
+                <li><span className="kbd">Ctrl+Del</span> حذف ردیف</li>
+                <li><span className="kbd">Ctrl+Z</span> بازگشت، <span className="kbd">Ctrl+Y</span> جلو</li>
+                <li><span className="kbd">Ctrl+Enter</span> ثبت نهایی خرید</li>
+                <li>میان‌بر «مقدار*قیمت» در فیلد مقدار یا قیمت؛ مثل ۱۰*۲۵۰۰۰۰</li>
+                <li>ردیف‌ها از اکسل با چسباندن (Ctrl+V) اضافه می‌شوند و تصویر فاکتور را می‌شود روی صفحه کشید و رها کرد.</li>
+                <li>در تاریخ شمسی: <span className="kbd">↑</span><span className="kbd">↓</span> یک روز، با Shift یک هفته، <span className="kbd">Alt+↓</span> تقویم.</li>
+              </ul>
+              <p className="muted">پیش‌نویس خرید خودکار ذخیره می‌شود و بعد از بسته شدن ناگهانی برمی‌گردد.</p>
+            </div>
+          </div>
+        </Modal>)}
       <div className="toasts">
         {toasts.map(t => (
           <div key={t.id} className={`toast ${t.kind}`}>

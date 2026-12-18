@@ -5,10 +5,13 @@ import { Field, Modal, MoneyInput } from '../ui';
 // فرم کامل طرف حساب (تأمین‌کننده/مشتری) در حد نرم‌افزارهای حرفه‌ای حسابداری.
 // فقط «نام» اجباری است تا ثبت سریع داخل فاکتور خرید معطل نشود؛ بقیه هر وقت رسید کامل می‌شود.
 // Enter در هر فیلد به فیلد بعدی می‌رود؛ در آخرین فیلد، فرم ثبت می‌شود.
-export function PartyForm({ s, kind, initial, onClose, onSaved }: {
+export function PartyForm({ s, kind, initial, onClose, onSaved, quick }: {
   s: Store; kind: 'supplier' | 'customer'; initial?: Party;
-  onClose: () => void; onSaved?: (id: number) => void;
+  onClose: () => void; onSaved?: (id: number, paymentTerms?: string) => void;
+  /** حالت سریع داخل فاکتور: فقط نام + تلفن؛ بقیه با «تکمیل اطلاعات بیشتر» باز می‌شود و بعداً هم کامل‌شدنی است. */
+  quick?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(!quick || !!initial);
   const isSupplier = kind === 'supplier';
   const [f, setF] = useState({
     partyType: initial?.party_type ?? 'individual',
@@ -46,7 +49,8 @@ export function PartyForm({ s, kind, initial, onClose, onSaved }: {
       ? (isSupplier ? api().updateSupplier(initial.id, payload) : api().updateCustomer(initial.id, payload))
       : (isSupplier ? api().createSupplier(payload) : api().createCustomer(payload)),
       initial ? 'اطلاعات ذخیره شد' : (isSupplier ? 'تأمین‌کننده ثبت شد' : 'مشتری ثبت شد'));
-    if (id !== undefined && id !== null) { onSaved?.(Number(id)); onClose(); }
+    // ثبت سریع بدون انتخاب شرایط پرداخت: شرایطی تحمیل نمی‌شود تا روش پرداخت در فاکتور پرسیده شود.
+    if (id !== undefined && id !== null) { onSaved?.(Number(id), expanded ? f.paymentTerms : undefined); onClose(); }
   }
 
   // Enter = فیلد بعدی (به‌جز داخل توضیحات چندخطی)
@@ -63,6 +67,24 @@ export function PartyForm({ s, kind, initial, onClose, onSaved }: {
   const title = initial
     ? `ویرایش ${isSupplier ? 'تأمین‌کننده' : 'مشتری'}: ${initial.name}`
     : (isSupplier ? 'تأمین‌کننده جدید' : 'مشتری جدید');
+  if (!expanded) return (
+    <Modal title={`${isSupplier ? 'تأمین‌کننده' : 'مشتری'} جدید — ثبت سریع`} onClose={onClose}>
+      <div ref={formRef} onKeyDown={onKeyDown} style={{ display: 'grid', gap: 14 }}>
+        <Field label="نام *"><input className="input" autoFocus value={f.name}
+          onChange={e => set('name', e.target.value)} placeholder="نام تأمین‌کننده" /></Field>
+        <Field label="تلفن / موبایل"><input className="input num" inputMode="tel" placeholder="09…" value={f.mobile}
+          onChange={e => set('mobile', e.target.value)} /></Field>
+        <button className="btn ghost" style={{ justifySelf: 'start' }} onClick={() => setExpanded(true)}>
+          تکمیل اطلاعات بیشتر ▾</button>
+        <p className="muted" style={{ margin: 0 }}>همین دو مورد کافی است؛ بقیهٔ اطلاعات را بعداً از صفحهٔ تأمین‌کنندگان کامل کنید.</p>
+        {error && <p className="badge bad" style={{ justifySelf: 'start' }}>{error}</p>}
+        <div className="row end">
+          <button className="btn ghost" onClick={onClose}>انصراف</button>
+          <button className="btn primary" disabled={!f.name.trim()} onClick={() => void save()}>ثبت و انتخاب در فاکتور</button>
+        </div>
+      </div>
+    </Modal>
+  );
   return (
     <Modal wide title={title} onClose={onClose}>
       <div ref={formRef} onKeyDown={onKeyDown} style={{ display: 'grid', gap: 14 }}>

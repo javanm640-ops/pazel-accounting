@@ -193,7 +193,7 @@ export class AccountingService {
     for (const p of payments) {
       assertInt(p.amountRials, 'payment amount'); if (p.amountRials <= 0) throw new Error('payment must be positive');
       const pid = this.run('INSERT INTO payments(document_id,party_type,party_id,method,amount_rials,bank_account_id,date_iso,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'cash' ? 3 : 1), dateIso, 1, new Date().toISOString());
+        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'cash' ? 3 : 1), p.dateIso ?? dateIso, 1, new Date().toISOString());
       const doc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
       if (doc && ['purchase', 'sale'].includes(doc.doc_type))
         this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, documentId, p.amountRials);
@@ -318,9 +318,16 @@ export class AccountingService {
       if (total < 0) throw new Error('purchase total cannot be negative');
       const payments = input.payments ?? [];
       const paid = payments.reduce((s, p) => s + p.amountRials, 0);
-      const chequeAmount = input.cheque?.amountRials ?? 0;
+      // پرداخت چندبخشی: چک تکی قدیمی (سازگاری) + فهرست چک‌های تازه؛ همه به همین فاکتور وصل‌اند.
+      const cheques = [...(input.cheque ? [input.cheque] : []), ...(input.cheques ?? [])];
+      for (const c of cheques) {
+        assertInt(c.amountRials, 'cheque amount');
+        if (c.amountRials <= 0) throw new Error('مبلغ چک باید مثبت باشد');
+        if (!c.dueDateIso) throw new Error('تاریخ سررسید چک را وارد کنید');
+      }
+      const chequeAmount = cheques.reduce((s, c) => s + c.amountRials, 0);
       const credit = total - paid - chequeAmount;
-      if (credit < 0) throw new Error('payments+cheque exceed purchase total');
+      if (credit < 0) throw new Error('پرداخت‌ها و چک‌ها از مبلغ خرید بیشتر است');
       const terms = input.paymentTerms ?? supplier.payment_terms ?? 'cash';
       const dueDate = input.dueDateIso ?? (terms === 'cash' ? date
         : new Date(new Date(date + 'T12:00:00').getTime() + (supplier.payment_term_days ?? 0) * 86400000).toISOString().slice(0, 10));
@@ -328,7 +335,8 @@ export class AccountingService {
         { gross, discountAmount: lineDiscounts + overallDiscount, freight, total }, null, input.note, {
           supplierInvoiceNo: input.supplierInvoiceNo ?? null, invoiceDateIso: input.invoiceDateIso ?? date,
           receivedDateIso: input.receivedDateIso ?? date, dueDateIso: dueDate, paymentTerms: terms,
-          vatRials: vatTotal, attachmentPath: input.attachmentPath ?? null,
+          vatRials: vatTotal,
+          attachmentPath: input.attachmentPath ?? (input.attachmentPaths?.length ? input.attachmentPaths.join('\n') : null),
         });
       prepared.forEach((x, i) => {
         const amount = x.gross - x.lineDiscount - discountAlloc[i] + freightAlloc[i]; // بهای تمام‌شده واقعی، بدون مالیات
@@ -345,12 +353,13 @@ export class AccountingService {
           last_price_rials=excluded.last_price_rials, last_purchase_date_iso=excluded.last_purchase_date_iso`)
           .run(input.supplierId, x.p.id, x.supplierCode ?? null, x.price, date);
       });
+      // هر ردیف پرداخت به همین فاکتور تخصیص می‌یابد (payment_allocations) و هر چک به سند وصل است.
       this.recordPayments(docId, 'supplier', input.supplierId, date, payments);
-      if (input.cheque) this.insertChequeFull(input.cheque, 'supplier', input.supplierId, docId, date);
+      for (const c of cheques) this.insertChequeFull(c, 'supplier', input.supplierId, docId, date);
       const jl: JLine[] = [{ account: '1040', debit: inventoryTotal }];
       if (vatTotal > 0) jl.push({ account: '2040', debit: vatTotal });
       for (const p of payments) jl.push({ ...this.paymentAccount(p), credit: p.amountRials });
-      if (chequeAmount > 0) jl.push({ account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: chequeAmount });
+      for (const c of cheques) jl.push({ account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: c.amountRials });
       if (credit > 0) jl.push({ account: '2010', tafziliType: 'supplier', tafziliId: input.supplierId, credit: credit });
       this.journal(docId, date, 'خرید', jl);
       // پیشنهاد قیمت فروش برای افزایش قیمت بیش از آستانه؛ فقط با تأیید کاربر اعمال می‌شود.

@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, asArray, faMoney, faNum, fmtInput, parseTomanToRials, type Product, type Store } from '../api';
+import { api, asArray, faMoney, faNum, fmtInput, parseTomanToRials, readAttachment, saveAttachmentFile, todayIso, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput } from '../ui';
+import { ShamsiDatePicker } from '../ShamsiDatePicker';
+import {
+  derivedTerms, initialPayRows, newPayRow, paymentsSummary, supplierBalanceAfter,
+  type PayMethod, type PayRow,
+} from '../../shared/purchasePayments';
 import { formatQty, toShamsi } from '../../shared/format';
 import {
   exactBarcodeMatch, marginPct, parseFaNumber, parsePasteRows,
@@ -17,7 +22,7 @@ interface PLine {
   key: string; productId: number | null; query: string;
   qty: number; qtyText: string; // مقدار در واحد انتخابی (عدد/کیلو/بسته)
   priceRials: number; priceText: string;
-  unitId?: number; receivedText: string; discountRials: number; vatRateBp: number;
+  unitId?: number; receivedText: string; receivedOpen?: boolean; discountRials: number; vatRateBp: number;
 }
 let keySeq = 0;
 const newKey = () => 'r' + (++keySeq) + '-' + Date.now().toString(36);
@@ -30,8 +35,8 @@ const faPct = (v: number) => v.toLocaleString('fa-IR', { maximumFractionDigits: 
 
 // صدای ملایم اسکن موفق و صدای متفاوت بارکد ناشناخته (WebAudio، قابل قطع).
 let audioCtx: AudioContext | null = null;
-function beep(kind: 'ok' | 'unknown', enabled: boolean) {
-  if (!enabled) return;
+function beep(kind: 'ok' | 'unknown') {
+  if (localStorage.getItem('pazel.purchaseSound') === 'off') return;
   try {
     audioCtx ??= new (window.AudioContext || (window as any).webkitAudioContext)();
     const t = audioCtx.currentTime;
@@ -51,16 +56,28 @@ function beep(kind: 'ok' | 'unknown', enabled: boolean) {
 
 interface SavedDraft {
   supplierId: number; lines: PLine[]; freight: number;
-  header: { supplierInvoiceNo: string; invoiceDate: string; receivedDate: string; dueDate: string; discount: number; attachment: string };
-  paperText: string; payMethod: string; savedAt: string;
+  header: { supplierInvoiceNo: string; invoiceDate: string; receivedDate: string; discount: number; note: string; attachments: string[] };
+  paperText: string; payRows: PayRow[]; savedAt: string;
 }
 function loadDraft(): SavedDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
-    const d = JSON.parse(raw) as SavedDraft;
-    if (!d.lines?.some(l => l.productId)) return null;
-    return d;
+    const d = JSON.parse(raw) as any;
+    if (!d.lines?.some((l: PLine) => l.productId)) return null;
+    // مهاجرت پیش‌نویس قدیمی (تک‌روش پرداخت + یک پیوست) به ساختار تازه
+    d.header = {
+      supplierInvoiceNo: d.header?.supplierInvoiceNo ?? '', invoiceDate: d.header?.invoiceDate ?? '',
+      receivedDate: d.header?.receivedDate ?? '', discount: d.header?.discount ?? 0,
+      note: d.header?.note ?? '',
+      attachments: d.header?.attachments ?? (d.header?.attachment ? [d.header.attachment] : []),
+    };
+    if (!Array.isArray(d.payRows)) {
+      const m = d.payMethod;
+      d.payRows = m === 'cash' || m === 'card' || m === 'cheque'
+        ? [newPayRow(m, { dateIso: m === 'cheque' ? '' : todayIso() })] : [];
+    }
+    return d as SavedDraft;
   } catch { return null; }
 }
 
@@ -74,12 +91,20 @@ export function PurchasePage({ s }: { s: Store }) {
   const [recovered, setRecovered] = useState(!!saved);
   const [freight, setFreight] = useState(saved?.freight ?? 0);
   const [header, setHeader] = useState(saved?.header ?? {
-    supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', dueDate: '', discount: 0, attachment: '',
+    supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', discount: 0, note: '', attachments: [] as string[],
   });
   const [paperText, setPaperText] = useState(saved?.paperText ?? '');
-  const [payMethod, setPayMethod] = useState(saved?.payMethod ?? 'credit'); // cash|card|cheque|credit
-  const [payAmount, setPayAmount] = useState<number | null>(null);
-  const [cheque, setCheque] = useState({ bankAccountId: 0, leafId: 0, number: '', amount: 0, due: '', sayad: '' });
+  // پرداخت چندبخشی؛ نسیه هرگز از پیش انتخاب نیست (روش را کاربر مشخص می‌کند).
+  const [payRows, setPayRows] = useState<PayRow[]>(saved?.payRows ?? []);
+  const [supplierBalance, setSupplierBalance] = useState<number | null>(null);
+  const [supplierQuery, setSupplierQuery] = useState('');
+  const [comboOpen, setComboOpen] = useState(false);
+  const [comboHl, setComboHl] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [zoom, setZoom] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [leaves, setLeaves] = useState<any[]>([]);
   const [units, setUnits] = useState<any[]>([]);
   const [ux, setUx] = useState<any>({ codes: [], defaults: {}, lastInvoice: null });
@@ -94,8 +119,6 @@ export function PurchasePage({ s }: { s: Store }) {
   const [payAfter, setPayAfter] = useState<null | { amount: number; method: string }>(null);
   const [activeRow, setActiveRow] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
-  const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
-  const [sound, setSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
   const [past, setPast] = useState<PLine[][]>([]);
   const [future, setFuture] = useState<PLine[][]>([]);
   const [created, setCreated] = useState<Record<number, Product>>({});
@@ -125,17 +148,33 @@ export function PurchasePage({ s }: { s: Store }) {
       setAllCodes(map);
     }).catch(() => {});
   }, [s.products]);
+  useEffect(() => { // بستن منوی شروع سریع با کلیک بیرون
+    if (!quickOpen) return;
+    const onDoc = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.menu-wrap')) setQuickOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [quickOpen]);
+  useEffect(() => { // نام تأمین‌کنندهٔ پیش‌نویس بازیابی‌شده در کمبوباکس
+    if (supplierId && !supplierQuery) {
+      const sup = s.suppliers.find(x => x.id === supplierId);
+      if (sup) setSupplierQuery(sup.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supplierId, s.suppliers]);
+  useEffect(() => { // ماندهٔ فعلی تأمین‌کننده برای «قبل ← بعد از این فاکتور»
+    if (!supplierId) { setSupplierBalance(null); return; }
+    api().partyBalance('supplier', supplierId).then((v: number) => setSupplierBalance(Number(v) || 0)).catch(() => setSupplierBalance(null));
+  }, [supplierId, s.documents]);
+  useEffect(() => { // پیش‌نمایش پیوست‌های بازیابی‌شده از پوشهٔ دادهٔ برنامه
+    for (const path of header.attachments) {
+      if (!previews[path]) readAttachment(path).then(url => setPreviews(prev => ({ ...prev, [path]: url }))).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [header.attachments.join('|')]);
   useEffect(() => {
     if (!supplierId) { setUx({ codes: [], defaults: {}, lastInvoice: null }); return; }
     api().purchaseUxData(supplierId).then((d: any) => setUx({ codes: asArray(d?.codes), defaults: d?.defaults ?? {}, lastInvoice: d?.lastInvoice ?? null })).catch(() => {});
   }, [supplierId, s.documents]);
-  useEffect(() => { // تم ذخیره‌شده از تنظیمات برنامه
-    api().getSetting('ui_theme', '').then((v: string) => {
-      if (v === 'dark' || v === 'light') { setTheme(v); localStorage.setItem('pazel.theme', v); }
-    }).catch(() => {});
-    api().getSetting('purchase_sound', '').then((v: string) => { if (v) setSound(v !== 'off'); }).catch(() => {});
-  }, []);
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
   // ----- ذخیرهٔ خودکار پیش‌نویس و بازیابی بعد از بسته شدن ناگهانی -----
   useEffect(() => {
@@ -143,12 +182,12 @@ export function PurchasePage({ s }: { s: Store }) {
     const t = setTimeout(() => {
       if (!lines.some(l => l.productId)) { localStorage.removeItem(DRAFT_KEY); return; }
       const d: SavedDraft = {
-        supplierId, lines, freight, header, paperText, payMethod, savedAt: new Date().toISOString(),
+        supplierId, lines, freight, header, paperText, payRows, savedAt: new Date().toISOString(),
       };
       localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
     }, 400);
     return () => clearTimeout(t);
-  }, [supplierId, lines, freight, header, paperText, payMethod]);
+  }, [supplierId, lines, freight, header, paperText, payRows]);
 
   // ----- فوکوس برنامه‌ریزی‌شده بعد از رندر -----
   useEffect(() => {
@@ -200,9 +239,14 @@ export function PurchasePage({ s }: { s: Store }) {
   const vatTotal = displayLines.reduce((a, l) => a + lineVat(l), 0);
   const total = gross - header.discount + freight + vatTotal;
   const rec = reconcilePaperTotal(total, paperText);
-  const paidNow = payMethod === 'cash' || payMethod === 'card' ? (payAmount ?? total) : 0;
-  const chequeAmt = payMethod === 'cheque' ? cheque.amount : 0;
-  const credit = total - paidNow - chequeAmt;
+  const paySum = paymentsSummary(payRows, total);
+  const credit = paySum.remainingRials; // ماندهٔ تعیین‌تکلیف‌نشده (منفی = پرداخت اضافه)
+  const increasedCount = filled.filter(l => { const prev = defaultFor(byId(l.productId)!).prevRials; return prev > 0 && l.priceRials > prev; }).length;
+  const margins = filled.filter(l => l.priceRials > 0).map(l => {
+    const p = byId(l.productId)!;
+    return marginPct(p.storePriceRials, l.unitId ? l.priceRials / unitFactor(l) : l.priceRials);
+  });
+  const avgMargin = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : 0;
 
   useEffect(() => {
     const ls = filled.filter(l => !l.unitId && l.priceRials > 0)
@@ -268,7 +312,7 @@ export function PurchasePage({ s }: { s: Store }) {
   function pickProduct(rowKey: string, p: Product, scanned: boolean) {
     const def = defaultFor(p);
     const existing = lines.find(l => l.productId === p.id && l.key !== rowKey);
-    beep('ok', sound);
+    beep('ok');
     if (existing) { // همان کالا دوباره اسکن شد: مقدارش یکی زیاد و فوکوس روی مقدارش
       const step = p.unit === 'weight' && !existing.unitId ? 1 : 1;
       const qty = existing.qty + step;
@@ -289,7 +333,7 @@ export function PurchasePage({ s }: { s: Store }) {
   }
   function openQuickCreate(rowKey: string, query: string) {
     if (!query.trim()) return;
-    beep('unknown', sound);
+    beep('unknown');
     setProductForm({ rowKey, ...quickCreatePrefill(query) });
   }
   function onSearchKey(l: PLine, e: React.KeyboardEvent) {
@@ -378,6 +422,16 @@ export function PurchasePage({ s }: { s: Store }) {
     const text = e.clipboardData.getData('text');
     if (!text || (!text.includes('\t') && !text.includes('\n'))) return;
     e.preventDefault();
+    pasteText(text);
+  }
+  async function pasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) { s.toast('کلیپ‌بورد خالی است؛ از اکسل کپی کنید و دوباره بزنید', 'err'); return; }
+      pasteText(text);
+    } catch { s.toast('خواندن کلیپ‌بورد ممکن نشد؛ روی جدول Ctrl+V بزنید', 'err'); }
+  }
+  function pasteText(text: string) {
     const parsed = parsePasteRows(text);
     if (!parsed.length) return;
     const next = clone(filled);
@@ -402,31 +456,51 @@ export function PurchasePage({ s }: { s: Store }) {
       }
       added++;
     }
-    if (added) { setLinesH(next); beep('ok', sound); }
+    if (added) { setLinesH(next); beep('ok'); }
     s.toast(unmatched.length
       ? `${faNum(added)} ردیف چسبانده شد؛ پیدا نشد: ${unmatched.slice(0, 4).join('، ')}`
       : `${faNum(added)} ردیف از کلیپ‌بورد اضافه شد`, unmatched.length ? 'err' : 'ok');
   }
 
-  function pickSupplier(id: number) {
+  const cashBoxes = s.banks.filter(b => b.kind === 'cash');
+  const bankAccounts = s.banks.filter(b => b.kind === 'bank');
+  function defaultSource(method: PayMethod): number {
+    return method === 'cash' ? (cashBoxes[0]?.id ?? 0) : method === 'credit' ? 0 : (bankAccounts[0]?.id ?? 0);
+  }
+  function pickSupplier(id: number, termsOverride?: string) {
     setSupplierId(id);
+    setComboOpen(false);
     const sup = s.suppliers.find(x => x.id === id);
-    if (sup) setPayMethod(sup.payment_terms === 'cheque' ? 'cheque' : sup.payment_terms === 'credit' ? 'credit' : 'cash');
+    setSupplierQuery(sup?.name ?? '');
+    // پیش‌فرض از شرایط تأمین‌کننده؛ نسیه هرگز از پیش انتخاب نیست.
+    setPayRows(initialPayRows(termsOverride ?? sup?.payment_terms, {
+      cashBoxId: cashBoxes[0]?.id, bankAccountId: bankAccounts[0]?.id, todayIso: todayIso(),
+    }));
     const first = lines.find(l => !l.productId) ?? lines[0];
     if (first) focusField(first.key, 'search');
   }
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    localStorage.setItem('pazel.theme', next);
-    void api().setSetting('ui_theme', next).catch(() => {});
+  function addPayRow(method: PayMethod) {
+    setPayRows(rows => [...rows, newPayRow(method, {
+      bankAccountId: defaultSource(method),
+      dateIso: method === 'cash' || method === 'card' ? todayIso() : '',
+    })]);
   }
-  function toggleSound() {
-    const next = !sound;
-    setSound(next);
-    localStorage.setItem('pazel.purchaseSound', next ? 'on' : 'off');
-    void api().setSetting('purchase_sound', next ? 'on' : 'off').catch(() => {});
-    if (next) beep('ok', true);
+  function patchPayRow(key: string, patch: Partial<PayRow>) {
+    setPayRows(rows => rows.map(r => r.key === key ? { ...r, ...patch } : r));
+  }
+  // ----- پیوست تصویر فاکتور: کشیدن‌ورها کردن روی کل صفحه -----
+  async function addAttachmentFiles(files: FileList | File[]) {
+    const imgs = [...files].filter(f => f.type.startsWith('image/') || f.type === 'application/pdf');
+    if (!imgs.length) { s.toast('فقط تصویر یا PDF فاکتور را رها کنید', 'err'); return; }
+    for (const f of imgs) {
+      try {
+        const saved = await saveAttachmentFile(f);
+        setPreviews(prev => ({ ...prev, [saved.path]: saved.dataUrl }));
+        setHeader(h => ({ ...h, attachments: [...h.attachments, saved.path] }));
+      } catch (e: any) { s.toast(e.message, 'err'); }
+    }
+    setDetailsOpen(true);
+    s.toast(`${faNum(imgs.length)} تصویر فاکتور پیوست شد`);
   }
 
   // ----- ثبت نهایی -----
@@ -435,12 +509,19 @@ export function PurchasePage({ s }: { s: Store }) {
     if (!filled.length) return 'حداقل یک کالا به فاکتور اضافه کنید';
     if (filled.some(l => !(l.qty > 0))) return 'مقدار همهٔ ردیف‌ها باید مثبت باشد';
     if (filled.some(l => !(l.priceRials > 0))) return 'قیمت خرید همهٔ ردیف‌ها را وارد کنید';
-    if (credit < 0) return 'پرداخت و چک از مبلغ خرید بیشتر است';
-    if (payMethod === 'cheque') {
-      if (!cheque.bankAccountId) return 'حساب بانکی چک را انتخاب کنید';
-      if (!cheque.number.trim() && !cheque.leafId) return 'برگ چک یا شماره چک را مشخص کنید';
-      if (!(cheque.amount > 0)) return 'مبلغ چک را وارد کنید';
-      if (!cheque.due) return 'تاریخ سررسید چک را وارد کنید';
+    if (!payRows.length) return 'روش پرداخت را مشخص کنید';
+    if (paySum.overpay) return 'جمع پرداخت‌ها از مبلغ خرید بیشتر است';
+    if (paySum.remainingRials > 0) return `ماندهٔ ${faMoney(paySum.remainingRials)} تعیین تکلیف نشده؛ ردیف نسیه، چک یا پرداخت اضافه کنید`;
+    for (const [i, r] of payRows.entries()) {
+      if (!(paySum.amounts[i] > 0)) return 'مبلغ همهٔ ردیف‌های پرداخت باید مثبت باشد';
+      if (r.method === 'cash' && !r.bankAccountId) return 'صندوق پرداخت نقدی را انتخاب کنید';
+      if (r.method === 'card' && !r.bankAccountId) return 'حساب بانکی ما برای کارت‌به‌کارت/واریز را انتخاب کنید';
+      if (r.method === 'cheque') {
+        if (!r.bankAccountId) return 'حساب بانکی چک را انتخاب کنید';
+        if (!r.chequeNumber.trim() && !r.leafId) return 'برگ چک یا شماره چک را مشخص کنید';
+        if (!r.dateIso) return 'تاریخ سررسید چک را وارد کنید';
+      }
+      if (r.method === 'credit' && !r.dateIso) return 'سررسید نسیه را مشخص کنید';
     }
     return null;
   }
@@ -464,24 +545,30 @@ export function PurchasePage({ s }: { s: Store }) {
       const costPerSale = l.unitId ? l.priceRials / unitFactor(l) : l.priceRials;
       return { p, prev, price: l.priceRials, margin: marginPct(p.storePriceRials, costPerSale) };
     });
+    const creditRow = payRows.find(r => r.method === 'credit');
     const payload = {
-      supplierId, freightRials: freight,
+      supplierId, freightRials: freight, note: header.note.trim() || undefined,
       supplierInvoiceNo: header.supplierInvoiceNo.trim() || undefined,
       invoiceDateIso: header.invoiceDate || undefined, receivedDateIso: header.receivedDate || undefined,
-      dueDateIso: header.dueDate || undefined, discountAmountRials: header.discount,
-      attachmentPath: header.attachment || undefined,
-      paymentTerms: payMethod === 'cheque' ? 'cheque' : payMethod === 'credit' ? 'credit' : 'cash',
+      dueDateIso: creditRow?.dateIso || undefined, discountAmountRials: header.discount,
+      attachmentPaths: header.attachments.length ? header.attachments : undefined,
+      paymentTerms: derivedTerms(payRows),
       lines: filled.map(l => ({
         productId: l.productId!, qty: l.unitId ? Math.round(l.qty) : qtyBase(l), unitId: l.unitId,
         receivedQty: l.receivedText.trim() === '' ? undefined : receivedBase(l),
         discountRials: l.discountRials, vatRateBp: l.vatRateBp, unitPriceRials: l.priceRials,
         supplierCode: (ux.codes ?? []).find((c: any) => c.product_id === l.productId)?.supplier_code ?? undefined,
       })),
-      payments: paidNow > 0 ? [{ method: payMethod === 'cash' ? 'cash' : 'card_to_card', amountRials: paidNow }] : [],
-      cheque: payMethod === 'cheque' ? {
-        bankAccountId: cheque.bankAccountId, chequeNumber: cheque.number, leafId: cheque.leafId || undefined,
-        dueDateIso: cheque.due, amountRials: cheque.amount, sayadId: cheque.sayad || undefined,
-      } : undefined,
+      // هر ردیف پرداخت جدا ثبت و به همین فاکتور تخصیص می‌یابد؛ چک‌ها هم به ماژول چک وصل‌اند.
+      payments: payRows.flatMap((r, i) => r.method === 'cash' || r.method === 'card' ? [{
+        method: r.method === 'cash' ? 'cash' : 'card_to_card',
+        amountRials: paySum.amounts[i], bankAccountId: r.bankAccountId || undefined,
+        dateIso: r.dateIso || undefined,
+      }] : []),
+      cheques: payRows.flatMap((r, i) => r.method === 'cheque' ? [{
+        bankAccountId: r.bankAccountId, chequeNumber: r.chequeNumber, leafId: r.leafId || undefined,
+        dueDateIso: r.dateIso, amountRials: paySum.amounts[i], sayadId: r.sayad || undefined,
+      }] : []),
     };
     const id = await s.act(() => api().postPurchase(payload), 'فاکتور خرید ثبت شد');
     if (!id) return;
@@ -489,7 +576,7 @@ export function PurchasePage({ s }: { s: Store }) {
     submittedRef.current = true;
     localStorage.removeItem(DRAFT_KEY);
     setSummary({
-      doc, docId: id, supplierId, totalRials: total, creditRemaining: Math.max(0, credit),
+      doc, docId: id, supplierId, totalRials: total, creditRemaining: paySum.creditRials,
       items: before.length,
       increases: before.filter(x => x.prev > 0 && x.price > x.prev),
       lowMargin: before.filter(x => x.margin < 15),
@@ -499,9 +586,12 @@ export function PurchasePage({ s }: { s: Store }) {
       })),
     });
     setLines([emptyLine()]); setPast([]); setFuture([]);
-    setFreight(0); setPayAmount(null); setPaperText(''); setRecovered(false);
-    setHeader({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', dueDate: '', discount: 0, attachment: '' });
-    setCheque({ bankAccountId: cheque.bankAccountId, leafId: 0, number: '', amount: 0, due: '', sayad: '' });
+    setFreight(0); setPaperText(''); setRecovered(false);
+    setHeader({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', discount: 0, note: '', attachments: [] });
+    // برای فاکتور بعدی همان تأمین‌کننده: پیش‌فرض پرداخت از شرایط او (نسیه از پیش انتخاب نیست)
+    setPayRows(initialPayRows(supplier?.payment_terms, {
+      cashBoxId: cashBoxes[0]?.id, bankAccountId: bankAccounts[0]?.id, todayIso: todayIso(),
+    }));
     setTimeout(() => { submittedRef.current = false; }, 600);
   }
   async function saveServerDraft() {
@@ -520,8 +610,8 @@ export function PurchasePage({ s }: { s: Store }) {
     localStorage.removeItem(DRAFT_KEY);
     setRecovered(false);
     setLinesH([emptyLine()]);
-    setSupplierId(0); setFreight(0); setPaperText('');
-    setHeader({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', dueDate: '', discount: 0, attachment: '' });
+    setSupplierId(0); setSupplierQuery(''); setPayRows([]); setFreight(0); setPaperText('');
+    setHeader({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', discount: 0, note: '', attachments: [] });
   }
 
   // ----- میان‌برهای صفحه -----
@@ -538,11 +628,17 @@ export function PurchasePage({ s }: { s: Store }) {
       if (target) focusField(target.key, 'search');
     }
   }
-  const bankAccounts = s.banks.filter(b => b.kind === 'bank');
-  const blankLeaves = leaves.filter(l => !cheque.bankAccountId || l.bank_account_id === cheque.bankAccountId);
+  const submitReason = validate();
+  const detailCount = (header.receivedDate ? 1 : 0) + (header.note.trim() ? 1 : 0) + header.attachments.length;
+  const comboMatches = s.suppliers.filter(x => x.active !== 0
+    && (!supplierQuery.trim() || x.name.includes(supplierQuery.trim()))).slice(0, 8);
 
   return (
-    <div className="purchase-page" onKeyDown={onPageKey} onPaste={onPaste}>
+    <div className={`purchase-page ${dragOver ? 'drag-over' : ''}`} onKeyDown={onPageKey} onPaste={onPaste}
+      onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
+      onDragLeave={e => { if (e.currentTarget === e.target) setDragOver(false); }}
+      onDrop={e => { e.preventDefault(); setDragOver(false); void addAttachmentFiles(e.dataTransfer.files); }}>
+      {dragOver && <div className="drop-overlay"><Icon name="image" size={34} />تصویر فاکتور را رها کنید تا پیوست شود</div>}
       {recovered && (
         <div className="alert-strip">
           <Icon name="alert" size={17} />
@@ -581,52 +677,97 @@ export function PurchasePage({ s }: { s: Store }) {
           </table></div>}
         </Card>)}
 
-      {/* سربرگ فشرده */}
-      <Card title="فاکتور خرید" icon="buy" className="purchase-head"
-        action={<span className="row" style={{ alignItems: 'center' }}>
-          <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
-          <button className="btn ghost" onClick={toggleTheme} title="تم تیره/روشن">{theme === 'dark' ? 'تم روشن' : 'تم تیره'}</button>
-          <button className="btn ghost" onClick={toggleSound} title="صدای اسکن">{sound ? 'صدای اسکن: روشن' : 'صدای اسکن: خاموش'}</button>
-        </span>}>
-        <div className="row">
-          <Field label="تأمین‌کننده">
-            <select className="input" value={supplierId} onChange={e => pickSupplier(+e.target.value)}>
-              <option value={0}>انتخاب تأمین‌کننده</option>
-              {s.suppliers.filter(x => x.active !== 0).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select></Field>
-          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
-            <button className="btn" onClick={() => setSupplierForm(true)}>
-              <Icon name="plus" size={16} />تأمین‌کننده جدید</button></div>
+      {/* سربرگ فشرده: یک ردیف اصلی + خط خلاصهٔ تأمین‌کننده (بسته ≤ حدود ۱۴۰px) */}
+      <section className="glass card purchase-head">
+        <div className="purchase-head-row">
+          <div className="field supplier-combo">
+            <span>تأمین‌کننده</span>
+            <div className="combo-wrap">
+              <input className="input" dir="auto" placeholder="نام تأمین‌کننده را بنویسید…"
+                value={supplierQuery} aria-label="تأمین‌کننده"
+                onFocus={e => { setComboOpen(true); setComboHl(0); e.target.select(); }}
+                onBlur={() => setTimeout(() => setComboOpen(false), 150)}
+                onChange={e => { setSupplierQuery(e.target.value); setComboOpen(true); setComboHl(0); if (supplierId) { setSupplierId(0); setPayRows([]); } }}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault(); setComboOpen(true);
+                    setComboHl(h => Math.max(0, Math.min(comboMatches.length - 1, h + (e.key === 'ArrowDown' ? 1 : -1))));
+                  } else if (e.key === 'Enter' && comboOpen && comboMatches[comboHl]) {
+                    e.preventDefault(); pickSupplier(comboMatches[comboHl].id);
+                  } else if (e.key === 'Escape') setComboOpen(false);
+                }} />
+              <button className="btn combo-plus" title="تأمین‌کننده جدید (نام + تلفن)" aria-label="تأمین‌کننده جدید"
+                onClick={() => setSupplierForm(true)}><Icon name="plus" size={17} /></button>
+              {comboOpen && (
+                <div className="suggest-box combo-list">
+                  {comboMatches.map((x, i) => (
+                    <button key={x.id} className={`suggest-item ${i === comboHl ? 'hl' : ''}`}
+                      onMouseDown={e => { e.preventDefault(); pickSupplier(x.id); }}>
+                      <span>{x.name}</span>
+                      <span className="muted">{x.payment_terms === 'credit' ? 'نسیه' : x.payment_terms === 'cheque' ? 'چک' : 'نقدی'}</span>
+                    </button>))}
+                  {!comboMatches.length && <span className="muted" style={{ padding: '6px 10px' }}>پیدا نشد؛ با دکمهٔ + همان‌جا بسازید.</span>}
+                </div>)}
+            </div>
+          </div>
           <Field label="شماره فاکتور تأمین‌کننده"><input className="input num" value={header.supplierInvoiceNo}
             onChange={e => setHeader({ ...header, supplierInvoiceNo: e.target.value })} placeholder="یکتا برای هر تأمین‌کننده" /></Field>
-          <Field label="تاریخ فاکتور"><input className="input" type="date" value={header.invoiceDate}
-            onChange={e => setHeader({ ...header, invoiceDate: e.target.value })} /></Field>
-          <Field label="تاریخ دریافت"><input className="input" type="date" value={header.receivedDate}
-            onChange={e => setHeader({ ...header, receivedDate: e.target.value })} /></Field>
-          <Field label="سررسید پرداخت"><input className="input" type="date" value={header.dueDate}
-            onChange={e => setHeader({ ...header, dueDate: e.target.value })} /></Field>
-        </div>
-        <div className="row" style={{ marginTop: 10 }}>
-          <Field label="تخفیف کلی (تومان)"><MoneyInput value={header.discount}
-            onChange={v => setHeader({ ...header, discount: v })} /></Field>
-          <Field label="کرایه حمل (تومان)"><MoneyInput value={freight} onChange={setFreight} /></Field>
-          <Field label="تصویر فاکتور"><input className="input" type="file" accept="image/*,.pdf"
-            onChange={e => setHeader({ ...header, attachment: (e.target.files?.[0] as any)?.path ?? e.target.files?.[0]?.name ?? '' })} /></Field>
-          <div className="field" style={{ flex: '1 1 auto' }}><span>ساخت سریع ردیف‌ها</span>
-            <span className="row">
-              <button className="btn" disabled={!supplierId} onClick={copyLastInvoice}>کپی از آخرین فاکتور این تأمین‌کننده</button>
-              <button className="btn" onClick={() => void buildFromShortage()}>ساخت از لیست کمبود موجودی</button>
-              <button className="btn ghost" disabled={!past.length} onClick={undo}>↩ بازگشت</button>
-              <button className="btn ghost" disabled={!future.length} onClick={redo}>↪ جلو</button>
+          <Field label="تاریخ فاکتور"><ShamsiDatePicker value={header.invoiceDate} ariaLabel="تاریخ فاکتور"
+            onChange={invoiceDate => setHeader({ ...header, invoiceDate })} /></Field>
+          <div className="field head-actions"><span>&nbsp;</span>
+            <span className="row" style={{ flexWrap: 'nowrap' }}>
+              <span className="menu-wrap">
+                <button className="btn" disabled={!supplierId} aria-haspopup="menu" aria-expanded={quickOpen}
+                  title={supplierId ? 'شروع سریع فاکتور' : 'اول تأمین‌کننده را انتخاب کنید'}
+                  onClick={() => setQuickOpen(o => !o)}><Icon name="zap" size={16} />شروع سریع ⚡</button>
+                {quickOpen && supplierId && (
+                  <span className="menu-pop glass-strong" role="menu">
+                    <button role="menuitem" onClick={() => { setQuickOpen(false); copyLastInvoice(); }}>کپی آخرین فاکتور</button>
+                    <button role="menuitem" onClick={() => { setQuickOpen(false); void buildFromShortage(); }}>ساخت از کمبود</button>
+                    <button role="menuitem" onClick={() => { setQuickOpen(false); void pasteFromClipboard(); }}>چسباندن اکسل</button>
+                  </span>)}
+              </span>
+              <button className="btn ghost" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(o => !o)}>
+                جزئیات بیشتر {detailsOpen ? '▴' : '▾'}
+                {detailCount > 0 && <span className="badge info">{faNum(detailCount)} مورد</span>}
+              </button>
             </span></div>
         </div>
-        {supplier && <p className="muted" style={{ marginTop: 8 }}>
-          {supplier.party_type === 'company' ? 'حقوقی' : 'حقیقی'}
-          {supplier.mobile ? ` — موبایل ${supplier.mobile}` : ''}
-          {supplier.contact_name ? ` — رابط: ${supplier.contact_name}` : ''}
-          {` — شرایط پرداخت: ${supplier.payment_terms === 'credit' ? 'نسیه' : supplier.payment_terms === 'cheque' ? 'چک' : 'نقدی'}${supplier.payment_term_days ? ` (${faNum(supplier.payment_term_days)} روزه)` : ''}`}
-          {ux.lastInvoice ? ` — آخرین فاکتور: سند ${faNum(ux.lastInvoice.doc_number)}` : ''}
+        {supplier && <p className="supplier-summary">
+          <span>مانده بدهی فعلی: <strong className={supplierBalance && supplierBalance > 0 ? 'text-yellow' : ''}>
+            {supplierBalance === null ? '…' : faMoney(supplierBalance)}</strong></span>
+          <span>آخرین خرید: {ux.lastInvoice ? toShamsi(ux.lastInvoice.date_iso) : 'ندارد'}</span>
+          <span>شرایط پرداخت: {supplier.payment_terms === 'credit' ? 'نسیه' : supplier.payment_terms === 'cheque' ? 'چک' : 'نقدی'}
+            {supplier.payment_term_days ? ` (${faNum(supplier.payment_term_days)} روزه)` : ''}</span>
+          {supplier.mobile && <span>موبایل {supplier.mobile}</span>}
         </p>}
+        {detailsOpen && (
+          <div className="purchase-details">
+            <div className="row">
+              <Field label="تاریخ دریافت"><ShamsiDatePicker value={header.receivedDate} ariaLabel="تاریخ دریافت"
+                onChange={receivedDate => setHeader({ ...header, receivedDate })} /></Field>
+              <Field label="توضیحات"><input className="input" value={header.note}
+                onChange={e => setHeader({ ...header, note: e.target.value })} placeholder="یادداشت این فاکتور" /></Field>
+            </div>
+            <label className="dropzone">
+              <Icon name="image" size={20} />
+              <span>تصویر فاکتور را اینجا یا هر جای صفحه بکشید و رها کنید، یا برای انتخاب کلیک کنید (چند تصویر ممکن است)</span>
+              <input type="file" accept="image/*,.pdf" multiple hidden
+                onChange={e => { if (e.target.files) void addAttachmentFiles(e.target.files); e.target.value = ''; }} />
+            </label>
+            {header.attachments.length > 0 && (
+              <div className="attach-thumbs">
+                {header.attachments.map(path => (
+                  <span key={path} className="attach-thumb">
+                    {previews[path]
+                      ? <img src={previews[path]} alt="تصویر فاکتور" onClick={() => setZoom(previews[path])} />
+                      : <span className="attach-loading"><Icon name="image" size={22} /></span>}
+                    <button className="attach-del" aria-label="حذف تصویر" title="حذف تصویر"
+                      onClick={() => setHeader(h => ({ ...h, attachments: h.attachments.filter(x => x !== path) }))}>
+                      <Icon name="x" size={13} /></button>
+                  </span>))}
+              </div>)}
+          </div>)}
         {drafts.length > 0 && <div className="alert-strip" style={{ marginTop: 10 }}>
           <Icon name="alert" size={17} /><span>{faNum(drafts.length)} پیش‌نویس سرور ثبت‌نشده دارید.</span>
           {drafts.slice(0, 3).map(d => <span key={d.id} className="row">
@@ -634,28 +775,38 @@ export function PurchasePage({ s }: { s: Store }) {
             <button className="btn ghost danger" onClick={() => void s.act(() => api().deleteDraft(d.id), 'پیش‌نویس حذف شد')}>حذف</button>
           </span>)}
         </div>}
-      </Card>
+      </section>
 
       {/* جدول ردیف‌ها */}
-      <Card title="ردیف‌های فاکتور" icon="box" className="purchase-rows">
-        <div className="table-wrap"><table className="table purchase-table">
+      <Card title="ردیف‌های فاکتور" icon="box" className="purchase-rows"
+        action={<span className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+          <button className="icon-btn small" disabled={!past.length} onClick={undo} title="بازگشت (Ctrl+Z)" aria-label="بازگشت"><Icon name="undo" size={16} /></button>
+          <button className="icon-btn small" disabled={!future.length} onClick={redo} title="جلو (Ctrl+Y)" aria-label="جلو"><Icon name="redo" size={16} /></button>
+        </span>}>
+        <div className="table-wrap purchase-table-wrap"><table className="table purchase-table">
+          <colgroup>
+            <col style={{ width: '29%' }} /><col style={{ width: '14%' }} /><col style={{ width: '15%' }} />
+            <col className="col-change" style={{ width: '13%' }} /><col style={{ width: '9%' }} />
+            <col style={{ width: '11%' }} /><col style={{ width: '12%' }} /><col style={{ width: 38 }} />
+          </colgroup>
           <thead><tr>
-            <th style={{ minWidth: 230 }}>کالا (بارکد/نام/کد تأمین‌کننده)</th><th>مقدار</th><th>واحد</th>
-            <th style={{ minWidth: 150 }}>قیمت خرید (تومان)</th><th>تغییر قیمت و حاشیه</th>
-            <th>دریافتی</th><th>تخفیف ردیف</th><th>مالیات ٪</th><th>مبلغ ردیف</th><th></th>
+            <th>کالا</th><th>مقدار و واحد</th>
+            <th>قیمت خرید (تومان)</th><th className="col-change">تغییر قیمت و حاشیه</th>
+            <th>دریافتی</th><th>تخفیف / مالیات ٪</th><th>مبلغ ردیف</th><th aria-label="حذف"></th>
           </tr></thead>
-          <tbody>{lines.map((l, i) => {
+          <tbody>{lines.map((l) => {
             const p = byId(l.productId);
             const matches = activeRow === l.key && !l.productId ? searchProducts(searchable, l.query, 8) : [];
             const prev = p ? defaultFor(p).prevRials : 0;
             const chg = priceChange(prev, l.priceRials);
             const costPerSale = p ? (l.unitId ? l.priceRials / unitFactor(l) : l.priceRials) : 0;
             const margin = p ? marginPct(p.storePriceRials, costPerSale) : 0;
+            const discrepancy = !!p && l.receivedText.trim() !== '' && receivedBase(l) !== qtyBase(l);
             return (
               <tr key={l.key} className={activeRow === l.key ? 'row-active' : ''}>
                 <td style={{ position: 'relative' }}>
-                  <input ref={el => { (refs.current[l.key] ??= {}).search = el; }} className="input"
-                    placeholder={i === lines.length - 1 ? 'بارکد اسکن کنید یا نام کالا… (Enter)' : 'نام/بارکد کالا'}
+                  <input ref={el => { (refs.current[l.key] ??= {}).search = el; }} className="input product-search"
+                    dir="auto" placeholder="بارکد یا نام کالا"
                     value={l.query}
                     onFocus={() => { setActiveRow(l.key); setHighlight(0); }}
                     onChange={e => { patchLine(l.key, { query: e.target.value, productId: null }); setHighlight(0); }}
@@ -663,8 +814,11 @@ export function PurchasePage({ s }: { s: Store }) {
                       if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') { e.preventDefault(); deleteRow(l.key); return; }
                       onSearchKey(l, e);
                     }} />
-                  {p && <div className="muted">موجودی: {formatQty(p.stockQty, p.unit)}
-                    {(allCodes[p.id] ?? []).length ? ` — کد تأمین‌کننده: ${allCodes[p.id].join('، ')}` : ''}</div>}
+                  {p && <div className="muted line-subinfo">موجودی: {formatQty(p.stockQty, p.unit)}
+                    {(allCodes[p.id] ?? []).length ? ` — کد تأمین‌کننده: ${allCodes[p.id].join('، ')}` : ''}
+                    {l.priceRials > 0 && <span className="narrow-only"> — حاشیه {faPct(margin)}
+                      {chg.direction === 'up' ? `، گران‌تر ${faPct(chg.pct)}` : chg.direction === 'down' ? `، ارزان‌تر ${faPct(Math.abs(chg.pct))}` : ''}</span>}
+                  </div>}
                   {activeRow === l.key && !l.productId && l.query.trim() && (
                     <div className="suggest-box">
                       {matches.map((m, mi) => (
@@ -682,34 +836,36 @@ export function PurchasePage({ s }: { s: Store }) {
                       </button>
                     </div>)}
                 </td>
-                <td><input ref={el => { (refs.current[l.key] ??= {}).qty = el; }} className="input num" style={{ width: 96 }}
-                  inputMode="decimal" placeholder="مقدار یا مقدار*قیمت" value={l.qtyText}
-                  onFocus={() => { setActiveRow(l.key); focusSnapshot.current = clone(lines); }}
-                  onChange={e => {
-                    const t = e.target.value;
-                    if (t.includes('*') || t.includes('×')) patchLine(l.key, { qtyText: t });
-                    else patchLine(l.key, { qtyText: t, qty: parseFaNumber(t) });
-                  }}
-                  onBlur={() => { if (focusSnapshot.current) { pushHistory(focusSnapshot.current); focusSnapshot.current = null; } }}
-                  onKeyDown={e => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') { e.preventDefault(); deleteRow(l.key); return; }
-                    if (e.key !== 'Enter') return;
-                    e.preventDefault();
-                    if (applyShorthand(l, l.qtyText)) nextRowAfter(l.key);
-                    else focusField(l.key, 'price');
-                  }} /></td>
-                <td><select className="input" style={{ width: 104 }} value={l.unitId ?? 0}
-                  onChange={e => patchLine(l.key, { unitId: +e.target.value || undefined })}>
-                  <option value={0}>{p?.unit === 'weight' ? 'کیلو' : 'عدد'}</option>
-                  {packUnits.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </select></td>
-                <td><input ref={el => { (refs.current[l.key] ??= {}).price = el; }} className="input num" style={{ width: 140 }}
+                <td><div className="qty-cell">
+                  <input ref={el => { (refs.current[l.key] ??= {}).qty = el; }} className="input num"
+                    inputMode="decimal" placeholder="مقدار یا مقدار*قیمت" value={l.qtyText}
+                    onFocus={() => { setActiveRow(l.key); focusSnapshot.current = clone(lines); }}
+                    onChange={e => {
+                      const t2 = e.target.value;
+                      if (t2.includes('*') || t2.includes('×')) patchLine(l.key, { qtyText: t2 });
+                      else patchLine(l.key, { qtyText: t2, qty: parseFaNumber(t2) });
+                    }}
+                    onBlur={() => { if (focusSnapshot.current) { pushHistory(focusSnapshot.current); focusSnapshot.current = null; } }}
+                    onKeyDown={e => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') { e.preventDefault(); deleteRow(l.key); return; }
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      if (applyShorthand(l, l.qtyText)) nextRowAfter(l.key);
+                      else focusField(l.key, 'price');
+                    }} />
+                  <select className="input unit-select" value={l.unitId ?? 0} aria-label="واحد"
+                    onChange={e => patchLine(l.key, { unitId: +e.target.value || undefined })}>
+                    <option value={0}>{p?.unit === 'weight' ? 'کیلو' : 'عدد'}</option>
+                    {packUnits.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </div></td>
+                <td><input ref={el => { (refs.current[l.key] ??= {}).price = el; }} className="input num"
                   inputMode="decimal" placeholder="قیمت (تومان)" value={l.priceText}
                   onFocus={() => { setActiveRow(l.key); focusSnapshot.current = clone(lines); }}
                   onChange={e => {
-                    const t = e.target.value;
-                    if (t.includes('*') || t.includes('×')) patchLine(l.key, { priceText: t });
-                    else { const r = parseTomanToRials(t); patchLine(l.key, { priceRials: r, priceText: fmtInput(r) }); }
+                    const t2 = e.target.value;
+                    if (t2.includes('*') || t2.includes('×')) patchLine(l.key, { priceText: t2 });
+                    else { const r = parseTomanToRials(t2); patchLine(l.key, { priceRials: r, priceText: fmtInput(r) }); }
                   }}
                   onBlur={() => { if (focusSnapshot.current) { pushHistory(focusSnapshot.current); focusSnapshot.current = null; } }}
                   onKeyDown={e => {
@@ -719,25 +875,35 @@ export function PurchasePage({ s }: { s: Store }) {
                     applyShorthand(l, l.priceText);
                     nextRowAfter(l.key); // Enter در آخرین فیلد یعنی ردیف بعد
                   }} /></td>
-                <td>{p && l.priceRials > 0 ? (
-                  <span className="row" style={{ flexWrap: 'nowrap', gap: 5 }}>
+                <td className="col-change">{p && l.priceRials > 0 ? (
+                  <span className="change-cell">
                     {chg.direction === 'up' && <Badge kind="bad">▲ {faPct(chg.pct)}</Badge>}
                     {chg.direction === 'down' && <Badge kind="ok">▼ {faPct(Math.abs(chg.pct))}</Badge>}
                     {chg.direction === 'same' && <Badge>بدون تغییر</Badge>}
                     {chg.direction === 'none' && <Badge>خرید اول</Badge>}
                     <Badge kind={margin < 15 ? 'warn' : 'ok'}>حاشیه {faPct(margin)}</Badge>
                   </span>) : <span className="muted">—</span>}</td>
-                <td><input className="input num" style={{ width: 80 }} placeholder="همان مقدار" value={l.receivedText}
-                  onChange={e => patchLine(l.key, { receivedText: e.target.value })} /></td>
-                <td style={{ minWidth: 110 }}><MoneyInput value={l.discountRials}
-                  onChange={v => patchLine(l.key, { discountRials: v })} /></td>
-                <td><input className="input num" style={{ width: 64 }} inputMode="decimal"
-                  value={l.vatRateBp ? String(l.vatRateBp / 100) : ''} placeholder="۰"
-                  onChange={e => patchLine(l.key, { vatRateBp: Math.round(parseFaNumber(e.target.value) * 100) })} /></td>
-                <td className="num-cell"><strong>{lineAmount(l) > 0 || p ? faMoney(lineAmount(l)) : '—'}</strong>
-                  {p && l.receivedText.trim() !== '' && receivedBase(l) !== qtyBase(l) &&
-                    <div><Badge kind="bad">مغایرت دریافتی</Badge></div>}</td>
-                <td><button className="icon-btn" aria-label="حذف ردیف (Ctrl+Del)" onClick={() => deleteRow(l.key)}>
+                <td>{l.receivedOpen || discrepancy ? (
+                  <span className="received-cell">
+                    <input className="input num" placeholder="دریافتی واقعی" value={l.receivedText} autoFocus={l.receivedOpen}
+                      onChange={e => patchLine(l.key, { receivedText: e.target.value })} />
+                    {discrepancy && <Badge kind="bad">مغایرت دریافتی</Badge>}
+                  </span>) : (
+                  <span className="received-cell">
+                    <span className="muted">همان مقدار</span>
+                    <button className="icon-btn small" title="مقدار دریافتی با فاکتور فرق دارد" aria-label="ثبت مغایرت دریافتی"
+                      onClick={() => patchLine(l.key, { receivedOpen: true, receivedText: l.qtyText })}>
+                      <Icon name="alert" size={15} /></button>
+                  </span>)}</td>
+                <td><div className="disc-cell">
+                  <MoneyInput value={l.discountRials} placeholder="تخفیف (تومان)"
+                    onChange={v => patchLine(l.key, { discountRials: v })} />
+                  <input className="input num vat-input" inputMode="decimal" aria-label="مالیات درصد"
+                    value={l.vatRateBp ? String(l.vatRateBp / 100) : ''} placeholder="مالیات ٪"
+                    onChange={e => patchLine(l.key, { vatRateBp: Math.round(parseFaNumber(e.target.value) * 100) })} />
+                </div></td>
+                <td className="num-cell amount-cell"><strong>{faMoney(lineAmount(l))}</strong></td>
+                <td><button className="icon-btn" aria-label="حذف ردیف (Ctrl+Del)" title="حذف ردیف (Ctrl+Del)" onClick={() => deleteRow(l.key)}>
                   <Icon name="trash" size={16} /></button></td>
               </tr>);
           })}</tbody>
@@ -745,19 +911,18 @@ export function PurchasePage({ s }: { s: Store }) {
         {warnings.map(w => <p key={w.productId} style={{ marginTop: 8 }}><Badge kind="bad">
           هشدار افزایش قیمت {w.name}: {faPct(w.riseBp / 100)} — حاشیه سود فروشگاه {faPct(w.storeMarginBp / 100)}؛ قیمت فروش خودکار عوض نمی‌شود.
         </Badge></p>)}
-        <p className="muted" style={{ marginTop: 10 }}>
-          ردیف‌ها را می‌توانید از اکسل بچسبانید (نام/بارکد، مقدار، قیمت تومان) و در فیلد مقدار یا قیمت
-          میان‌بر «مقدار*قیمت» بزنید؛ مثل ۱۰*۲۵۰۰۰۰.
-        </p>
       </Card>
 
-      {/* جمع‌ها، تطبیق کاغذی و نوار پرداخت همان صفحه */}
+      {/* جمع‌ها، تطبیق کاغذی و پرداخت چندبخشی همان صفحه */}
       <Card title="جمع و پرداخت" icon="wallet" className="purchase-pay">
         <div className="row" style={{ alignItems: 'stretch' }}>
           <div style={{ flex: '1 1 300px' }}>
             <div className="summary-line"><span>جمع اقلام پس از تخفیف ردیف</span><strong>{faMoney(gross)}</strong></div>
-            <div className="summary-line"><span>تخفیف کلی</span><strong>{faMoney(header.discount)}</strong></div>
-            <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(freight)}</strong></div>
+            <div className="row" style={{ marginTop: 8 }}>
+              <Field label="تخفیف کلی (تومان)"><MoneyInput value={header.discount}
+                onChange={v => setHeader({ ...header, discount: v })} /></Field>
+              <Field label="کرایه حمل (تومان)"><MoneyInput value={freight} onChange={setFreight} /></Field>
+            </div>
             <div className="summary-line"><span>مالیات بر ارزش افزوده</span><strong>{faMoney(vatTotal)}</strong></div>
             <div className="total-bar" style={{ marginTop: 10 }}><span>مبلغ کل خرید</span><span>{faMoney(total)}</span></div>
           </div>
@@ -777,67 +942,91 @@ export function PurchasePage({ s }: { s: Store }) {
           </div>
         </div>
 
-        <div className="pay-methods" style={{ marginTop: 14, gridTemplateColumns: 'repeat(4,1fr)' }}>
-          {([['cash', 'نقد', 'cash'], ['card', 'کارت', 'card'], ['cheque', 'چک', 'cheque'], ['credit', 'نسیه', 'users']] as const).map(([k, label, icon]) => (
-            <button key={k} className={`pay-method ${payMethod === k ? 'active' : ''}`}
-              onClick={() => {
-                setPayMethod(k);
-                if (k === 'cheque' && !cheque.amount) setCheque(c => ({ ...c, amount: total, bankAccountId: c.bankAccountId || bankAccounts[0]?.id || 0 }));
-              }}>
-              <Icon name={icon} size={22} />{label}</button>))}
+        <h4 className="pay-title">پرداخت این فاکتور — می‌تواند چندبخشی باشد</h4>
+        <div className="pay-methods" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+          {([['cash', 'نقد', 'cash'], ['card', 'کارت‌به‌کارت / واریز', 'card'], ['cheque', 'چک', 'cheque'], ['credit', 'نسیه', 'users']] as const).map(([k, label, icon]) => (
+            <button key={k} className="pay-method" onClick={() => addPayRow(k)} title={`افزودن ردیف ${label}`}>
+              <Icon name={icon} size={22} />{label}<span className="muted">+ افزودن</span></button>))}
         </div>
-        {(payMethod === 'cash' || payMethod === 'card') && (
-          <div style={{ marginTop: 12, maxWidth: 340 }}>
-            <Field label={`مبلغ پرداختی ${payMethod === 'cash' ? 'نقدی' : 'کارت‌به‌کارت'} (تومان) — کمتر از کل یعنی مانده نسیه`}>
-              <MoneyInput value={payAmount ?? total} onChange={setPayAmount} /></Field>
-          </div>)}
-        {payMethod === 'cheque' && (
-          <div className="row" style={{ marginTop: 12 }}>
-            <Field label="حساب بانکی چک"><select className="input" value={cheque.bankAccountId}
-              onChange={e => setCheque({ ...cheque, bankAccountId: +e.target.value, leafId: 0, number: '' })}>
-              <option value={0}>انتخاب حساب</option>
-              {bankAccounts.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
-            <Field label="برگ سفید دسته‌چک"><select className="input" value={cheque.leafId}
-              onChange={e => {
-                const leaf = blankLeaves.find(x => x.id === +e.target.value);
-                setCheque({ ...cheque, leafId: +e.target.value, number: leaf?.cheque_number ?? cheque.number });
-              }}>
-              <option value={0}>بدون برگ (شماره دستی)</option>
-              {blankLeaves.map(l => <option key={l.id} value={l.id}>برگ {l.cheque_number}{l.series ? ` — سری ${l.series}` : ''}</option>)}
-            </select></Field>
-            <Field label="شماره چک"><input className="input num" value={cheque.number}
-              onChange={e => setCheque({ ...cheque, number: e.target.value })} /></Field>
-            <Field label="مبلغ چک (تومان)"><MoneyInput value={cheque.amount}
-              onChange={v => setCheque({ ...cheque, amount: v })} /></Field>
-            <Field label="سررسید چک"><input className="input" type="date" value={cheque.due}
-              onChange={e => setCheque({ ...cheque, due: e.target.value })} /></Field>
-            <Field label="شناسه صیادی (۱۶ رقم)"><input className="input num" value={cheque.sayad}
-              onChange={e => setCheque({ ...cheque, sayad: e.target.value })} /></Field>
-          </div>)}
-        {credit > 0 && payMethod !== 'credit' && <p style={{ marginTop: 12 }}>
-          <Badge kind="warn">مانده بدهی به تأمین‌کننده: {faMoney(credit)}</Badge></p>}
-        {payMethod === 'credit' && total > 0 && <p style={{ marginTop: 12 }}>
-          <Badge kind="warn">کل مبلغ نسیه و بدهی به تأمین‌کننده ثبت می‌شود: {faMoney(total)}</Badge></p>}
-        {credit < 0 && <p style={{ marginTop: 12 }}><Badge kind="bad">پرداخت و چک از مبلغ خرید بیشتر است</Badge></p>}
-
-        <div className="row" style={{ marginTop: 16 }}>
-          <button className="btn primary big" style={{ flex: '2 1 260px', width: 'auto' }} onClick={() => void submit()}>
-            <Icon name="check" size={20} />ثبت نهایی خرید <span className="kbd">Ctrl+Enter</span></button>
-          <button className="btn big" style={{ flex: '1 1 180px', width: 'auto' }} onClick={() => void saveServerDraft()}>
-            ذخیره پیش‌نویس</button>
+        {!payRows.length && (
+          <p className="pay-none"><Icon name="alert" size={17} />روش پرداخت را مشخص کنید</p>)}
+        <div className="pay-rows">
+          {payRows.map((r, i) => {
+            const rowLeaves = leaves.filter(l => !r.bankAccountId || l.bank_account_id === r.bankAccountId);
+            return (
+            <div key={r.key} className={`pay-row method-${r.method}`}>
+              <span className="pay-row-label">
+                <Icon name={r.method === 'cash' ? 'cash' : r.method === 'card' ? 'card' : r.method === 'cheque' ? 'cheque' : 'users'} size={18} />
+                {r.method === 'cash' ? 'نقد' : r.method === 'card' ? 'کارت‌به‌کارت / واریز' : r.method === 'cheque' ? 'چک' : 'نسیه'}
+              </span>
+              <Field label="مبلغ (تومان)">
+                <MoneyInput value={paySum.amounts[i]}
+                  onChange={v => patchPayRow(r.key, { amountRials: v, autoAmount: false })} /></Field>
+              {r.method === 'cash' && (
+                <Field label="صندوق"><select className="input" value={r.bankAccountId}
+                  onChange={e => patchPayRow(r.key, { bankAccountId: +e.target.value })}>
+                  <option value={0}>انتخاب صندوق</option>
+                  {cashBoxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>)}
+              {(r.method === 'card' || r.method === 'cheque') && (
+                <Field label={r.method === 'cheque' ? 'حساب بانکی چک' : 'حساب بانکی ما'}>
+                  <select className="input" value={r.bankAccountId}
+                    onChange={e => patchPayRow(r.key, { bankAccountId: +e.target.value, leafId: 0, chequeNumber: '' })}>
+                    <option value={0}>انتخاب حساب</option>
+                    {bankAccounts.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>)}
+              <Field label={r.method === 'cheque' ? 'سررسید چک' : r.method === 'credit' ? 'سررسید نسیه' : 'تاریخ پرداخت'}>
+                <ShamsiDatePicker value={r.dateIso} ariaLabel="تاریخ پرداخت"
+                  onChange={dateIso => patchPayRow(r.key, { dateIso })} /></Field>
+              {r.method === 'cheque' && <>
+                <Field label="برگ سفید دسته‌چک"><select className="input" value={r.leafId}
+                  onChange={e => {
+                    const leaf = rowLeaves.find(x => x.id === +e.target.value);
+                    patchPayRow(r.key, { leafId: +e.target.value, chequeNumber: leaf?.cheque_number ?? r.chequeNumber });
+                  }}>
+                  <option value={0}>بدون برگ (شماره دستی)</option>
+                  {rowLeaves.map(l => <option key={l.id} value={l.id}>برگ {l.cheque_number}{l.series ? ` — سری ${l.series}` : ''}</option>)}
+                </select></Field>
+                <Field label="شماره چک"><input className="input num" value={r.chequeNumber}
+                  onChange={e => patchPayRow(r.key, { chequeNumber: e.target.value })} /></Field>
+                <Field label="شناسه صیادی (۱۶ رقم)"><input className="input num" value={r.sayad}
+                  onChange={e => patchPayRow(r.key, { sayad: e.target.value })} /></Field>
+              </>}
+              <button className="icon-btn" aria-label="حذف ردیف پرداخت" title="حذف ردیف پرداخت"
+                onClick={() => setPayRows(rows => rows.filter(x => x.key !== r.key))}>
+                <Icon name="trash" size={16} /></button>
+            </div>); })}
         </div>
-        <p className="muted" style={{ textAlign: 'center', marginTop: 12, lineHeight: 2 }}>
-          میان‌برها: <span className="kbd">F2</span> جستجوی کالا، <span className="kbd">Enter</span> انتخاب کالا (کالای تازه باشد همان‌جا ساخته می‌شود) و رفتن به مقدار/قیمت/ردیف بعد،
-          <span className="kbd">Shift+Enter</span> ساخت کالای جدید،
-          <span className="kbd">↑</span><span className="kbd">↓</span> انتخاب از فهرست، <span className="kbd">Tab</span> فیلدهای فرعی،
-          <span className="kbd">Ctrl+Del</span> حذف ردیف، <span className="kbd">Ctrl+Z</span> بازگشت،
-          <span className="kbd">Ctrl+Y</span> جلو، <span className="kbd">Ctrl+Enter</span> ثبت نهایی.
-          پیش‌نویس خودکار ذخیره می‌شود و بعد از بسته شدن ناگهانی برمی‌گردد.
-        </p>
+        <div className="pay-summary">
+          <span>جمع پرداخت‌ها: <strong>{faMoney(paySum.allocatedRials)}</strong></span>
+          <span className={paySum.overpay ? 'text-red' : paySum.remainingRials > 0 ? 'text-yellow' : ''}>
+            مانده: <strong>{faMoney(Math.abs(paySum.remainingRials))}</strong>
+            {paySum.overpay ? ' پرداخت اضافه!' : paySum.remainingRials > 0 ? ' تعیین تکلیف نشده' : ' تسویه کامل'}</span>
+          {supplier && supplierBalance !== null && (
+            <span>مانده تأمین‌کننده: {faMoney(supplierBalance)} ← <strong>{faMoney(supplierBalanceAfter(supplierBalance, paySum))}</strong> بعد از این فاکتور</span>)}
+        </div>
       </Card>
 
-      {supplierForm && <PartyForm s={s} kind="supplier" onClose={() => setSupplierForm(false)}
-        onSaved={id => pickSupplier(id)} />}
+      {/* نوار چسبان پایین: همیشه دیده می‌شود */}
+      <div className="purchase-sticky glass-strong">
+        <span className="sticky-summary">
+          {faNum(filled.length)} قلم
+          {increasedCount > 0 && <> · <span className="text-red">{faNum(increasedCount)} گران‌ترشده</span></>}
+          {filled.length > 0 && <> · میانگین حاشیه سود {faPct(avgMargin)}</>}
+        </span>
+        <span className="sticky-total">مبلغ کل: <strong>{faMoney(total)}</strong></span>
+        <span className={paySum.overpay ? 'text-red' : paySum.remainingRials > 0 ? 'text-yellow' : ''}>
+          مانده: <strong>{faMoney(Math.abs(paySum.remainingRials))}</strong></span>
+        <button className="btn" onClick={() => void saveServerDraft()}>ذخیره پیش‌نویس</button>
+        <span title={submitReason ?? 'ثبت نهایی خرید'}>
+          <button className="btn primary" disabled={!!submitReason} onClick={() => void submit()}>
+            <Icon name="check" size={18} />ثبت نهایی<span className="kbd">Ctrl+Enter</span></button>
+        </span>
+      </div>
+
+      {supplierForm && <PartyForm s={s} kind="supplier" quick onClose={() => setSupplierForm(false)}
+        onSaved={(id, terms) => pickSupplier(id, terms)} />}
+      {zoom && <Modal wide title="تصویر فاکتور" onClose={() => setZoom(null)}>
+        <img src={zoom} alt="تصویر فاکتور" className="attach-zoom" />
+      </Modal>}
       {productForm && <QuickProductForm s={s} prefill={productForm}
         onClose={() => { setProductForm(null); focusField(productForm.rowKey, 'search'); }}
         onSaved={(p, price) => {

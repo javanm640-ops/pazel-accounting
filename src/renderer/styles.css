@@ -428,3 +428,119 @@ html[data-theme="dark"] .alert-strip.danger{background:rgba(74,29,23,.6);color:#
 html[data-theme="dark"] .alert-strip.info{background:rgba(22,50,79,.6);color:#a8cdf5}
 html[data-theme="dark"] .btn.danger:hover{background:#4a1d17}
 @media print{.badge::before{display:none}}
+
+/* ---- فاز ۱: تاریخ شمسی، پرداخت چندبخشی، سربرگ فشرده، نوار چسبان ---- */
+.kbd{direction:ltr;unicode-bidi:isolate}
+.badge{direction:rtl}
+.offline-dot{width:10px;height:10px;border-radius:50%;background:#d9a420;flex:0 0 auto;
+  box-shadow:0 0 0 3px rgba(217,164,32,.25);cursor:help}
+.help-btn{font-weight:800;font-size:16px}
+.help-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:760px){.help-grid{grid-template-columns:1fr}}
+.help-grid h4{margin:0 0 10px;color:var(--green-dark)}
+.help-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;line-height:1.9}
+.help-list .kbd{margin-inline-end:4px}
+.icon-btn.small{width:30px;height:30px;border-radius:8px}
+
+/* انتخاب‌گر تاریخ شمسی */
+.shamsi-picker{position:relative;display:flex;align-items:center}
+.shamsi-input{padding-inline-end:38px;text-align:center}
+.shamsi-input.invalid{border-color:var(--danger);box-shadow:0 0 0 3px rgba(192,57,43,.16)}
+.shamsi-cal-btn{position:absolute;inset-inline-end:5px;width:30px;height:30px;border:0;border-radius:8px;
+  background:transparent;color:var(--green-dark);cursor:pointer;display:grid;place-items:center}
+.shamsi-cal-btn:hover{background:rgba(16,169,130,.14)}
+.shamsi-pop{position:absolute;top:calc(100% + 6px);inset-inline-start:0;z-index:90;width:272px;padding:12px}
+.shamsi-pop-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.shamsi-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.shamsi-week{color:var(--muted);font-size:12px;font-weight:700;margin-bottom:4px}
+.shamsi-day{border:0;background:transparent;border-radius:9px;padding:7px 0;cursor:pointer;font:inherit}
+.shamsi-day:hover{background:rgba(16,169,130,.16)}
+.shamsi-day.today{outline:1.5px solid var(--green-light);font-weight:800}
+.shamsi-day.selected{background:linear-gradient(120deg,var(--green-light),var(--green));color:#fff;font-weight:800}
+.shamsi-day.friday{color:var(--red)}
+.shamsi-day.selected.friday{color:#fff}
+.shamsi-pop-foot{display:flex;justify-content:space-between;margin-top:10px}
+html[data-theme="dark"] .shamsi-cal-btn{color:#7fd8bd}
+
+/* سربرگ فشردهٔ خرید */
+.purchase-head{padding:12px 16px}
+.purchase-head-row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.purchase-head-row .field{min-width:150px}
+.purchase-head-row .supplier-combo{flex:1.6 1 230px}
+.purchase-head-row .head-actions{flex:0 0 auto;min-width:0}
+.combo-wrap{position:relative;display:flex;gap:6px}
+.combo-wrap .input{flex:1;min-width:0}
+.combo-plus{padding:8px 11px;flex:0 0 auto}
+.combo-list{top:calc(100% + 4px);width:100%;min-width:240px}
+.menu-wrap{position:relative;display:inline-block}
+.menu-pop{position:absolute;top:calc(100% + 6px);inset-inline-start:0;z-index:80;min-width:210px;
+  padding:6px;display:grid;gap:2px}
+.menu-pop button{border:0;background:transparent;text-align:right;padding:9px 11px;border-radius:9px;
+  cursor:pointer;font:inherit;font-weight:600;color:var(--ink)}
+.menu-pop button:hover{background:rgba(16,169,130,.15)}
+.supplier-summary{display:flex;gap:18px;flex-wrap:wrap;margin:9px 2px 0;color:var(--muted);font-size:12.5px}
+.supplier-summary strong{color:var(--ink)}
+.purchase-details{margin-top:12px;display:grid;gap:10px;border-top:1px dashed var(--border-soft);padding-top:12px}
+.dropzone{display:flex;align-items:center;gap:10px;padding:14px;border:1.5px dashed var(--border-soft);
+  border-radius:14px;cursor:pointer;color:var(--muted);font-weight:600;background:rgba(255,255,255,.35)}
+.dropzone:hover{border-color:var(--green-light);color:var(--green-dark)}
+html[data-theme="dark"] .dropzone{background:rgba(10,26,34,.4)}
+.attach-thumbs{display:flex;gap:10px;flex-wrap:wrap}
+.attach-thumb{position:relative;width:92px;height:72px;border-radius:12px;overflow:hidden;
+  border:1px solid var(--border-soft);background:rgba(255,255,255,.6)}
+.attach-thumb img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.attach-loading{display:grid;place-items:center;height:100%;color:var(--muted)}
+.attach-del{position:absolute;top:4px;inset-inline-end:4px;width:22px;height:22px;border:0;border-radius:7px;
+  background:rgba(192,39,27,.9);color:#fff;cursor:pointer;display:grid;place-items:center}
+.attach-zoom{width:100%;max-height:76vh;object-fit:contain;border-radius:12px}
+.purchase-page.drag-over{outline:2.5px dashed var(--green-light);outline-offset:-6px;border-radius:20px}
+.drop-overlay{position:sticky;top:8px;z-index:70;display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:16px;margin-bottom:12px;border-radius:16px;font-weight:800;color:var(--green-dark);
+  background:rgba(216,243,231,.92);border:1.5px dashed var(--green)}
+
+/* جدول ردیف‌ها: یک اسکرول عمودی، بدون اسکرول افقی در ۱۲۸۰ */
+.purchase-page .purchase-table-wrap{overflow:visible;max-height:none}
+.purchase-table{table-layout:fixed;width:100%}
+.purchase-table th,.purchase-table td{padding:7px 7px;overflow:visible}
+.purchase-table .input{padding:8px 9px;min-width:0}
+.product-search{unicode-bidi:plaintext}
+.line-subinfo{margin-top:4px;font-size:11.5px}
+.qty-cell{display:flex;gap:5px}
+.qty-cell .input{flex:1;min-width:0}
+.qty-cell .unit-select{flex:0 0 62px;width:62px;padding-inline:4px}
+.change-cell{display:flex;flex-wrap:wrap;gap:4px}
+.received-cell{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.disc-cell{display:grid;gap:5px}
+.disc-cell .vat-input{padding:5px 9px}
+.amount-cell{white-space:normal;word-break:break-word}
+.narrow-only{display:none}
+@media(max-width:1180px){
+  .purchase-table .col-change{display:none}
+  .narrow-only{display:inline}
+}
+
+/* پرداخت چندبخشی */
+.pay-title{margin:16px 0 10px;color:var(--green-dark)}
+.pay-method .muted{font-size:11px}
+.pay-none{display:flex;align-items:center;gap:8px;margin:14px 0 0;padding:12px 14px;border-radius:13px;
+  background:var(--yellow-bg);color:var(--yellow);border:1px solid var(--yellow-border);font-weight:800}
+.pay-rows{display:grid;gap:10px;margin-top:12px}
+.pay-row{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:12px;border-radius:14px;
+  border:1px solid var(--border-soft);background:rgba(255,255,255,.45)}
+html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
+.pay-row.method-credit{border-color:var(--yellow-border);background:rgba(253,238,203,.35)}
+.pay-row.method-cheque{border-color:var(--blue-border)}
+.pay-row .field{min-width:140px;flex:1 1 150px}
+.pay-row-label{display:flex;align-items:center;gap:7px;font-weight:800;color:var(--green-dark);
+  padding-bottom:11px;min-width:104px}
+.pay-summary{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border-radius:13px;
+  background:rgba(16,169,130,.09);border:1px solid var(--border-soft);font-size:13.5px}
+
+/* نوار چسبان پایین فاکتور خرید */
+.purchase-sticky{position:sticky;bottom:0;z-index:65;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:11px 16px;border-radius:16px;margin-bottom:6px}
+.sticky-summary{color:var(--muted);font-size:12.5px;font-weight:600}
+.sticky-total{font-size:15.5px}
+.purchase-sticky .btn.primary{padding:11px 22px}
+.purchase-sticky>span:last-child{margin-inline-start:auto}
+@media print{.purchase-sticky,.drop-overlay{display:none!important}}

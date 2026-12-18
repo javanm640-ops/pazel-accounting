@@ -25,7 +25,7 @@ export interface DocLineInput {
   discountRials?: number; vatRateBp?: number;
   invoicedQty?: number; receivedQty?: number; supplierCode?: string;
 }
-export interface PaymentInput { method: Exclude<PaymentMethod, 'credit'>; amountRials: number; bankAccountId?: number; }
+export interface PaymentInput { method: Exclude<PaymentMethod, 'credit'>; amountRials: number; bankAccountId?: number; dateIso?: string; }
 export interface SaleInput { customerId?: number | null; dateIso?: string; lines: DocLineInput[]; discountPercentBp?: number; discountAmountRials?: number; shippingRials?: number; payments?: PaymentInput[]; note?: string; }
 export interface ChequeInput {
   bankAccountId: number; chequeNumber: string; dueDateIso: string; amountRials: number;
@@ -34,8 +34,11 @@ export interface ChequeInput {
 }
 export interface PurchaseInput {
   supplierId: number; dateIso?: string; lines: DocLineInput[]; freightRials?: number;
-  payments?: PaymentInput[]; cheque?: ChequeInput; note?: string;
+  /** پرداخت چندبخشی: چند ردیف نقد/کارت (هر کدام منبع و تاریخ خودش) + چند چک + مانده نسیه. */
+  payments?: PaymentInput[]; cheque?: ChequeInput; cheques?: ChequeInput[]; note?: string;
   supplierInvoiceNo?: string; invoiceDateIso?: string; receivedDateIso?: string; dueDateIso?: string;
   paymentTerms?: PaymentTerms; discountAmountRials?: number; attachmentPath?: string;
+  /** چند تصویر فاکتور؛ مسیر فایل‌های کپی‌شده در پوشهٔ دادهٔ برنامه. */
+  attachmentPaths?: string[];
 }
 export interface ReturnInput { originalDocumentId: number; dateIso?: string; lines: { productId: number; qty: number; condition?: 'sellable' | 'defective' }[]; payments?: PaymentInput[]; note?: string; }

@@ -25,6 +25,11 @@ const api: Record<string, (...args: any[]) => Promise<any>> = {};
 for (const m of methods) api[m] = (...args: any[]) => ipcRenderer.invoke(`api:${m}`, ...args);
 contextBridge.exposeInMainWorld('api', api);
 
+contextBridge.exposeInMainWorld('attachments', {
+  save: (name: string, dataBase64: string) => ipcRenderer.invoke('attachments:save', name, dataBase64),
+  read: (filePath: string) => ipcRenderer.invoke('attachments:read', filePath),
+});
+
 contextBridge.exposeInMainWorld('updater', {
   getState: () => ipcRenderer.invoke('update:getState'),
   check: () => ipcRenderer.invoke('update:check'),

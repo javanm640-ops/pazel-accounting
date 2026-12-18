@@ -34,6 +34,15 @@ const paths: Record<string, string> = {
   refresh: 'M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5',
   chevron: 'm6 9 6 6 6-6',
   trend: 'M3 17l6-6 4 4 8-8m0 0v5m0-5h-5',
+  calendar: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm-1 5h16M8 3v4M16 3v4',
+  sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0-15v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4',
+  moon: 'M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z',
+  volume: 'M4 9v6h4l5 4V5L8 9H4zm12.5 2.5a3.5 3.5 0 0 1 0 5m2.5-8a7 7 0 0 1 0 11',
+  volumeOff: 'M4 9v6h4l5 4V5L8 9H4zm13 3 5 5m0-5-5 5',
+  undo: 'M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3',
+  redo: 'm16 5 4 4-4 4m4-4h-9a6 6 0 0 0 0 12h3',
+  zap: 'M13 2 4 14h6l-1 8 9-12h-6l1-8z',
+  image: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm0 13 5-5 3 3 4-4 5 5M9 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
 };
 export const Icon = ({ name, size = 20 }: { name: string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

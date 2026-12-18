@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { openDb } from './db';
 import { AccountingService } from './service';
@@ -30,6 +31,26 @@ function registerIpc(): void {
   for (const m of methods) {
     ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));
   }
+  // پیوست‌ها (تصویر فاکتور): فایل داخل پوشهٔ دادهٔ برنامه کپی می‌شود تا با جابه‌جایی
+  // فایل اصلی از بین نرود؛ مسیر برگشتی در سند ذخیره می‌شود.
+  const attachDir = () => path.join(app.getPath('userData'), 'attachments');
+  ipcMain.handle('attachments:save', (_e, name: string, dataBase64: string) => {
+    const safe = path.basename(String(name || 'image')).replace(/[^\w.\-؀-ۿ ]/g, '_') || 'image';
+    const now = new Date();
+    const dir = path.join(attachDir(), `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, `${Date.now().toString(36)}-${safe}`);
+    fs.writeFileSync(target, Buffer.from(String(dataBase64), 'base64'));
+    return target;
+  });
+  ipcMain.handle('attachments:read', (_e, filePath: string) => {
+    const resolved = path.resolve(String(filePath));
+    if (!resolved.startsWith(path.resolve(attachDir()))) throw new Error('مسیر پیوست معتبر نیست');
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp'
+      : ext === '.gif' ? 'image/gif' : ext === '.pdf' ? 'application/pdf' : 'image/jpeg';
+    return `data:${mime};base64,${fs.readFileSync(resolved).toString('base64')}`;
+  });
 }
 
 function createWindow(): void {
