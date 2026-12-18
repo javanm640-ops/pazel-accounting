@@ -18,6 +18,8 @@ const methods = [
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
+  'authStatus','setupUsers','login','logout','changePassword','updateUser','updateBank','updateChequeFields',
+  'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
 ] as const;
 
@@ -39,4 +41,11 @@ contextBridge.exposeInMainWorld('updater', {
     ipcRenderer.on('update:state', listener);
     return () => ipcRenderer.removeListener('update:state', listener);
   },
+});
+
+contextBridge.exposeInMainWorld('fileApi', {
+  exportPdf: (title: string) => ipcRenderer.invoke('pdf:export', title),
+  saveBackup: (dataBase64: string) => ipcRenderer.invoke('backup:save', dataBase64),
+  openBackup: () => ipcRenderer.invoke('backup:open'),
+  relaunch: () => ipcRenderer.invoke('app:relaunch'),
 });

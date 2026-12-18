@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, asArray, downloadCsv, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
+import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
@@ -129,7 +129,7 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
   const [q, setQ] = useState('');
   const [form, setForm] = useState<null | { party?: Party }>(null);
   const [statement, setStatement] = useState<{ party: Party; rows: any[]; balance: number } | null>(null);
-  useEffect(() => { if (intent?.type === 'new-customer') { setTab('customer'); setForm({}); } else if (intent?.type === 'customers') setTab('customer'); else if (intent?.type === 'suppliers') setTab('supplier'); }, [intent]);
+  useEffect(() => { if (intent?.type === 'new-customer') { setTab('customer'); setForm({}); } else if (intent?.type === 'new-supplier') { setTab('supplier'); setForm({}); } else if (intent?.type === 'customers') setTab('customer'); else if (intent?.type === 'suppliers') setTab('supplier'); }, [intent]);
   const list = (tab === 'customer' ? s.customers : s.suppliers).filter(p => !q.trim() || p.name.includes(q.trim()) || (p.phone ?? '').includes(q.trim()) || (p.mobile ?? '').includes(q.trim()) || (p.city ?? '').includes(q.trim()));
   async function openStatement(p: Party) {
     const [rows, balance] = await Promise.all([api().partyStatement(tab, p.id), api().partyBalance(tab, p.id)]);
@@ -169,7 +169,7 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
             ['تاریخ', 'شرح', 'بدهکار (تومان)', 'بستانکار (تومان)', 'مانده (تومان)'],
             ...asArray(statement.rows).map(r => [toShamsi(r.date_iso), r.description, rialsToToman(r.debit_rials), rialsToToman(r.credit_rials), rialsToToman(r.balance)])])}>
             <Icon name="download" size={16} />اکسل</button>
-          <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ صورت‌حساب</button>
+          <button className="btn" onClick={() => void exportPdf('pazel-statement').then(p => p && s.toast('PDF صورت‌حساب ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />PDF صورت‌حساب</button>
         </div>
         <DataTable rows={asArray(statement.rows).map((r, i) => ({ ...r, id: i }))} emptyText="گردشی برای این حساب ثبت نشده است" cols={[
           { key: 'date', title: 'تاریخ', render: r => toShamsi(r.date_iso) },

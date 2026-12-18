@@ -32,6 +32,7 @@ export interface Cheque { id: number; bank_account_id: number; cheque_number: st
 export interface Store {
   products: Product[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
   alerts: Cheque[]; lowStock: Product[]; stats: any; series: any[]; users: any[]; payments: any[]; journal: any[]; documents: any[];
+  currentUser?: any; logout?: () => Promise<void>;
   refresh: () => Promise<void>; toast: (msg: string, kind?: 'ok' | 'err') => void;
   act: (fn: () => Promise<any>, ok: string) => Promise<any>; go: (page: string) => void;
   goIntent?: (page: string, intent?: string) => void; showConfirm?: (docId: number) => void;
@@ -101,3 +102,20 @@ export async function saveAttachmentFile(file: File): Promise<{ path: string; da
 }
 export const readAttachment = (filePath: string): Promise<string> =>
   window.attachments ? window.attachments.read(filePath) : Promise.reject(new Error('پیوست در دسترس نیست'));
+
+declare global {
+  interface Window {
+    fileApi?: {
+      exportPdf: (title: string) => Promise<string | null>;
+      saveBackup: (dataBase64: string) => Promise<string | null>;
+      openBackup: () => Promise<{ path: string; data: string } | null>;
+      relaunch: () => Promise<void>;
+    };
+  }
+}
+export const fileApi = () => window.fileApi;
+/** خروجی PDF واقعی (فایل) از صفحهٔ جاری؛ جای window.print برای گزارش و فاکتور. */
+export async function exportPdf(title: string): Promise<string | null> {
+  if (!window.fileApi) throw new Error('خروجی PDF فقط داخل برنامهٔ Electron کار می‌کند');
+  return window.fileApi.exportPdf(title);
+}

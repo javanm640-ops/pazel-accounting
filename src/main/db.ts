@@ -105,6 +105,7 @@ function migrate(db: Db): void {
     tafzili_type TEXT, tafzili_id INTEGER, debit_rials INTEGER NOT NULL DEFAULT 0, credit_rials INTEGER NOT NULL DEFAULT 0,
     CHECK(debit_rials >= 0 AND credit_rials >= 0 AND NOT (debit_rials > 0 AND credit_rials > 0)));
   `);
+  addMissingColumns(db, 'users', { password_hash: 'TEXT', last_login_at: 'TEXT' });
   addMissingColumns(db, 'suppliers', PARTY_COLUMNS);
   addMissingColumns(db, 'customers', PARTY_COLUMNS);
   addMissingColumns(db, 'products', { category: 'TEXT', purchase_price_rials: 'INTEGER NOT NULL DEFAULT 0' });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, asArray, downloadCsv, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
+import { chequeCalendarMonth, filterCheques } from '../../shared/chequeFilters';
+import { JALALI_MONTHS, JALALI_WEEKDAYS, jalaliAddMonths, jalaliParts } from '../../shared/jalali';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -43,7 +45,7 @@ export function RemindersCard({ s }: { s: Store }) {
 
 /** مدیریت کامل چک: پرداختی و دریافتی، دسته‌چک، بانک‌ها، داشبورد و تقویم سررسید */
 export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
-  const [tab, setTab] = useState<'payable' | 'receivable' | 'books' | 'banks'>('payable');
+  const [tab, setTab] = useState<'payable' | 'receivable' | 'calendar' | 'books' | 'banks'>('payable');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
   const [dash, setDash] = useState<any>(null);
@@ -54,7 +56,14 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   const [form, setForm] = useState<null | 'payable' | 'receivable' | 'book' | 'bank' | 'account'>(null);
   const [events, setEvents] = useState<{ cheque: any; rows: any[] } | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; fn: () => Promise<any>; ok: string } | null>(null);
-  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '' });
+  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '', kind: 'private', active: true });
+  const [flt, setFlt] = useState<any>({ bankKey: '', partyId: 0, from: '', to: '', min: 0, max: 0 });
+  const [calMonth, setCalMonth] = useState(() => { const p = jalaliParts(todayIso()); return { jy: p.jy, jm: p.jm }; });
+  const [calDay, setCalDay] = useState('');
+  const [editBank, setEditBank] = useState<any>(null);
+  const [editCheque, setEditCheque] = useState<any>(null);
+  const [reminderDays, setReminderDays] = useState(3);
+  useEffect(() => { api().getSetting('cheque_reminder_days', '3').then((v: string) => setReminderDays(Number(v) || 3)).catch(() => {}); }, []);
   const reload = () => {
     api().chequeDashboard().then((d: any) => setDash(normalizeChequeDashboard(d))).catch(() => {});
     api().chequeMonthlyCommitments().then(setMonthly).catch(() => {});
@@ -63,10 +72,25 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
     api().listBanks(true).then(setBanks).catch(() => {});
   };
   useEffect(reload, [s.cheques]);
-  useEffect(() => { if (intent?.type === 'new-cheque') setForm('payable'); }, [intent]);
-  const rows = s.cheques.filter((c: any) => (c.direction ?? 'payable') === tab
-    && (status === 'all' || c.status === status)
-    && (!q.trim() || c.cheque_number.includes(q.trim()) || (c.sayad_id ?? '').includes(q.trim()) || (partyName(s, c) ?? '').includes(q.trim())));
+  useEffect(() => {
+    if (intent?.type === 'new-cheque') setForm('payable');
+    else if (intent?.type === 'calendar') setTab('calendar');
+    else if (intent?.type === 'books') setTab('books');
+    else if (intent?.type === 'banks') setTab('banks');
+    else if (intent?.type === 'due-cheques') { setTab('payable'); setStatus('issued'); }
+    else if (intent?.type === 'all-cheques') { setTab('payable'); setStatus('all'); }
+  }, [intent]);
+  const rows = filterCheques(s.cheques as any[], {
+    direction: tab === 'receivable' ? 'receivable' : 'payable', status, q,
+    bankId: flt.bankKey.startsWith('bank:') ? Number(flt.bankKey.slice(5)) : undefined,
+    bankAccountId: flt.bankKey.startsWith('acc:') ? Number(flt.bankKey.slice(4)) : undefined,
+    partyType: tab === 'receivable' ? 'customer' : 'supplier',
+    partyId: flt.partyId || undefined,
+    fromIso: flt.from || undefined, toIso: flt.to || undefined,
+    minAmountRials: flt.min || undefined, maxAmountRials: flt.max || undefined,
+  }, (c: any) => partyName(s, c));
+  const cal = chequeCalendarMonth(s.cheques as any[], calMonth.jy, calMonth.jm);
+  const calDayRows = calDay ? (s.cheques as any[]).filter(c => c.due_date_iso === calDay) : [];
   const badge = (c: any) => {
     if (['paid', 'collected'].includes(c.status)) return <Badge kind="ok">{STATUS_FA[c.status]}</Badge>;
     if (c.status === 'bounced') return <Badge kind="bad">برگشتی{c.bounce_reason ? `: ${c.bounce_reason}` : ''}</Badge>;
@@ -94,6 +118,8 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
         if (sup) ask(`چک به ${sup.name} خرج شود؟`, () => api().endorseCheque(c.id, sup.id), 'چک خرج شد');
       }}>خرج کردن</button>);
     }
+    if (!['paid', 'collected', 'cancelled'].includes(c.status))
+      btns.push(<button key="edit" className="btn ghost" onClick={() => setEditCheque({ ...c })}>ویرایش</button>);
     btns.push(<button key="ev" className="btn ghost" onClick={async () => setEvents({ cheque: c, rows: await api().chequeEvents(c.id) })}>گردش</button>);
     return <div className="row" style={{ flexWrap: 'wrap' }}>{btns}</div>;
   };
@@ -107,13 +133,14 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
               <div className="sub">{faNum(b.count)} چک</div></div></div>))}
       </div>}
       <Card title="مدیریت چک" icon="cheque" action={<div className="row">
-        <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ لیست</button>
+        <span className="chip">یادآوری سررسید: {faNum(reminderDays)} روز قبل</span>
+        <button className="btn ghost" onClick={() => void exportPdf('pazel-cheques').then(p => p && s.toast('PDF چک‌ها ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF</button>
         <button className="btn" onClick={() => setForm('receivable')}><Icon name="plus" size={16} />چک دریافتی</button>
         <button className="btn primary" onClick={() => setForm('payable')}><Icon name="plus" size={16} />چک پرداختی</button>
       </div>}>
         <div className="row" style={{ marginBottom: 14 }}>
           <div className="tabs">
-            {([['payable', 'پرداختی (صادره)'], ['receivable', 'دریافتی (مشتری)'], ['books', 'دسته‌چک‌ها'], ['banks', 'بانک‌ها و حساب‌ها']] as const)
+            {([['payable', 'پرداختی (صادره)'], ['receivable', 'دریافتی (مشتری)'], ['calendar', 'تقویم سررسید'], ['books', 'دسته‌چک‌ها'], ['banks', 'بانک‌ها و حساب‌ها']] as const)
               .map(([k, l]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div>
           {(tab === 'payable' || tab === 'receivable') && <>
@@ -123,6 +150,58 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
               {Object.entries(STATUS_FA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select></>}
         </div>
+        {(tab === 'payable' || tab === 'receivable') && <div className="filter-grid">
+          <Field label="بانک / حساب"><select className="input" value={flt.bankKey} onChange={e => setFlt({ ...flt, bankKey: e.target.value })}>
+            <option value="">همه بانک‌ها و حساب‌ها</option>
+            {s.banks.map(b => <option key={'acc' + b.id} value={'acc:' + b.id}>حساب ما: {b.name}</option>)}
+            {banks.filter(b => b.active).map(b => <option key={'bank' + b.id} value={'bank:' + b.id}>بانک {b.name}</option>)}
+          </select></Field>
+          <Field label={tab === 'payable' ? 'تأمین‌کننده / طرف' : 'مشتری / طرف'}>
+            <select className="input" value={flt.partyId} onChange={e => setFlt({ ...flt, partyId: +e.target.value })}>
+              <option value={0}>همه طرف‌ها</option>
+              {(tab === 'payable' ? s.suppliers : s.customers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select></Field>
+          <Field label="سررسید از (شمسی)"><ShamsiDatePicker value={flt.from} onChange={from => setFlt({ ...flt, from })} ariaLabel="سررسید از" /></Field>
+          <Field label="سررسید تا (شمسی)"><ShamsiDatePicker value={flt.to} onChange={to => setFlt({ ...flt, to })} ariaLabel="سررسید تا" /></Field>
+          <Field label="مبلغ از (تومان)"><MoneyInput value={flt.min} onChange={min => setFlt({ ...flt, min })} /></Field>
+          <Field label="مبلغ تا (تومان)"><MoneyInput value={flt.max} onChange={max => setFlt({ ...flt, max })} /></Field>
+          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+            <button className="btn ghost" onClick={() => { setFlt({ bankKey: '', partyId: 0, from: '', to: '', min: 0, max: 0 }); setQ(''); setStatus('all'); }}>پاک کردن فیلترها</button></div>
+        </div>}
+        {tab === 'calendar' && <div>
+          <div className="row" style={{ marginBottom: 12, alignItems: 'center' }}>
+            <button className="btn ghost" onClick={() => setCalMonth(jalaliAddMonths(calMonth.jy, calMonth.jm, -1))}>ماه قبل</button>
+            <strong style={{ fontSize: '1.1em' }}>{JALALI_MONTHS[calMonth.jm - 1]} {faNum(calMonth.jy)}</strong>
+            <button className="btn ghost" onClick={() => setCalMonth(jalaliAddMonths(calMonth.jy, calMonth.jm, 1))}>ماه بعد</button>
+            <button className="btn ghost" onClick={() => { const p = jalaliParts(todayIso()); setCalMonth({ jy: p.jy, jm: p.jm }); setCalDay(todayIso()); }}>امروز</button>
+            <span className="chip">{faNum(cal.monthCount)} چک — جمع {faMoney(cal.monthTotalRials)}</span>
+            <span className="muted">یادآوری {faNum(reminderDays)} روز قبل از سررسید در داشبورد نشان داده می‌شود؛ روی هر روز کلیک کنید.</span>
+          </div>
+          <div className="cheque-cal">
+            {JALALI_WEEKDAYS.map(d => <div key={d} className="cheque-cal-head">{d}</div>)}
+            {Array.from({ length: cal.leadingBlanks }).map((_, i) => <div key={'blank' + i} />)}
+            {cal.cells.map(cell => (
+              <button key={cell.iso} type="button"
+                className={`cheque-cal-day ${cell.iso === todayIso() ? 'today' : ''} ${cell.iso === calDay ? 'selected' : ''} ${cell.openCount && cell.iso < todayIso() ? 'overdue' : ''}`}
+                onClick={() => setCalDay(cell.iso)}>
+                <span className="dnum">{faNum(cell.jd)}</span>
+                {cell.cheques.length > 0 && <span className="dsum">
+                  <Badge kind={cell.openCount && cell.iso < todayIso() ? 'bad' : cell.openCount ? 'warn' : 'ok'}>{faNum(cell.cheques.length)} چک</Badge>
+                  <br />{faMoney(cell.totalRials)}</span>}
+              </button>))}
+          </div>
+          {calDay && <>
+            <h4 style={{ margin: '16px 0 8px' }}>چک‌های سررسید {toShamsi(calDay)}</h4>
+            <DataTable rows={calDayRows} emptyText="در این روز چکی سررسید ندارد" cols={[
+              { key: 'num', title: 'شماره چک', render: (c: any) => c.cheque_number },
+              { key: 'dir', title: 'نوع', render: (c: any) => c.direction === 'receivable' ? 'دریافتی' : 'پرداختی' },
+              { key: 'party', title: 'طرف', render: (c: any) => partyName(s, c) ?? c.beneficiary_name ?? '—' },
+              { key: 'sayad', title: 'صیادی', render: (c: any) => c.sayad_id ?? '—' },
+              { key: 'amount', title: 'مبلغ', className: 'num-cell', render: (c: any) => faMoney(c.amount_rials) },
+              { key: 'status', title: 'وضعیت', render: badge },
+              { key: 'ops', title: 'عملیات', render: ops },
+            ]} /></>}
+        </div>}
         {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
           rowClass={(c: any) => c.status === 'bounced' || ['cancelled', 'lost'].includes(c.status) || (c.due_date_iso < todayIso() && !['paid', 'collected'].includes(c.status)) ? 'row-overdue'
             : c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) && !['paid', 'collected'].includes(c.status) ? 'row-due-soon'
@@ -177,8 +256,10 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             { key: 'kind', title: 'نوع', render: (b: any) => ({ state: 'دولتی', private: 'خصوصی', qard: 'قرض‌الحسنه', credit: 'مؤسسه اعتباری' } as any)[b.kind] ?? b.kind },
             { key: 'merged', title: 'ادغام‌شده در', render: (b: any) => b.merged_into_name ?? '—' },
             { key: 'active', title: 'وضعیت', render: (b: any) => b.active ? <Badge kind="ok">فعال</Badge> : <Badge>غیرفعال</Badge> },
-            { key: 'ops', title: '', render: (b: any) => <button className="btn ghost"
-              onClick={() => void s.act(() => api().setBankActive(b.id, !b.active), 'وضعیت بانک تغییر کرد')}>{b.active ? 'غیرفعال کن' : 'فعال کن'}</button> },
+            { key: 'ops', title: '', render: (b: any) => <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <button className="btn ghost" onClick={() => setEditBank({ ...b })}>ویرایش</button>
+              <button className="btn ghost"
+                onClick={() => void s.act(() => api().setBankActive(b.id, !b.active), 'وضعیت بانک تغییر کرد')}>{b.active ? 'غیرفعال کن' : 'فعال کن'}</button></div> },
           ]} />
         </>}
         {monthly.length > 0 && <>
@@ -257,6 +338,9 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
       {(form === 'bank' || form === 'account') && <Modal title={form === 'bank' ? 'بانک جدید' : 'حساب بانکی ما'} onClose={() => setForm(null)}>
         <div style={{ display: 'grid', gap: 12 }}>
           <Field label="نام"><input className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+          {form === 'bank' && <Field label="نوع بانک"><select className="input" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}>
+            <option value="state">دولتی</option><option value="private">خصوصی</option>
+            <option value="qard">قرض‌الحسنه</option><option value="credit">مؤسسه اعتباری</option></select></Field>}
           {form === 'account' && <>
             <Field label="بانک"><select className="input" value={f.bankId} onChange={e => setF({ ...f, bankId: +e.target.value })}>
               {banks.filter(b => b.active).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
@@ -270,7 +354,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             </div></>}
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
             <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
-              await s.act(() => form === 'bank' ? api().createBank({ name: f.name })
+              await s.act(() => form === 'bank' ? api().createBank({ name: f.name, kind: f.kind })
                 : api().createBankAccount({ name: f.name, bankId: f.bankId, branchName: f.branch || undefined, accountNumber: f.accountNumber || undefined, iban: f.iban || undefined, accountHolder: f.holder || undefined }), 'ثبت شد');
               setForm(null); reload();
             }}>ثبت</button></div>
@@ -284,7 +368,51 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
           { key: 'reason', title: 'علت / توضیح', render: (e: any) => e.reason ?? e.note ?? '—' },
         ]} />
         <div className="row end" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ گردش چک</button>
+          <button className="btn" onClick={() => void exportPdf('pazel-cheque-history').then(p => p && s.toast('PDF گردش چک ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF گردش چک</button>
+        </div>
+      </Modal>}
+      {editBank && <Modal title="ویرایش بانک مرجع" onClose={() => setEditBank(null)}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Field label="نام بانک"><input className="input" value={editBank.name}
+            onChange={e => setEditBank({ ...editBank, name: e.target.value })} /></Field>
+          <Field label="نوع بانک"><select className="input" value={editBank.kind}
+            onChange={e => setEditBank({ ...editBank, kind: e.target.value })}>
+            <option value="state">دولتی</option><option value="private">خصوصی</option>
+            <option value="qard">قرض‌الحسنه</option><option value="credit">مؤسسه اعتباری</option>
+            <option value="central">مرکزی</option></select></Field>
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={!!editBank.active}
+              onChange={e => setEditBank({ ...editBank, active: e.target.checked ? 1 : 0 })} /> بانک فعال است</label>
+          <div className="row end"><button className="btn ghost" onClick={() => setEditBank(null)}>انصراف</button>
+            <button className="btn primary" disabled={!String(editBank.name).trim()} onClick={async () => {
+              await s.act(() => api().updateBank(editBank.id, { name: editBank.name, kind: editBank.kind, active: !!editBank.active }), 'بانک ویرایش شد');
+              setEditBank(null); reload();
+            }}>ذخیره ویرایش بانک</button></div>
+        </div>
+      </Modal>}
+      {editCheque && <Modal title={`ویرایش چک ${editCheque.cheque_number}`} onClose={() => setEditCheque(null)}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Field label="سررسید"><ShamsiDatePicker value={editCheque.due_date_iso}
+            onChange={due => setEditCheque({ ...editCheque, due_date_iso: due })} ariaLabel="سررسید چک" /></Field>
+          <Field label="در وجه / ذی‌نفع"><input className="input" value={editCheque.beneficiary_name ?? ''}
+            onChange={e => setEditCheque({ ...editCheque, beneficiary_name: e.target.value })} /></Field>
+          <div className="row">
+            <Field label="شناسه صیادی"><input className="input num" value={editCheque.sayad_id ?? ''}
+              onChange={e => setEditCheque({ ...editCheque, sayad_id: e.target.value })} /></Field>
+            <Field label="سری"><input className="input" value={editCheque.series ?? ''}
+              onChange={e => setEditCheque({ ...editCheque, series: e.target.value })} /></Field>
+          </div>
+          <Field label="بابت"><input className="input" value={editCheque.purpose ?? ''}
+            onChange={e => setEditCheque({ ...editCheque, purpose: e.target.value })} /></Field>
+          <p className="muted">مبلغ و طرف چک عوض نمی‌شود؛ تغییرها با مقدار قبلی و بعدی در لاگ تغییرات ثبت می‌شود.</p>
+          <div className="row end"><button className="btn ghost" onClick={() => setEditCheque(null)}>انصراف</button>
+            <button className="btn primary" onClick={async () => {
+              await s.act(() => api().updateChequeFields(editCheque.id, {
+                dueDateIso: editCheque.due_date_iso, beneficiaryName: editCheque.beneficiary_name ?? '',
+                sayadId: editCheque.sayad_id ?? '', series: editCheque.series ?? '', purpose: editCheque.purpose ?? '',
+              }), 'چک ویرایش شد');
+              setEditCheque(null); reload();
+            }}>ذخیره ویرایش چک</button></div>
         </div>
       </Modal>}
       {confirm && <Confirm text={confirm.text} onClose={() => setConfirm(null)} onYes={() => void s.act(confirm.fn, confirm.ok)} />}
@@ -445,6 +573,7 @@ export function SettingsExtra({ s }: { s: Store }) {
         <h4 style={{ margin: '14px 0 8px' }}>آخرین تغییرات (چه کسی، چه زمانی، چه چیزی)</h4>
         <DataTable rows={audit.slice(0, 15)} emptyText="لاگی ثبت نشده است" cols={[
           { key: 'at', title: 'زمان', render: (a: any) => toShamsi(String(a.created_at).slice(0, 10)) },
+          { key: 'user', title: 'چه کسی', render: (a: any) => a.user_name ?? (a.user_id ? faNum(a.user_id) : '—') },
           { key: 'action', title: 'عملیات', render: (a: any) => a.action },
           { key: 'entity', title: 'موجودیت', render: (a: any) => `${a.entity_type} ${a.entity_id ?? ''}` },
           { key: 'field', title: 'فیلد', render: (a: any) => a.field ?? '—' },

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { openDb } from './db';
@@ -26,6 +26,8 @@ function registerIpc(): void {
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
+    'authStatus','setupUsers','login','logout','changePassword','updateUser','updateBank','updateChequeFields',
+    'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
   ] as const;
   for (const m of methods) {
@@ -43,6 +45,36 @@ function registerIpc(): void {
     fs.writeFileSync(target, Buffer.from(String(dataBase64), 'base64'));
     return target;
   });
+  // خروجی PDF واقعی از همان صفحهٔ جاری (گزارش/فاکتور) با printToPDF و دیالوگ ذخیره.
+  ipcMain.handle('pdf:export', async (e, title: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const safe = String(title || 'pazel-report').replace(/[\\/:*?"<>|]/g, '-').slice(0, 80);
+    const res = await dialog.showSaveDialog(win!, { title: 'ذخیرهٔ PDF', defaultPath: safe + '.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (res.canceled || !res.filePath) return null;
+    const pdf = await e.sender.printToPDF({ printBackground: true, pageSize: 'A4',
+});
+    fs.writeFileSync(res.filePath, pdf);
+    return res.filePath;
+  });
+  // فایل پشتیبان رمزشده: ذخیره و خواندن با دیالوگ سیستم‌عامل.
+  ipcMain.handle('backup:save', async (e, dataBase64: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const res = await dialog.showSaveDialog(win!, { title: 'ذخیرهٔ پشتیبان رمزشده',
+      defaultPath: `pazel-backup-${stamp}.pazelbak`, filters: [{ name: 'پشتیبان پازل سلامتی', extensions: ['pazelbak'] }] });
+    if (res.canceled || !res.filePath) return null;
+    fs.writeFileSync(res.filePath, Buffer.from(String(dataBase64), 'base64'));
+    return res.filePath;
+  });
+  ipcMain.handle('backup:open', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const res = await dialog.showOpenDialog(win!, { title: 'انتخاب فایل پشتیبان', properties: ['openFile'],
+      filters: [{ name: 'پشتیبان پازل سلامتی', extensions: ['pazelbak'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    return { path: res.filePaths[0], data: fs.readFileSync(res.filePaths[0]).toString('base64') };
+  });
+  ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
   ipcMain.handle('attachments:read', (_e, filePath: string) => {
     const resolved = path.resolve(String(filePath));
     if (!resolved.startsWith(path.resolve(attachDir()))) throw new Error('مسیر پیوست معتبر نیست');
@@ -88,7 +120,16 @@ app.whenReady().then(() => {
   // منوی پیش‌فرض Electron (File/Edit/…) حذف است؛ میان‌برها داخل خود برنامه‌اند.
   Menu.setApplicationMenu(null);
   const dbPath = process.env.PAZEL_DB_PATH ?? path.join(app.getPath('userData'), 'pazel-accounting.sqlite');
-  service = new AccountingService(openDb(dbPath));
+  // بازیابی پشتیبانِ آماده‌شده: نسخهٔ فعلی نگه داشته می‌شود، بعد فایل بازیابی جایش می‌نشیند.
+  const pendingRestore = dbPath + '.restore-pending';
+  if (fs.existsSync(pendingRestore)) {
+    try {
+      if (fs.existsSync(dbPath)) fs.copyFileSync(dbPath, dbPath + '.pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak');
+      for (const suffix of ['-wal', '-shm']) { try { fs.rmSync(dbPath + suffix); } catch { /* نبود */ } }
+      fs.renameSync(pendingRestore, dbPath);
+    } catch (err) { console.error('[بازیابی پشتیبان ناموفق]', err); }
+  }
+  service = new AccountingService(openDb(dbPath), dbPath);
   if (process.env.PAZEL_SEED === '1') service.seedDemo();
   registerIpc();
   registerUpdaterIpc();

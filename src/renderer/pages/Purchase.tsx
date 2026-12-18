@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, asArray, faMoney, faNum, fmtInput, parseTomanToRials, readAttachment, saveAttachmentFile, todayIso, type Product, type Store } from '../api';
+import { api, asArray, exportPdf, faMoney, faNum, fmtInput, parseTomanToRials, readAttachment, saveAttachmentFile, todayIso, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import {
@@ -639,6 +639,16 @@ export function PurchasePage({ s }: { s: Store }) {
       onDragLeave={e => { if (e.currentTarget === e.target) setDragOver(false); }}
       onDrop={e => { e.preventDefault(); setDragOver(false); void addAttachmentFiles(e.dataTransfer.files); }}>
       {dragOver && <div className="drop-overlay"><Icon name="image" size={34} />تصویر فاکتور را رها کنید تا پیوست شود</div>}
+      <div className="recent-purchases">
+        <button className="btn ghost" onClick={() => s.go('purchase-invoices')}>لیست فاکتورهای خرید</button>
+        <span className="muted">۵ فاکتور آخر:</span>
+        {s.documents.filter((d: any) => d.doc_type === 'purchase' && d.status !== 'draft').slice(0, 5).map((d: any) => (
+          <button key={d.id} className="btn ghost" title="مشاهده فاکتور" onClick={() => s.showConfirm?.(d.id)}>
+            شماره {faNum(d.doc_number)} — {s.suppliers.find((x: any) => x.id === d.party_id)?.name ?? '—'} — {faMoney(d.total_rials)}
+            {d.status === 'void' || d.status === 'reversed' ? ' (ابطال‌شده)' : ''}
+          </button>))}
+        {!s.documents.some((d: any) => d.doc_type === 'purchase') && <span className="muted">هنوز فاکتور خریدی ثبت نشده است</span>}
+      </div>
       {recovered && (
         <div className="alert-strip">
           <Icon name="alert" size={17} />
@@ -665,7 +675,7 @@ export function PurchasePage({ s }: { s: Store }) {
             <button className="btn" disabled={summary.creditRemaining <= 0}
               onClick={() => setPayAfter({ amount: summary.creditRemaining, method: 'card_to_card' })}>
               <Icon name="wallet" size={16} />ثبت پرداخت{summary.creditRemaining <= 0 ? ' (تسویه شده)' : ''}</button>
-            <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ رسید دریافت</button>
+            <button className="btn ghost" onClick={() => void exportPdf('pazel-purchase-receipt').then(p => p && s.toast('PDF رسید ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />PDF رسید دریافت</button>
             <button className="btn" onClick={() => s.showConfirm?.(summary.docId)}><Icon name="eye" size={16} />مشاهده فاکتور</button>
             <button className="btn" onClick={() => setSummary(null)}><Icon name="plus" size={16} />فاکتور جدید</button>
             <button className="btn" onClick={() => s.go('purchase-invoices')}>لیست فاکتورهای خرید</button>

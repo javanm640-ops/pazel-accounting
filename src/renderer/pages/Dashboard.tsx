@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, asArray, downloadCsv, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -102,7 +102,7 @@ export function Reports({ s }: { s: Store }) {
           ['تاریخ', 'فروش (تومان)', 'بهای تمام‌شده (تومان)', 'تعداد فاکتور'],
           ...series.map(d => [toShamsi(d.dateIso), rialsToToman(d.totalRials), rialsToToman(d.cogsRials), d.count])])}>
           <Icon name="download" size={17} />خروجی اکسل</button>
-        <button className="btn" onClick={() => window.print()}><Icon name="print" size={17} />چاپ / PDF</button>
+        <button className="btn" onClick={() => void exportPdf('pazel-dashboard').then(p => p && s.toast('PDF داشبورد ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={17} />خروجی PDF</button>
       </div>
       <div className="grid kpi">
         <Kpi icon="cart" color="#087F65" label="فروش دوره" value={faMoney(report?.totalRials ?? 0)} sub={`${faNum(report?.count ?? 0)} فاکتور`} />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, asArray, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, DOC_FA, downloadCsv, exportPdf, faMoney, faNum, fileApi, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
+import { ROLE_FA } from '../../shared/auth';
 import { versionLabel } from '../buildInfo';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
@@ -182,7 +183,7 @@ export function LedgerPage({ s }: { s: Store }) {
           ['تاریخ', 'شماره سند', 'شرح', 'حساب', 'بدهکار (تومان)', 'بستانکار (تومان)'],
           ...rows.map(j => [toShamsi(j.date_iso), j.doc_number ?? '', j.description, j.account_name, rialsToToman(j.debit_rials), rialsToToman(j.credit_rials)])])}>
           <Icon name="download" size={16} />خروجی اکسل</button>
-        <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ</button>
+        <button className="btn ghost" onClick={() => void exportPdf('pazel-ledger').then(p => p && s.toast('PDF دفتر کل ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF</button>
       </div>}>
         <div className="row" style={{ marginBottom: 14 }}>
           <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو در شرح سند یا حساب…" />
@@ -241,28 +242,129 @@ export function LedgerPage({ s }: { s: Store }) {
 }
 
 export function SettingsPage({ s, version, updateState }: { s: Store; version: string; updateState: UpdateState | null }) {
+  const [users, setUsers] = useState<any[]>(s.users);
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
+  const [resetPw, setResetPw] = useState({ userId: 0, next: '' });
+  const [backupPw, setBackupPw] = useState('');
+  const [restorePw, setRestorePw] = useState('');
+  const [restoreFile, setRestoreFile] = useState<{ path: string; data: string } | null>(null);
+  const [staged, setStaged] = useState(false);
+  const isManager = !s.currentUser || s.currentUser.role === 'manager';
+  const reloadUsers = () => api().listUsers().then(setUsers).catch(() => {});
+  useEffect(() => { reloadUsers(); }, [s.users]);
   return (
     <div className="grid two">
-      <Card title="کاربران سیستم" icon="users">
-        <DataTable rows={s.users} emptyText="کاربری ثبت نشده است" cols={[
-          { key: 'name', title: 'نام', render: u => <strong>{u.name}</strong> },
-          { key: 'role', title: 'سطح دسترسی', render: u => u.role === 'owner' ? 'صاحب کار' : u.role },
-          { key: 'active', title: 'وضعیت', render: u => u.active ? <Badge kind="ok">فعال</Badge> : <Badge>غیرفعال</Badge> },
+      <Card title="کاربران و رمز عبور" icon="users">
+        <DataTable rows={users} emptyText="کاربری ثبت نشده است" cols={[
+          { key: 'name', title: 'نام', render: (u: any) => isManager
+            ? <input className="input" defaultValue={u.name} aria-label="نام کاربر"
+                onBlur={e => { if (e.target.value.trim() && e.target.value !== u.name)
+                  void s.act(() => api().updateUser(u.id, { name: e.target.value.trim() }), 'نام کاربر ذخیره شد').then(reloadUsers); }} />
+            : <strong>{u.name}</strong> },
+          { key: 'role', title: 'سطح دسترسی', render: (u: any) => isManager
+            ? <select className="input" value={u.role} aria-label="سطح دسترسی"
+                onChange={e => void s.act(() => api().updateUser(u.id, { role: e.target.value }), 'سطح دسترسی ذخیره شد').then(reloadUsers)}>
+                <option value="manager">مدیر کامل</option><option value="limited">کاربر محدود</option></select>
+            : ROLE_FA[u.role as 'manager' | 'limited'] ?? u.role },
+          { key: 'pw', title: 'رمز', render: (u: any) => u.has_password ? <Badge kind="ok">تنظیم شده</Badge> : <Badge kind="warn">تنظیم نشده</Badge> },
+          { key: 'active', title: 'وضعیت', render: (u: any) => u.active ? <Badge kind="ok">فعال</Badge> : <Badge>غیرفعال</Badge> },
         ]} />
         <p className="muted" style={{ marginTop: 12 }}>
-          ورود با رمز، سطوح دسترسی ریز و تاریخچهٔ فعالیت کاربران در فاز بعد اضافه می‌شود؛ فعلاً هر دو صاحب کار دسترسی کامل دارند.</p>
+          کاربر جاری: <strong>{s.currentUser?.name ?? 'بدون رمز (حالت باز)'}</strong>
+          {s.currentUser ? ` — ${ROLE_FA[s.currentUser.role as 'manager' | 'limited']}` : ''}.
+          کاربر محدود نمی‌تواند سند باطل یا برگشتی کند، تنظیمات را عوض کند، کاربران را مدیریت کند یا پشتیبان بازیابی کند.
+          هر تغییر با نام کاربر جاری در لاگ تغییرات ثبت می‌شود.</p>
+        {s.currentUser && <>
+          <h4 style={{ margin: '14px 0 8px' }}>تغییر رمز من</h4>
+          <div className="row">
+            <Field label="رمز فعلی"><input className="input" type="password" value={pw.current} autoComplete="current-password"
+              onChange={e => setPw({ ...pw, current: e.target.value })} /></Field>
+            <Field label="رمز تازه"><input className="input" type="password" value={pw.next} autoComplete="new-password"
+              onChange={e => setPw({ ...pw, next: e.target.value })} /></Field>
+            <Field label="تکرار رمز تازه"><input className="input" type="password" value={pw.confirm} autoComplete="new-password"
+              onChange={e => setPw({ ...pw, confirm: e.target.value })} /></Field>
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="btn primary" disabled={pw.next.length < 4 || pw.next !== pw.confirm}
+              onClick={async () => {
+                await s.act(() => api().changePassword(s.currentUser.id, pw.current, pw.next), 'رمز عوض شد');
+                setPw({ current: '', next: '', confirm: '' });
+              }}>تغییر رمز</button>
+            <button className="btn ghost" onClick={() => void s.logout?.()}>قفل و خروج</button>
+          </div>
+        </>}
+        {isManager && s.currentUser && <>
+          <h4 style={{ margin: '14px 0 8px' }}>گذاشتن رمز تازه برای کاربر دیگر (بازیابی رمز فراموش‌شده)</h4>
+          <div className="row">
+            <Field label="کاربر"><select className="input" value={resetPw.userId}
+              onChange={e => setResetPw({ ...resetPw, userId: +e.target.value })}>
+              <option value={0}>انتخاب کاربر</option>
+              {users.filter((u: any) => u.id !== s.currentUser.id).map((u: any) =>
+                <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
+            <Field label="رمز تازه"><input className="input" type="password" value={resetPw.next} autoComplete="new-password"
+              onChange={e => setResetPw({ ...resetPw, next: e.target.value })} /></Field>
+            <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+              <button className="btn" disabled={!resetPw.userId || resetPw.next.length < 4}
+                onClick={async () => {
+                  await s.act(() => api().changePassword(resetPw.userId, '', resetPw.next), 'رمز تازه برای کاربر گذاشته شد');
+                  setResetPw({ userId: 0, next: '' }); reloadUsers();
+                }}>ثبت رمز تازه</button></div>
+          </div>
+        </>}
+        <p className="muted" style={{ marginTop: 12 }}>بازیابی رمز فراموش‌شده: مدیر کامل دیگر می‌تواند از همین صفحه برای کاربر رمز تازه بگذارد
+          (تغییر رمز با ورود مدیر کامل)؛ اگر هر دو رمز فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید.</p>
+      </Card>
+      <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+      <Card title="پشتیبان رمزشده" icon="shield">
+        <p className="muted">فایل پشتیبان با رمز شما رمزنگاری می‌شود (AES-256). رمز را جدا نگه دارید؛ بدون رمز، فایل باز نمی‌شود.</p>
+        <div className="row">
+          <Field label="رمز پشتیبان"><input className="input" type="password" value={backupPw} autoComplete="new-password"
+            onChange={e => setBackupPw(e.target.value)} placeholder="دست‌کم ۴ نویسه" /></Field>
+          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+            <button className="btn primary" disabled={backupPw.length < 4} onClick={async () => {
+              try {
+                const out = await api().exportEncryptedBackup(backupPw);
+                const saved = await fileApi()?.saveBackup(out.data);
+                if (saved) s.toast('پشتیبان رمزشده ذخیره شد');
+              } catch (e: any) { s.toast(e.message, 'err'); }
+            }}>ساخت پشتیبان رمزشده</button></div>
+        </div>
+        <h4 style={{ margin: '16px 0 8px' }}>بازیابی از پشتیبان</h4>
+        <div className="row">
+          <button className="btn" disabled={!isManager} onClick={async () => {
+            const f = await fileApi()?.openBackup().catch(() => null);
+            if (f) { setRestoreFile(f); setStaged(false); }
+          }}>انتخاب فایل پشتیبان</button>
+          <span className="muted">{restoreFile ? restoreFile.path : 'فایلی انتخاب نشده است'}</span>
+        </div>
+        <div className="row" style={{ marginTop: 10 }}>
+          <Field label="رمز همان پشتیبان"><input className="input" type="password" value={restorePw} autoComplete="current-password"
+            onChange={e => setRestorePw(e.target.value)} /></Field>
+          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+            <button className="btn danger" disabled={!restoreFile || !restorePw || !isManager} onClick={async () => {
+              const ok = await s.act(() => api().restoreEncryptedBackup(restoreFile!.data, restorePw),
+                'پشتیبان آمادهٔ بازیابی شد؛ برنامه را دوباره باز کنید');
+              if (ok) setStaged(true);
+            }}>بازیابی پشتیبان</button></div>
+        </div>
+        {staged && <div className="alert-strip" style={{ marginTop: 12 }}>
+          <span>بازیابی در شروع بعدی برنامه انجام می‌شود و نسخهٔ فعلی داده‌ها هم نگه داشته می‌شود.</span>
+          <button className="btn primary" onClick={() => void fileApi()?.relaunch()}>بستن و باز کردن دوبارهٔ برنامه</button>
+        </div>}
+        {!isManager && <p className="muted">بازیابی پشتیبان فقط با مدیر کامل ممکن است.</p>}
       </Card>
       <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>
         <div className="summary-line"><span>حالت کار</span><strong>آفلاین‌اول روی همین کامپیوتر</strong></div>
         <div className="summary-line"><span>همگام‌سازی سایت</span><strong>صف رویداد آماده؛ اتصال واقعی فاز بعد</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
-        <div className="summary-line"><span>بکاپ رمزشده</span><strong>در فاز بعد</strong></div>
+        <div className="summary-line"><span>بکاپ رمزشده</span><strong>فعال — از همین صفحه</strong></div>
         <div style={{ marginTop: 14 }}><UpdateCard state={updateState} currentVersion={version} /></div>
         <p className="muted" style={{ marginTop: 12 }}>
           میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور،
           {' '}<span className="kbd">Ctrl+K</span> جست‌وجوی سراسری، <span className="kbd">Esc</span> بستن پنجره‌ها.</p>
       </Card>
+      </div>
     </div>
   );
 }

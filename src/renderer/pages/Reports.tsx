@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { asArray, chequeReportRows, normalizeDashboardCards, normalizeReportData } from '../../shared/reportRows';
-import { api, downloadCsv, faMoney, faNum, rialsToToman, todayIso, DOC_FA, METHOD_FA, type Store } from '../api';
+import { api, downloadCsv, exportPdf, faMoney, faNum, rialsToToman, todayIso, DOC_FA, METHOD_FA, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Field, Icon, Modal, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 
@@ -137,7 +137,7 @@ export function DocDetailModal({ s, docId, onClose }: { s: Store; docId: number;
       <div className="row end noprint" style={{ marginTop: 14 }}>
         <DocActions s={s} doc={doc} onChanged={() => { if (doc.status === 'draft') onClose(); else void load(); }} />
         <button className="btn ghost" onClick={onClose}>بستن</button>
-        <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} />چاپ سند</button>
+        <button className="btn primary" onClick={() => void exportPdf(`pazel-invoice-${doc.doc_number}`).then(p => p && s.toast('PDF سند ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF سند</button>
       </div>
     </Modal>
   );
@@ -168,8 +168,8 @@ export function DocConfirmModal({ s, docId, onClose }: { s: Store; docId: number
       </div>
       <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
         <button className="btn" onClick={() => setView(true)}><Icon name="eye" size={16} />مشاهده</button>
-        <button className="btn" onClick={() => { setView(true); setTimeout(() => window.print(), 350); }}>
-          <Icon name="print" size={16} />چاپ</button>
+        <button className="btn" onClick={() => { setView(true); setTimeout(() => void exportPdf(`pazel-invoice-${doc.doc_number}`).then(p => p && s.toast('PDF فاکتور ذخیره شد')).catch((e: any) => s.toast(e.message, 'err')), 350); }}>
+          <Icon name="print" size={16} />خروجی PDF</button>
         {isPurchase && doc.balanceRials > 0 &&
           <button className="btn" onClick={() => go('payments')}><Icon name="wallet" size={16} />ثبت پرداخت</button>}
         {isPurchase && <button className="btn primary" onClick={() => go('purchase')}><Icon name="plus" size={16} />فاکتور جدید</button>}
@@ -214,7 +214,7 @@ function InvoicesPage({ s, docType }: { s: Store; docType: 'purchase' | 'sale' }
     <div>
       <Card title={isPurchase ? 'لیست فاکتورهای خرید' : 'لیست فاکتورهای فروش'} icon={isPurchase ? 'buy' : 'cart'} action={<div className="row">
         <button className="btn ghost" onClick={exportCsv}><Icon name="download" size={16} />خروجی Excel</button>
-        <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ / PDF</button>
+        <button className="btn ghost" onClick={() => void exportPdf('pazel-invoices').then(p => p && s.toast('PDF ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF</button>
         <button className="btn primary" onClick={() => s.go(isPurchase ? 'purchase' : 'sale')}><Icon name="plus" size={16} />{isPurchase ? 'فاکتور خرید جدید' : 'فاکتور فروش جدید'}</button>
       </div>}>
         <p className="muted" style={{ marginBottom: 10 }}>{DOC_HELP}</p>
@@ -364,6 +364,37 @@ export const REPORT_GROUPS: { title: string; icon: string; items: [string, strin
     ['voided', 'اسناد ابطال‌شده'],
   ] },
 ];
+const AUDIT_ACTION_FA: Record<string, string> = {
+  create: 'ایجاد', update: 'ویرایش', delete: 'حذف پیش‌نویس', void: 'ابطال', reverse: 'سند برگشتی',
+  finalize: 'نهایی‌سازی', allocate: 'تخصیص پرداخت', login: 'ورود', logout: 'خروج/قفل',
+  setup_password: 'تنظیم رمز اول', change_password: 'تغییر رمز',
+  backup_export: 'ساخت پشتیبان', backup_restore_staged: 'آماده‌سازی بازیابی پشتیبان',
+  issued: 'صدور چک', received: 'دریافت چک', paid: 'پاس چک', bounced: 'برگشت چک', cancelled: 'ابطال چک',
+  lost: 'مفقودی چک', deposited: 'خواباندن چک', collected: 'وصول چک', endorsed: 'خرج چک',
+};
+const AUDIT_ENTITY_FA: Record<string, string> = {
+  supplier: 'تأمین‌کننده', customer: 'مشتری', product: 'کالا', cheque: 'چک', document: 'سند',
+  settings: 'تنظیمات', bank: 'بانک مرجع', bank_account: 'حساب بانکی', user: 'کاربر',
+  cheque_book: 'دسته‌چک', cheque_leaf: 'برگ چک', payment: 'پرداخت', unit: 'واحد',
+  product_barcode: 'بارکد کالا', supplier_product: 'کد کالای تأمین‌کننده',
+};
+const AUDIT_FIELD_FA: Record<string, string> = {
+  name: 'نام', phone: 'تلفن', mobile: 'موبایل', email: 'ایمیل', address: 'نشانی', city: 'شهر',
+  postal_code: 'کد پستی', national_id: 'کد/شناسه ملی', economic_code: 'کد اقتصادی', iban: 'شبا',
+  account_number: 'شماره حساب', payment_terms: 'شرایط پرداخت', payment_term_days: 'مهلت پرداخت (روز)',
+  credit_limit_rials: 'سقف اعتبار (ریال)', notes: 'توضیحات', active: 'فعال/غیرفعال', party_type: 'نوع طرف',
+  contact_name: 'نام رابط', registration_number: 'شماره ثبت',
+  barcode: 'بارکد', unit: 'واحد', store_price_rials: 'قیمت فروشگاه (ریال)', site_price_rials: 'قیمت سایت (ریال)',
+  purchase_price_rials: 'قیمت خرید (ریال)', min_stock: 'حداقل موجودی', category: 'دسته‌بندی',
+  tax_id: 'شناسه مالیاتی', vat_rate_bp: 'نرخ مالیات', safety_stock: 'موجودی اطمینان',
+  preferred_supplier_id: 'تأمین‌کننده ترجیحی', price_alert_threshold_bp: 'آستانه هشدار قیمت',
+  status: 'وضعیت', due_date_iso: 'سررسید', purpose: 'بابت', beneficiary_name: 'ذی‌نفع',
+  sayad_id: 'شناسه صیادی', series: 'سری چک', kind: 'نوع', role: 'سطح دسترسی', password: 'رمز',
+  doc_type: 'نوع سند', void_reason: 'علت ابطال', cheque_reminder_days: 'روزهای یادآوری چک',
+  branch_name: 'شعبه', branch_code: 'کد شعبه', account_holder: 'صاحب حساب', bank_id: 'بانک',
+  leaf_count: 'تعداد برگ', supplier_code: 'کد تأمین‌کننده', qty_delta: 'تغییر مقدار انبار',
+  payload_json: 'محتوای پیش‌نویس', document_id: 'سند تخصیص', backup: 'پشتیبان',
+};
 const REPORT_TITLES: Record<string, string> = Object.fromEntries(
   REPORT_GROUPS.flatMap(g => g.items.map(([k, l]) => [k, l])));
 const CHEQUE_STATUS_FA: Record<string, string> = {
@@ -646,11 +677,13 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'vat', title: 'مبلغ مالیات', className: 'num-cell', render: (r: any) => <strong>{money(r.vat)}</strong>, csv: (r: any) => rialsToToman(r.vat) },
       ] };
       case 'audit': return { rows: arr, empty: 'لاگی ثبت نشده است', cols: [
-        { key: 'at', title: 'زمان', sortVal: (r: any) => r.created_at, render: (r: any) => toShamsi(String(r.created_at).slice(0, 10)), csv: (r: any) => r.created_at },
-        { key: 'user', title: 'کاربر', render: (r: any) => r.user_id ? faNum(r.user_id) : '—', csv: (r: any) => r.user_id ?? '' },
-        { key: 'action', title: 'عملیات', render: (r: any) => r.action, csv: (r: any) => r.action },
-        { key: 'entity', title: 'موجودیت', render: (r: any) => `${r.entity_type} ${r.entity_id ?? ''}`, csv: (r: any) => `${r.entity_type} ${r.entity_id ?? ''}` },
-        { key: 'field', title: 'فیلد', render: (r: any) => r.field ?? '—', csv: (r: any) => r.field ?? '' },
+        { key: 'at', title: 'چه زمانی', sortVal: (r: any) => r.created_at,
+          render: (r: any) => `${toShamsi(String(r.created_at).slice(0, 10))} ${String(r.created_at).slice(11, 16)}`, csv: (r: any) => r.created_at },
+        { key: 'user', title: 'چه کسی', render: (r: any) => r.user_name ?? (r.user_id ? faNum(r.user_id) : '—'), csv: (r: any) => r.user_name ?? r.user_id ?? '' },
+        { key: 'action', title: 'عملیات', render: (r: any) => AUDIT_ACTION_FA[r.action] ?? r.action, csv: (r: any) => AUDIT_ACTION_FA[r.action] ?? r.action },
+        { key: 'entity', title: 'چه چیزی', render: (r: any) => `${AUDIT_ENTITY_FA[r.entity_type] ?? r.entity_type}${r.entity_id ? ' شماره ' + faNum(r.entity_id) : ''}`,
+          csv: (r: any) => `${AUDIT_ENTITY_FA[r.entity_type] ?? r.entity_type} ${r.entity_id ?? ''}` },
+        { key: 'field', title: 'فیلد', render: (r: any) => AUDIT_FIELD_FA[r.field] ?? r.field ?? '—', csv: (r: any) => AUDIT_FIELD_FA[r.field] ?? r.field ?? '' },
         { key: 'vals', title: 'مقدار قبلی ← بعدی', render: (r: any) => `${r.old_value ?? '—'} ← ${r.new_value ?? '—'}`, csv: (r: any) => `${r.old_value ?? ''} -> ${r.new_value ?? ''}` },
       ] };
       case 'voided': return { rows: arr, empty: 'سند ابطال‌شده‌ای نیست', cols: [
@@ -703,7 +736,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
           <Card title={REPORT_TITLES[key] ?? 'گزارش'} icon="chart" action={<div className="row">
             <button className="btn ghost" onClick={() => void saveCurrent()}>ذخیره در گزارش‌های من</button>
             <button className="btn ghost" disabled={!v} onClick={exportCsv}><Icon name="download" size={16} />خروجی Excel</button>
-            <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ / PDF</button>
+            <button className="btn ghost" onClick={() => void exportPdf(`pazel-report-${key}`).then(p => p && s.toast('PDF گزارش ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF</button>
           </div>}>
             <p className="muted" style={{ marginBottom: 10 }}>{DOC_HELP}</p>
         <DateFilter value={range} onChange={setRange} />

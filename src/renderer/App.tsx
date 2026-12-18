@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, asArray, faMoney, faNum, updaterApi, type Store } from './api';
+import { api, asArray, exportPdf, faMoney, faNum, updaterApi, type Store } from './api';
+import { ROLE_FA } from '../shared/auth';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard } from './pages/Dashboard';
 import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, SaleInvoicesPage, REPORT_GROUPS, ReportsPage } from './pages/Reports';
@@ -24,42 +25,62 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'عملیات فروشگاه', items: [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
+      { label: 'فاکتور فروش جدید', page: 'sale' },
       { label: 'لیست فاکتورهای فروش', page: 'sale-invoices' },
       { label: 'برگشت از فروش', page: 'sales-return', tone: 'return' },
+      { label: 'مشتریان', page: 'parties', intent: 'customers' },
+      { label: 'دریافت‌ها', page: 'payments', intent: 'receipts', tone: 'info' },
     ] },
     { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
+      { label: 'فاکتور خرید جدید', page: 'purchase' },
       { label: 'لیست فاکتورهای خرید', page: 'purchase-invoices' },
       { label: 'برگشت از خرید', page: 'purchase-return', tone: 'return' },
+      { label: 'تأمین‌کنندگان', page: 'parties', intent: 'suppliers' },
+      { label: 'پرداخت‌ها', page: 'payments', intent: 'payments' },
+      { label: 'چک‌ها', page: 'cheques', intent: 'all-cheques' },
     ] },
     { key: 'products', label: 'کالاها', icon: 'box', subs: [
       { label: 'فهرست کالاها', page: 'products' },
       { label: 'کالای جدید', page: 'products', intent: 'new-product' },
+      { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock', tone: 'warn' },
+      { label: 'ارزش موجودی', page: 'reports', intent: 'report:inventory-value', tone: 'info' },
     ] },
     { key: 'warehouse', label: 'انبار', icon: 'warehouse', subs: [
       { label: 'موجودی انبار', page: 'warehouse', intent: 'all-stock' },
       { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock', tone: 'warn' },
+      { label: 'کارتکس کالا', page: 'reports', intent: 'report:kardex' },
+      { label: 'ضایعات و انبارگردانی', page: 'reports', intent: 'report:waste', tone: 'return' },
+      { label: 'کالاهای راکد', page: 'reports', intent: 'report:stale', tone: 'warn' },
     ] },
     { key: 'parties', label: 'مشتریان و تأمین‌کنندگان', icon: 'users', subs: [
       { label: 'مشتریان', page: 'parties', intent: 'customers' },
       { label: 'تأمین‌کنندگان', page: 'parties', intent: 'suppliers' },
       { label: 'مشتری جدید', page: 'parties', intent: 'new-customer' },
+      { label: 'تأمین‌کننده جدید', page: 'parties', intent: 'new-supplier' },
+      { label: 'مانده تأمین‌کنندگان', page: 'reports', intent: 'report:supplier-balances', tone: 'info' },
     ] },
   ] },
   { title: 'مالی', items: [
     { key: 'payments', label: 'دریافت و پرداخت', icon: 'wallet', subs: [
       { label: 'دریافت‌ها', page: 'payments', intent: 'receipts', tone: 'info' },
       { label: 'پرداخت‌ها و هزینه‌ها', page: 'payments', intent: 'payments' },
+      { label: 'ثبت دریافت', page: 'payments', intent: 'receipt', tone: 'info' },
+      { label: 'ثبت پرداخت', page: 'payments', intent: 'payment' },
       { label: 'ثبت هزینه', page: 'payments', intent: 'expense' },
     ] },
     { key: 'cheques', label: 'چک‌ها', icon: 'cheque', subs: [
       { label: 'همه چک‌ها', page: 'cheques', intent: 'all-cheques' },
+      { label: 'تقویم سررسید چک', page: 'cheques', intent: 'calendar', tone: 'info' },
       { label: 'در انتظار پاس شدن', page: 'cheques', intent: 'due-cheques', tone: 'warn' },
       { label: 'ثبت چک جدید', page: 'cheques', intent: 'new-cheque' },
+      { label: 'دسته‌چک‌ها', page: 'cheques', intent: 'books' },
+      { label: 'بانک‌ها و حساب‌ها', page: 'cheques', intent: 'banks' },
     ] },
     { key: 'ledger', label: 'حسابداری', icon: 'book', subs: [
       { label: 'دفتر کل و معین', page: 'ledger' },
-      { label: 'تراز آزمایشی', page: 'ledger' },
-      { label: 'سند برگشتی', page: 'ledger', tone: 'return' },
+      { label: 'تراز آزمایشی', page: 'ledger', intent: 'trial' },
+      { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
+      { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },
   ] },
   { title: 'گزارشات', items: REPORT_GROUPS.map(g => ({
@@ -71,9 +92,11 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   })) },
   { title: 'سیستم', items: [
     { key: 'settings', label: 'تنظیمات', icon: 'settings', subs: [
-      { label: 'کاربران سیستم', page: 'settings' },
-      { label: 'بررسی به‌روزرسانی', page: 'settings' },
-      { label: 'امنیت و وضعیت برنامه', page: 'settings' },
+      { label: 'کاربران و رمز عبور', page: 'settings', intent: 'users' },
+      { label: 'پشتیبان رمزشده', page: 'settings', intent: 'backup' },
+      { label: 'یادآوری سررسید چک', page: 'settings', intent: 'reminder', tone: 'warn' },
+      { label: 'بررسی به‌روزرسانی', page: 'settings', intent: 'update' },
+      { label: 'امنیت و وضعیت برنامه', page: 'settings', intent: 'security' },
     ] },
   ] },
 ];
@@ -101,6 +124,8 @@ export default function App() {
   const [detailDocId, setDetailDocId] = useState(0);
   const [searchData, setSearchData] = useState<any>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [auth, setAuth] = useState<any>(null);
+  const [setupSkipped, setSetupSkipped] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
   const [scanSound, setScanSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
   const toastId = useRef(0);
@@ -123,8 +148,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    api().authStatus().then(setAuth).catch(() => setAuth({ setupRequired: false, authEnabled: false, users: [], currentUser: null }));
     refresh().catch((e: any) => toast(e.message, 'err')).finally(() => setLoading(false));
   }, [refresh, toast]);
+  const doLogout = useCallback(async () => {
+    try { setAuth(await api().logout()); toast('قفل شد؛ برای ادامه وارد شوید'); } catch (e: any) { toast(e.message, 'err'); }
+  }, [toast]);
   useEffect(() => { // تم تیره/روشن ذخیره‌شده
     document.documentElement.dataset.theme = localStorage.getItem('pazel.theme') ?? 'light';
     api().getSetting('ui_theme', '').then((v: string) => {
@@ -210,7 +239,7 @@ export default function App() {
     setPage(pg);
     if (intentType) setIntent({ type: intentType, nonce: Date.now() });
   }, []);
-  const store: Store | null = data ? { ...data, refresh, toast, act, go: setPage, goIntent,
+  const store: Store | null = data ? { ...data, currentUser: auth?.currentUser ?? null, logout: doLogout, refresh, toast, act, go: setPage, goIntent,
     showConfirm: (docId: number) => setConfirmDocId(docId) } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
   useEffect(() => {
@@ -220,6 +249,14 @@ export default function App() {
     }, 180);
     return () => clearTimeout(timer);
   }, [gq, globalSearch]);
+
+  if (auth && auth.setupRequired && !setupSkipped) return (
+    <AuthSetup users={auth.users} version={versionLabel()}
+      onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }}
+      onSkip={() => setSetupSkipped(true)} toast={toast} />);
+  if (auth && auth.authEnabled && !auth.currentUser) return (
+    <AuthLogin users={auth.users} version={versionLabel()}
+      onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} toast={toast} />);
 
   return (
     <div className="shell">
@@ -250,16 +287,16 @@ export default function App() {
               <div className="submenu">
                 {section.items.map(item => (
                   <div key={item.key}>
-                    <button className={`sub-item ${page === item.key ? 'active' : ''}`}
+                    <button className={`sub-item ${page === item.key || item.subs.some(x => x.page === page && activeSub === x.page + (x.intent ?? '')) ? 'active' : ''}`}
                       onClick={() => {
-                        if (section.title === 'گزارشات') setOpenGroup(openGroup === item.key ? null : item.key);
-                        else { setPage(item.key); setActiveSub(''); }
-                      }} aria-expanded={section.title === 'گزارشات' ? openGroup === item.key : undefined}>
+                        setOpenGroup(openGroup === item.key ? null : item.key);
+                        if (section.title !== 'گزارشات') { setPage(item.key); setActiveSub(''); }
+                      }} aria-expanded={openGroup === item.key}>
                       <span className="sub-dot" />{item.label}
                       {item.badge && <span className="nav-badge">{item.badge}</span>}
-                      {section.title === 'گزارشات' && <span className={`nav-chev ${openGroup === item.key ? 'open' : ''}`}><Icon name="chevron" size={13} /></span>}
+                      {item.subs.length > 0 && <span className={`nav-chev ${openGroup === item.key ? 'open' : ''}`}><Icon name="chevron" size={13} /></span>}
                     </button>
-                    {((item.key === 'sale' || item.key === 'purchase') || (section.title === 'گزارشات' && openGroup === item.key)) && item.subs.map(sub => (
+                    {openGroup === item.key && item.subs.map(sub => (
                       <button key={sub.page + (sub.intent ?? '')} className={`sub-item nested ${sub.tone ? 'tone-' + sub.tone : ''} ${activeSub === sub.page + (sub.intent ?? '') ? 'active' : ''}`}
                         onClick={() => { goIntent(sub.page, sub.intent); setActiveSub(sub.page + (sub.intent ?? '')); }}>
                         <Icon name="swap" size={13} />{sub.label}
@@ -305,9 +342,11 @@ export default function App() {
             {notifCount > 0 && <span className="count">{faNum(notifCount)}</span>}
           </button>
           <div className="user-chip">
-            <div className="avatar">{(data?.users?.[0]?.name ?? 'ک').slice(0, 1)}</div>
-            <div><div style={{ fontWeight: 700, fontSize: 13 }}>{data?.users?.[0]?.name ?? 'کاربر'}</div>
-              <div className="muted">صاحب کار</div></div>
+            <div className="avatar">{(auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'ک').slice(0, 1)}</div>
+            <div><div style={{ fontWeight: 700, fontSize: 13 }}>{auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'کاربر'}</div>
+              <div className="muted">{auth?.currentUser ? ROLE_FA[auth.currentUser.role as 'manager' | 'limited'] ?? 'صاحب کار' : 'بدون رمز (حالت باز)'}</div></div>
+            {auth?.authEnabled && auth?.currentUser &&
+              <button className="btn ghost" title="قفل و خروج" onClick={() => void doLogout()}>قفل / خروج</button>}
           </div>
         </header>
 
@@ -341,7 +380,7 @@ export default function App() {
           <ReceiptPreview doc={lastDoc} products={store.products} />
           <div className="row end noprint" style={{ marginTop: 14 }}>
             <button className="btn ghost" onClick={() => setShowPrint(false)}>بستن</button>
-            <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={17} />چاپ پیش‌نمایش</button>
+            <button className="btn primary" onClick={() => void exportPdf('pazel-receipt').then(p => p && toast('PDF ذخیره شد')).catch((e: any) => toast(e.message, 'err'))}><Icon name="print" size={17} />خروجی PDF</button>
           </div>
         </Modal>)}
       {globalSearch && store && (
@@ -429,4 +468,77 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+/* راه‌اندازی اول: رمز هر دو صاحب کار. رد کردن ممکن است تا دادهٔ موجود قفل نشود؛
+   تا وقتی رمز تنظیم نشده، هر بار باز شدن برنامه این صفحه را نشان می‌دهد. */
+function AuthSetup({ users, version, onDone, onSkip, toast }: any) {
+  const [rows, setRows] = useState(() => (users?.length ? users : [{ id: 1, name: 'کاربر ۱' }, { id: 2, name: 'کاربر ۲' }])
+    .map((u: any) => ({ id: u.id, name: u.name, password: '', confirm: '', role: 'manager' })));
+  const [busy, setBusy] = useState(false);
+  const valid = rows.every((r: any) => r.name.trim() && r.password.length >= 4 && r.password === r.confirm);
+  return (
+    <div className="auth-wrap">
+      <div className="glass auth-card">
+        <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
+        <h2>تنظیم رمز دو صاحب کار</h2>
+        <p className="muted">برای هر دو کاربر نام و رمز یا پین (دست‌کم ۴ نویسه) بگذارید. رمز فقط به‌صورت هش‌شده ذخیره می‌شود.
+          مدیر کامل همه‌چیز را می‌تواند؛ کاربر محدود نمی‌تواند سند باطل کند، تنظیمات را عوض کند یا کاربران را مدیریت کند.</p>
+        {rows.map((r: any, i: number) => (
+          <div key={r.id} className="auth-user">
+            <strong>کاربر {faNum(i + 1)}</strong>
+            <input className="input" placeholder="نام" value={r.name}
+              onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, name: e.target.value } : x))} />
+            <div className="row">
+              <input className="input" type="password" placeholder="رمز یا پین" value={r.password} autoComplete="new-password"
+                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, password: e.target.value } : x))} />
+              <input className="input" type="password" placeholder="تکرار رمز" value={r.confirm} autoComplete="new-password"
+                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, confirm: e.target.value } : x))} />
+              <select className="input" value={r.role} aria-label="سطح دسترسی"
+                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, role: e.target.value } : x))}>
+                <option value="manager">مدیر کامل</option><option value="limited">کاربر محدود</option>
+              </select>
+            </div>
+            {r.confirm && r.password !== r.confirm && <span className="auth-err">رمز و تکرارش یکی نیست</span>}
+          </div>))}
+        <button className="btn primary big" disabled={!valid || busy} onClick={async () => {
+          setBusy(true);
+          try { onDone(await api().setupUsers(rows.map(({ confirm, ...r }: any) => r))); toast('رمزها تنظیم شد؛ خوش آمدید'); }
+          catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); }
+        }}>تنظیم رمز و ورود</button>
+        <button className="btn ghost" onClick={onSkip}>فعلاً بدون رمز ادامه بده (حالت توسعه)</button>
+        <p className="muted auth-note">بازیابی رمز فراموش‌شده: مدیر کامل دیگر می‌تواند از تنظیمات رمز را عوض کند؛
+          اگر هر دو رمز فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید — رمز جایی به‌صورت خوانا ذخیره نمی‌شود.</p>
+        <div className="muted">{version}</div>
+      </div>
+    </div>);
+}
+
+function AuthLogin({ users, version, onDone, toast }: any) {
+  const [userId, setUserId] = useState(users?.[0]?.id ?? 1);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try { onDone(await api().login(userId, password)); }
+    catch (e: any) { toast(e.message, 'err'); setPassword(''); } finally { setBusy(false); }
+  };
+  return (
+    <div className="auth-wrap">
+      <div className="glass auth-card">
+        <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
+        <h2>ورود به حسابداری پازل سلامتی</h2>
+        <div className="row" style={{ justifyContent: 'center' }}>
+          {(users ?? []).filter((u: any) => u.active && u.has_password).map((u: any) => (
+            <button key={u.id} className={`btn ${userId === u.id ? 'primary' : 'ghost'}`} onClick={() => setUserId(u.id)}>
+              {u.name} — {ROLE_FA[u.role as 'manager' | 'limited'] ?? u.role}</button>))}
+        </div>
+        <input className="input auth-pass" type="password" placeholder="رمز یا پین" value={password} autoFocus
+          autoComplete="current-password" onChange={e => setPassword(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && password) void submit(); }} />
+        <button className="btn primary big" disabled={!password || busy} onClick={() => void submit()}>ورود</button>
+        <p className="muted auth-note">رمز فراموش شد؟ مدیر کامل دیگر از تنظیمات می‌تواند رمز تازه بگذارد.</p>
+        <div className="muted">{version}</div>
+      </div>
+    </div>);
 }

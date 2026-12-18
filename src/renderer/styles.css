@@ -544,3 +544,24 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .purchase-sticky .btn.primary{padding:11px 22px}
 .purchase-sticky>span:last-child{margin-inline-start:auto}
 @media print{.purchase-sticky,.drop-overlay{display:none!important}}
+
+/* ---- فاز ۲: ورود، تقویم چک، فیلترها ---- */
+.auth-wrap{min-height:100dvh;display:grid;place-items:center;padding:20px}
+.auth-card{width:min(560px,94vw);padding:26px;display:grid;gap:14px;text-align:center;border-radius:22px}
+.auth-logo{width:76px;height:76px;object-fit:contain;margin:0 auto}
+.auth-user{display:grid;gap:8px;text-align:right;padding:12px;border:1px solid var(--border,rgba(0,0,0,.08));border-radius:14px}
+.auth-err{color:#c0271b;font-weight:700;font-size:.9em}
+.auth-note{font-size:.88em;line-height:1.9}
+.auth-pass{text-align:center;font-size:1.15em;letter-spacing:2px}
+.cheque-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cheque-cal-head{text-align:center;font-weight:800;padding:6px 0;color:var(--muted,#667)}
+.cheque-cal-day{min-height:74px;border-radius:12px;border:1px solid rgba(8,127,101,.18);background:rgba(255,255,255,.45);
+  padding:6px;text-align:right;display:grid;align-content:start;gap:3px;cursor:pointer;font:inherit;color:inherit}
+.cheque-cal-day:hover{border-color:rgba(8,127,101,.55)}
+.cheque-cal-day.today{outline:2px solid #d9a420}
+.cheque-cal-day.selected{background:rgba(37,99,235,.14);border-color:#2563eb}
+.cheque-cal-day.overdue{background:rgba(192,39,27,.10)}
+.cheque-cal-day .dnum{font-weight:800}
+.cheque-cal-day .dsum{font-size:.78em;line-height:1.5}
+.filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.recent-purchases{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
