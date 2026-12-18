@@ -24,7 +24,7 @@
     "build": "npm run build:main && npm run build:renderer",
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "seed": "node -e \"console.log('Seed is opt-in inside the app via PAZEL_SEED=1; see README.md')\"",
     "start": "npm run build && electron .",
     "test": "vitest run",
@@ -33,7 +33,8 @@
     "dist:dir": "npm run build && electron-builder --win dir",
     "version:patch": "node scripts/bump-version.mjs patch",
     "version:minor": "node scripts/bump-version.mjs minor",
-    "version:major": "node scripts/bump-version.mjs major"
+    "version:major": "node scripts/bump-version.mjs major",
+    "dev:renderer": "vite"
   },
   "type": "commonjs",
   "version": "0.2.2",
