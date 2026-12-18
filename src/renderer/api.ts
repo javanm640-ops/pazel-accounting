@@ -5,7 +5,7 @@ export { asArray };
 /** روش‌هایی که همیشه فهرست برمی‌گردانند؛ پاسخ ناقص/undefined در مرز رابط فهرست خالی می‌شود. */
 const LIST_METHODS = new Set([
   'listProducts', 'listCustomers', 'listSuppliers', 'listBankAccounts', 'listCheques', 'chequeAlerts', 'lowStock',
-  'salesSeries', 'listUsers', 'listPayments', 'journalList', 'listDocuments', 'bestSellers', 'trialBalance',
+  'salesSeries', 'listUsers', 'listRoles', 'listPayments', 'journalList', 'listDocuments', 'bestSellers', 'trialBalance',
   'listSettings', 'listAuditLog', 'listSyncEvents', 'listSiteOrders', 'listDrafts', 'listProductBarcodes', 'listSupplierProducts',
   'findProducts', 'listUnits', 'listProductUnits', 'listPriceSuggestions', 'unallocatedPayments', 'unsettledInvoices',
   'agingReport', 'listBanks', 'listChequeBooks', 'listChequeLeaves', 'chequeEvents', 'chequeMonthlyCommitments',

@@ -13,19 +13,19 @@ describe('default users, no forced password setup', () => {
     expect(st.defaultsNotice).toBe(true);
     expect(st.currentUser.id).toBe(1);
     expect(st.users).toHaveLength(2);
-    expect(st.users.every((u: any) => u.role === 'manager' && !u.has_password && u.active)).toBe(true);
+    expect(st.users.every((u: any) => u.role === 'system_admin' && !u.has_password && u.active)).toBe(true);
     s.dismissDefaultUsersNotice();
     expect(s.authStatus().defaultsNotice).toBe(false);
   });
   it('selected user is the audit actor; limited selected user is guarded', () => {
-    s.updateUser(2, { name: 'کاربر دوم', role: 'limited' });
+    s.updateUser(2, { name: 'کاربر دوم', role: 'accountant' });
     s.selectUser(2);
     expect(s.authStatus().currentUser.name).toBe('کاربر دوم');
     const sup = s.createSupplier({ name: 'تأمین‌کننده' });
     const log = s.listAuditLog(20).filter((a: any) => a.entity_type === 'supplier');
     expect(log.some((a: any) => a.user_id === 2)).toBe(true);
     expect(() => s.setSetting('cheque_reminder_days', '5')).toThrow();
-    expect(() => s.updateUser(1, { role: 'limited' })).toThrow();
+    expect(() => s.updateUser(1, { role: 'accountant' })).toThrow();
     expect(sup).toBeGreaterThan(0);
   });
   it('login screen gate: only when password set AND login required enabled', () => {
@@ -48,8 +48,8 @@ describe('default users, no forced password setup', () => {
     expect(s.authStatus().loginRequired).toBe(false);
   }, 90000);
   it('last active manager cannot be demoted or deactivated', () => {
-    s.updateUser(2, { role: 'limited' });
-    expect(() => s.updateUser(1, { role: 'limited' })).toThrow();
+    s.updateUser(2, { role: 'accountant' });
+    expect(() => s.updateUser(1, { role: 'accountant' })).toThrow();
     expect(() => s.updateUser(1, { active: false })).toThrow();
   });
 });

@@ -4,7 +4,7 @@ import type { ChequeInput, DocLineInput, PartyInput, PaymentInput, Product, Prod
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './backupCrypto';
-import { canDo, normalizeRole, type GuardedAction, type Role } from '../shared/auth';
+import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, hasPerm, legacyRoleKey, normalizeRole, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role } from '../shared/auth';
 import { backoffMs, isSecretSetting, maskApiKey, normalizeBaseUrl, sellableQty, SYNC_STATE_FA, type SyncState } from '../shared/siteSync';
 
 export interface SyncFetchResponse { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; }
@@ -35,10 +35,42 @@ export class AccountingService {
       return r?.value === '1' && this.authEnabled();
     } catch { return false; }
   }
-  private requireManager(action: GuardedAction): void {
+  private bypassDepth = 0;
+  /** مجوزهای کاربر جاری از دیتابیس خوانده می‌شود؛ تغییر نقش همان لحظه اثر دارد. */
+  currentPermissions(): string[] {
+    const u = this.one('SELECT role_id, role FROM users WHERE id=? AND active=1', this.actor());
+    if (!u) return [];
+    let roleId = u.role_id;
+    if (!roleId) roleId = this.one('SELECT id FROM roles WHERE key=?', legacyRoleKey(u.role))?.id;
+    if (!roleId) return [];
+    return this.all('SELECT module, action FROM role_permissions WHERE role_id=?', roleId)
+      .map((r: any) => permKey(r.module, r.action));
+  }
+  hasPermission(module: PermissionModule, action: PermissionAction): boolean {
+    return hasPerm(this.currentPermissions(), module, action);
+  }
+  /** کنترل مجوز در بک‌اند؛ دستکاری درخواست از رابط هم از اینجا رد نمی‌شود. */
+  requirePerm(module: PermissionModule, action: PermissionAction): void {
+    if (this.bypassDepth > 0) return;
     if (this.loginRequired() && !this.currentUserId) throw new Error('اول وارد برنامه شوید');
-    const u = this.one('SELECT role FROM users WHERE id=?', this.actor());
-    if (!canDo(u?.role, action)) throw new Error('کاربر محدود اجازهٔ این کار را ندارد؛ با مدیر کامل وارد شوید');
+    if (!this.hasPermission(module, action))
+      throw new Error(`اجازهٔ «${ACTION_FA[action]}» در «${MODULE_FA[module]}» را ندارید`);
+    this.db.prepare("UPDATE users SET last_activity_at=datetime('now') WHERE id=?").run(this.actor());
+  }
+  private withBypass<T>(fn: () => T): T {
+    this.bypassDepth++;
+    try { return fn(); } finally { this.bypassDepth--; }
+  }
+  private requireManager(action: GuardedAction): void {
+    const map: Record<GuardedAction, [PermissionModule, PermissionAction]> = {
+      void_document: ['journal_docs', 'void'], change_settings: ['settings', 'edit'],
+      manage_users: ['users_roles', 'edit'], restore_backup: ['backup', 'approve'],
+      decide_price: ['purchases', 'approve'],
+    };
+    this.requirePerm(...map[action]);
+  }
+  private docModule(docType: string): PermissionModule {
+    return docType.startsWith('purchase') ? 'purchases' : docType.startsWith('sale') || docType.startsWith('sales') ? 'sales' : 'journal_docs';
   }
 
   private tx<T>(fn: () => T): T {
@@ -65,7 +97,7 @@ export class AccountingService {
     return this.rawSetting(key, fallback);
   }
   setSetting(key: string, value: string, userId?: number): void {
-    this.requireManager('change_settings');
+    if (!['ui_theme', 'purchase_sound'].includes(key)) this.requireManager('change_settings');
     userId = userId ?? this.actor();
     const old = this.rawSetting(key);
     this.writeSetting(key, value);
@@ -74,6 +106,7 @@ export class AccountingService {
       isSecretSetting(key) ? maskApiKey(old) : old, isSecretSetting(key) ? maskApiKey(value) : value);
   }
   listSettings() {
+    this.requirePerm('settings', 'view');
     return this.all('SELECT * FROM settings ORDER BY key')
       .map((r: any) => isSecretSetting(r.key) ? { ...r, value: maskApiKey(r.value) } : r);
   }
@@ -84,6 +117,7 @@ export class AccountingService {
       newValue === undefined || newValue === null ? null : String(newValue));
   }
   listAuditLog(limit = 300) {
+    this.requirePerm('accounting', 'view');
     return this.all(`SELECT a.*, u.name user_name, u.role user_role FROM audit_log a
       LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT ?`, limit);
   }
@@ -396,6 +430,7 @@ export class AccountingService {
    * خطای شبکه صف را نگه می‌دارد و با backoff دوباره تلاش می‌شود؛ رویداد فقط با تأیید 2xx سایت ack می‌شود.
    */
   async syncNow(opts: SyncRunOptions = {}) {
+    if (!opts.auto) this.requirePerm('settings', 'edit');
     if (this.syncing) return { ok: false, alreadyRunning: true, ...this.getSyncSettings() };
     if (this.rawSetting('sync_enabled', '0') !== '1') throw new Error('همگام‌سازی سایت غیرفعال است؛ اول در تنظیمات فعالش کنید');
     const cfg = this.syncConfig();
@@ -454,6 +489,7 @@ export class AccountingService {
    * تازه با نقطهٔ برشِ شامل این سفارش به سایت می‌رود، پس سایت دوباره کم نمی‌کند.
    */
   convertSiteOrder(siteOrderId: string, opts: { mappings?: Record<string, number>; allowShortage?: boolean; dateIso?: string } = {}): number {
+    this.requirePerm('sales', 'finalize');
     try { return this.tx(() => {
       const o = this.one('SELECT * FROM site_orders WHERE site_order_id=?', String(siteOrderId));
       if (!o) throw new Error('سفارش سایت پیدا نشد');
@@ -540,6 +576,7 @@ export class AccountingService {
 
   // ---------- master data ----------
   createProduct(input: ProductInput): Product {
+    this.requirePerm('products', 'create');
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
     const id = this.tx(() => {
       const pid = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,purchase_price_rials,preferred_supplier_id,safety_stock,price_alert_threshold_bp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -585,11 +622,13 @@ export class AccountingService {
   }
   private static PARTY_COLS = 'name,party_type,phone,mobile,email,contact_name,address,city,postal_code,national_id,economic_code,registration_number,iban,account_number,payment_terms,payment_term_days,credit_limit_rials,notes,active';
   createCustomer(i: PartyInput): number {
+    this.requirePerm('parties', 'create');
     const id = this.run(`INSERT INTO customers(${AccountingService.PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`, ...this.partyValues(i));
     this.audit(this.actor(), 'create', 'customer', id, 'name', null, i.name.trim());
     return id;
   }
   createSupplier(i: PartyInput): number {
+    this.requirePerm('parties', 'create');
     const id = this.run(`INSERT INTO suppliers(${AccountingService.PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`, ...this.partyValues(i));
     this.audit(this.actor(), 'create', 'supplier', id, 'name', null, i.name.trim());
     return id;
@@ -606,8 +645,8 @@ export class AccountingService {
     });
     return id;
   }
-  updateCustomer(id: number, i: PartyInput): number { return this.updateParty('customers', 'customer', id, i); }
-  updateSupplier(id: number, i: PartyInput): number { return this.updateParty('suppliers', 'supplier', id, i); }
+  updateCustomer(id: number, i: PartyInput): number { this.requirePerm('parties', 'edit'); return this.updateParty('customers', 'customer', id, i); }
+  updateSupplier(id: number, i: PartyInput): number { this.requirePerm('parties', 'edit'); return this.updateParty('suppliers', 'supplier', id, i); }
   listCustomers() { return this.all('SELECT * FROM customers ORDER BY name'); }
   listSuppliers() { return this.all('SELECT * FROM suppliers ORDER BY name'); }
   listBankAccounts(includeInactive = false) { return this.all(`SELECT * FROM bank_accounts ${includeInactive ? '' : 'WHERE active=1'} ORDER BY id`); }
@@ -676,7 +715,7 @@ export class AccountingService {
   }
 
   // ---------- sale ----------
-  postSale(input: SaleInput): number { return this.tx(() => this.postSaleInner(input)); }
+  postSale(input: SaleInput): number { this.requirePerm('sales', 'finalize'); return this.tx(() => this.postSaleInner(input)); }
   /** ثبت فروش داخل تراکنش جاری؛ سفارش سایت با پرداخت درگاه و شناسهٔ سفارش می‌آید. */
   private postSaleInner(input: SaleInput, internal: { siteOrderId?: string; gatewayPaidRials?: number } = {}): number {
       const date = input.dateIso ?? today();
@@ -753,6 +792,7 @@ export class AccountingService {
     });
   }
   postPurchase(input: PurchaseInput): number {
+    this.requirePerm('purchases', 'finalize');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       if (!input.lines.length) throw new Error('purchase needs at least one line');
@@ -871,8 +911,8 @@ export class AccountingService {
   }
 
   // ---------- returns ----------
-  postSalesReturn(input: ReturnInput): number { return this.postReturn(input, 'sales_return'); }
-  postPurchaseReturn(input: ReturnInput): number { return this.postReturn(input, 'purchase_return'); }
+  postSalesReturn(input: ReturnInput): number { this.requirePerm('sales', 'reverse'); return this.postReturn(input, 'sales_return'); }
+  postPurchaseReturn(input: ReturnInput): number { this.requirePerm('purchases', 'reverse'); return this.postReturn(input, 'purchase_return'); }
   private postReturn(input: ReturnInput, kind: 'sales_return' | 'purchase_return'): number {
     return this.tx(() => {
       const date = input.dateIso ?? today();
@@ -941,7 +981,9 @@ export class AccountingService {
 
   // ---------- reversal (only correction path; posted docs are immutable) ----------
   reverseDocument(documentId: number, reason?: string, dateIso?: string): number {
-    this.requireManager('void_document');
+    const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
+    if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
+    this.requirePerm('journal_docs', 'reverse');
     return this.tx(() => {
       const date = dateIso ?? today();
       const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
@@ -976,6 +1018,7 @@ export class AccountingService {
 
   // ---------- پیش‌نویس و ابطال (ابطال سند نهایی فقط با سند برگشتی) ----------
   createDraft(docType: 'purchase' | 'sale', payload: PurchaseInput | SaleInput, dateIso?: string): number {
+    this.requirePerm(this.docModule(docType), 'create');
     return this.tx(() => {
       const date = dateIso ?? (payload as any).dateIso ?? today();
       const partyType = docType === 'purchase' ? 'supplier' : ((payload as SaleInput).customerId ? 'customer' : null);
@@ -997,6 +1040,7 @@ export class AccountingService {
   }
   updateDraft(id: number, payload: PurchaseInput | SaleInput): number {
     const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (doc) this.requirePerm(this.docModule(doc.doc_type), 'edit');
     if (!doc || doc.status !== 'draft') throw new Error('فقط پیش‌نویس قابل ویرایش است');
     return this.tx(() => {
       this.db.prepare('DELETE FROM document_lines WHERE document_id=?').run(id);
@@ -1016,6 +1060,7 @@ export class AccountingService {
   }
   deleteDraft(id: number): void {
     const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (doc) this.requirePerm(this.docModule(doc.doc_type), 'delete_draft');
     if (!doc || doc.status !== 'draft') throw new Error('فقط پیش‌نویس قابل حذف است');
     this.tx(() => {
       this.db.prepare('DELETE FROM document_lines WHERE document_id=?').run(id);
@@ -1028,15 +1073,17 @@ export class AccountingService {
     const doc = this.one('SELECT * FROM documents WHERE id=?', id);
     if (!doc) throw new Error('document not found');
     if (doc.status !== 'draft') throw new Error('سند پیش‌نویس نیست؛ نهایی‌سازی دوباره ممکن نیست');
+    this.requirePerm(this.docModule(doc.doc_type), 'finalize');
     const payload = JSON.parse(doc.payload_json ?? '{}');
-    this.deleteDraft(id);
+    this.withBypass(() => this.deleteDraft(id));
     const finalId = doc.doc_type === 'purchase' ? this.postPurchase(payload) : this.postSale(payload);
     this.audit(this.actor(), 'finalize', 'document', finalId, 'status', 'draft', 'posted');
     return finalId;
   }
   voidDocument(id: number, reason?: string): void {
-    this.requireManager('void_document');
     const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (doc) this.requirePerm(this.docModule(doc.doc_type), 'void');
+    this.requirePerm('journal_docs', 'void');
     if (!doc) throw new Error('document not found');
     if (doc.status === 'posted') throw new Error('سند نهایی مستقیم باطل نمی‌شود؛ اول سند برگشتی ثبت کنید');
     if (doc.status === 'void') throw new Error('سند قبلاً باطل شده است');
@@ -1056,12 +1103,14 @@ export class AccountingService {
       ${includeInactive ? '' : 'WHERE b.active=1'} ORDER BY b.sort_order, b.name`);
   }
   createBank(input: { name: string; kind?: string }): number {
+    this.requirePerm('bank', 'create');
     const id = this.run('INSERT INTO banks(name,kind,active,sort_order) VALUES (?,?,1,(SELECT COALESCE(MAX(sort_order),0)+1 FROM banks))',
       input.name.trim(), input.kind ?? 'private');
     this.audit(this.actor(), 'create', 'bank', id, 'name', null, input.name);
     return id;
   }
   setBankActive(id: number, active: boolean): void {
+    this.requirePerm('bank', 'edit');
     const before = this.one('SELECT * FROM banks WHERE id=?', id);
     if (!before) throw new Error('بانک وجود ندارد');
     this.db.prepare('UPDATE banks SET active=? WHERE id=?').run(active ? 1 : 0, id);
@@ -1069,6 +1118,7 @@ export class AccountingService {
   }
   /** ویرایش بانک مرجع: نام، نوع و فعال/غیرفعال. */
   updateBank(id: number, input: { name: string; kind?: string; active?: boolean }): number {
+    this.requirePerm('bank', 'edit');
     const before = this.one('SELECT * FROM banks WHERE id=?', id);
     if (!before) throw new Error('بانک وجود ندارد');
     const name = (input.name ?? '').trim();
@@ -1085,6 +1135,7 @@ export class AccountingService {
   }
   createBankAccount(input: { name: string; kind?: 'bank' | 'cash'; bankId?: number; branchName?: string; branchCode?: string;
     accountNumber?: string; iban?: string; accountHolder?: string }): number {
+    this.requirePerm('bank', 'create');
     const id = this.run(`INSERT INTO bank_accounts(name,kind,bank_id,branch_name,branch_code,account_number,iban,account_holder)
       VALUES (?,?,?,?,?,?,?,?)`, input.name, input.kind ?? 'bank', input.bankId ?? null, input.branchName ?? null,
       input.branchCode ?? null, input.accountNumber ?? null, input.iban ?? null, input.accountHolder ?? null);
@@ -1093,6 +1144,7 @@ export class AccountingService {
   }
   updateBankAccount(id: number, input: { name: string; bankId?: number; branchName?: string; branchCode?: string;
     accountNumber?: string; iban?: string; accountHolder?: string; active?: boolean }): number {
+    this.requirePerm('bank', 'edit');
     const before = this.one('SELECT * FROM bank_accounts WHERE id=?', id);
     if (!before) throw new Error('حساب بانکی وجود ندارد');
     const after = { name: input.name, bank_id: input.bankId ?? null, branch_name: input.branchName ?? null,
@@ -1107,6 +1159,7 @@ export class AccountingService {
     return id;
   }
   createChequeBook(input: { bankAccountId: number; series?: string; firstNumber: string; lastNumber: string; receivedDateIso?: string }): number {
+    this.requirePerm('cheques', 'create');
     const first = Number(String(input.firstNumber).replace(/\D/g, ''));
     const last = Number(String(input.lastNumber).replace(/\D/g, ''));
     if (!first || !last || last < first) throw new Error('شماره شروع و پایان دسته‌چک معتبر نیست');
@@ -1133,6 +1186,7 @@ export class AccountingService {
         WHERE l.status='blank' ORDER BY l.book_id, l.cheque_number`);
   }
   setLeafStatus(leafId: number, status: 'cancelled' | 'lost'): void {
+    this.requirePerm('cheques', 'edit');
     const leaf = this.one('SELECT * FROM cheque_leaves WHERE id=?', leafId);
     if (!leaf || leaf.status !== 'blank') throw new Error('فقط برگ سفید قابل باطل یا مفقود شدن است');
     this.db.prepare('UPDATE cheque_leaves SET status=? WHERE id=?').run(status, leafId);
@@ -1179,6 +1233,7 @@ export class AccountingService {
     return id;
   }
   issueCheque(input: ChequeInput & { supplierId: number; dateIso?: string }): number {
+    this.requirePerm('cheques', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       assertInt(input.amountRials, 'amountRials');
@@ -1195,6 +1250,7 @@ export class AccountingService {
   receiveCheque(input: { customerId: number; bankId?: number; branchName?: string; accountNumber?: string;
     accountHolder?: string; chequeNumber: string; series?: string; sayadId?: string; amountRials: number;
     issueDateIso?: string; dueDateIso: string; purpose?: string; attachmentPath?: string; dateIso?: string }): number {
+    this.requirePerm('cheques', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       assertInt(input.amountRials, 'amountRials');
@@ -1234,6 +1290,7 @@ export class AccountingService {
     });
   }
   payCheque(chequeId: number, dateIso?: string): void {
+    this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['issued'], 'paid', dateIso, ch => ({
       docType: 'cheque_payment', description: 'پرداخت چک',
       lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
@@ -1241,6 +1298,7 @@ export class AccountingService {
     }));
   }
   bounceCheque(chequeId: number, dateIso?: string, reason?: string, replacement?: PaymentInput): void {
+    this.requirePerm('cheques', 'reverse');
     const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
     if (!ch) throw new Error('چک وجود ندارد');
     if (ch.direction === 'receivable') {
@@ -1256,10 +1314,11 @@ export class AccountingService {
       lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
         { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
     }), { reason });
-    if (replacement) this.recordPartyPayment({ partyType: 'supplier', partyId: ch.payee_id, payment: replacement, dateIso });
+    if (replacement) this.withBypass(() => this.recordPartyPayment({ partyType: 'supplier', partyId: ch.payee_id, payment: replacement, dateIso }));
     void docId;
   }
   cancelCheque(chequeId: number, dateIso?: string, reason?: string): void {
+    this.requirePerm('cheques', 'void');
     const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
     if (!ch) throw new Error('چک وجود ندارد');
     if (ch.direction === 'receivable') {
@@ -1278,6 +1337,7 @@ export class AccountingService {
     }
   }
   markChequeLost(chequeId: number, dateIso?: string, reason?: string): void {
+    this.requirePerm('cheques', 'edit');
     const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
     if (!ch || ch.direction !== 'payable') throw new Error('مفقودی فقط برای چک پرداختی ثبت می‌شود');
     this.transitionCheque(chequeId, ['issued'], 'lost', dateIso, c => ({
@@ -1288,12 +1348,14 @@ export class AccountingService {
     if (ch.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='lost' WHERE id=?").run(ch.leaf_id);
   }
   depositCheque(chequeId: number, bankAccountId: number, dateIso?: string): void {
+    this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['received'], 'deposited', dateIso, () => ({
       docType: 'cheque_deposit', description: 'خواباندن چک دریافتی به بانک', lines: [],
     }), { note: `حساب مقصد: ${bankAccountId}` });
     this.db.prepare('UPDATE cheques SET bank_account_id=? WHERE id=?').run(bankAccountId, chequeId);
   }
   collectCheque(chequeId: number, dateIso?: string): void {
+    this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['received', 'deposited'], 'collected', dateIso, c => ({
       docType: 'cheque_collect', description: 'وصول چک دریافتی',
       lines: [{ account: '1020', tafziliType: 'bank', tafziliId: c.bank_account_id === 3 ? 1 : c.bank_account_id, debit: c.amount_rials },
@@ -1302,6 +1364,7 @@ export class AccountingService {
   }
   /** خرج کردن چک دریافتی به تأمین‌کننده با ثبت گردش. */
   endorseCheque(chequeId: number, supplierId: number, dateIso?: string): void {
+    this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['received'], 'endorsed', dateIso, c => ({
       docType: 'cheque_endorse', description: 'خرج کردن چک دریافتی به تأمین‌کننده',
       partyType: 'supplier', partyId: supplierId,
@@ -1329,6 +1392,7 @@ export class AccountingService {
   }
   /** ویرایش مشخصات چک (سررسید/بابت/ذی‌نفع/صیادی) با لاگ قبلی←بعدی؛ مبلغ و طرف عوض نمی‌شود. */
   updateChequeFields(id: number, input: { dueDateIso?: string; purpose?: string; beneficiaryName?: string; sayadId?: string; series?: string }): number {
+    this.requirePerm('cheques', 'edit');
     const before = this.one('SELECT * FROM cheques WHERE id=?', id);
     if (!before) throw new Error('چک وجود ندارد');
     if (['paid', 'collected', 'cancelled'].includes(before.status)) throw new Error('چک تسویه یا باطل‌شده ویرایش نمی‌شود');
@@ -1377,6 +1441,7 @@ export class AccountingService {
       .map(r => ({ month: r.month, direction: r.direction, count: Number(r.n), totalRials: Number(r.total) }));
   }
   recordExpense(input: { category: string; amountRials: number; payment: PaymentInput; dateIso?: string; note?: string }): number {
+    this.requirePerm('payments', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       if (input.payment.amountRials !== input.amountRials) throw new Error('expense payment must equal amount');
@@ -1390,6 +1455,7 @@ export class AccountingService {
   }
   recordPartyPayment(input: { partyType: 'customer' | 'supplier'; partyId: number; payment: PaymentInput; dateIso?: string;
     allocations?: { documentId: number; amountRials: number }[] }): number {
+    this.requirePerm('payments', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       const allocTotal = (input.allocations ?? []).reduce((s, a) => s + a.amountRials, 0);
@@ -1424,6 +1490,7 @@ export class AccountingService {
   }
   /** تخصیص بعدی پرداخت علی‌الحساب به یک یا چند فاکتور. */
   allocatePayment(paymentId: number, allocations: { documentId: number; amountRials: number }[]): void {
+    this.requirePerm('payments', 'edit');
     this.tx(() => { for (const a of allocations) this.allocatePaymentInternal(paymentId, a.documentId, a.amountRials); });
   }
   unallocatedPayments(partyType?: string, partyId?: number) {
@@ -1448,6 +1515,7 @@ export class AccountingService {
       status: balance <= 0 ? 'settled' : settled > 0 ? 'partial' : 'unsettled' };
   }
   unsettledInvoices(partyType: 'supplier' | 'customer' = 'supplier', asOfIso = today()) {
+    this.requirePerm('reports', 'view');
     const docType = partyType === 'supplier' ? 'purchase' : 'sale';
     return this.all(`SELECT d.*, s.name party_name FROM documents d
       LEFT JOIN ${partyType === 'supplier' ? 'suppliers' : 'customers'} s ON s.id=d.party_id
@@ -1457,6 +1525,7 @@ export class AccountingService {
       .filter(d => d.balanceRials > 0);
   }
   agingReport(partyType: 'supplier' | 'customer' = 'supplier', asOfIso = today()) {
+    this.requirePerm('reports', 'view');
     const buckets = { current: 0, d1_30: 0, d31_60: 0, d61_90: 0, over90: 0 };
     for (const inv of this.unsettledInvoices(partyType, asOfIso)) {
       const due = inv.due_date_iso ?? inv.date_iso;
@@ -1484,6 +1553,7 @@ export class AccountingService {
 
   // ---------- reports ----------
   trialBalance() {
+    this.requirePerm('accounting', 'view');
     return this.all(`SELECT a.code, a.name, COALESCE(SUM(jl.debit_rials),0) debit, COALESCE(SUM(jl.credit_rials),0) credit
       FROM accounts a LEFT JOIN journal_lines jl ON jl.account_code=a.code GROUP BY a.code ORDER BY a.code`)
       .map(r => ({ code: r.code, name: r.name, debit: Number(r.debit), credit: Number(r.credit), balance: Number(r.debit) - Number(r.credit) }));
@@ -1498,6 +1568,7 @@ export class AccountingService {
     const v = partyType === 'customer' ? Number(r.b) : -Number(r.b); return v === 0 ? 0 : v; // positive = they owe us / we owe them
   }
   salesReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    this.requirePerm('reports', 'view');
     const r = this.one(`SELECT COUNT(*) n, COALESCE(SUM(total_rials),0) total, COALESCE(SUM(gross_rials),0) gross FROM documents
       WHERE doc_type='sale' AND status='posted' AND date_iso BETWEEN ? AND ?`, fromIso, toIso);
     const cogs = this.one(`SELECT COALESCE(SUM(dl.cost_rials),0) c FROM document_lines dl JOIN documents d ON d.id=dl.document_id
@@ -1513,6 +1584,7 @@ export class AccountingService {
 
   // ---------- read APIs for dashboard / reports / statements (no logic change) ----------
   updateProduct(id: number, input: ProductInput): Product {
+    this.requirePerm('products', 'edit');
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
     const before = this.getProduct(id);
     this.tx(() => {
@@ -1547,36 +1619,178 @@ export class AccountingService {
     });
     return this.getProduct(id);
   }
-  listUsers() {
-    return this.all('SELECT id,name,role,active,last_login_at,(password_hash IS NOT NULL) has_password FROM users ORDER BY id')
-      .map(u => ({ ...u, role: normalizeRole(u.role), has_password: !!u.has_password }));
+  private userRow(u: any) {
+    const role = u.role_id ? this.one('SELECT * FROM roles WHERE id=?', u.role_id) : null;
+    return { id: u.id, name: u.name, display_name: u.name, username: u.username ?? ('user' + u.id),
+      role: role?.key ?? legacyRoleKey(u.role), role_id: role?.id ?? null, role_name: role?.name ?? null,
+      active: u.active, last_login_at: u.last_login_at, last_activity_at: u.last_activity_at ?? null,
+      has_password: !!u.password_hash };
   }
-  // ---------- ورود و کاربران (دو صاحب کار) ----------
+  private listUsersRaw() {
+    return this.all('SELECT * FROM users ORDER BY id').map((u: any) => this.userRow(u));
+  }
+  listUsers() {
+    this.requirePerm('users_roles', 'view');
+    return this.listUsersRaw();
+  }
+  private roleRow(r: any) {
+    const permissions = this.all('SELECT module, action FROM role_permissions WHERE role_id=? ORDER BY module, action', r.id)
+      .map((x: any) => permKey(x.module, x.action));
+    const userCount = Number(this.one('SELECT COUNT(*) c FROM users WHERE role_id=?', r.id).c);
+    return { id: r.id, key: r.key, name: r.name, description: r.description, is_system: !!r.is_system,
+      active: r.active, permissions, user_count: userCount };
+  }
+  listRoles() {
+    this.requirePerm('users_roles', 'view');
+    return this.all('SELECT * FROM roles ORDER BY is_system DESC, id').map((r: any) => this.roleRow(r));
+  }
+  private validatePermissions(perms: string[]): [string, string][] {
+    const mods = new Set(PERMISSION_MODULES.map(([m]) => m as string));
+    const acts = new Set(PERMISSION_ACTIONS.map(([a]) => a as string));
+    const out: [string, string][] = [];
+    for (const k of [...new Set(perms ?? [])]) {
+      const [m, a] = String(k).split('.');
+      if (!mods.has(m) || !acts.has(a)) throw new Error('مجوز نامعتبر: ' + k);
+      out.push([m, a]);
+    }
+    return out;
+  }
+  private writeRolePermissions(roleId: number, perms: string[]): void {
+    const pairs = this.validatePermissions(perms);
+    this.db.prepare('DELETE FROM role_permissions WHERE role_id=?').run(roleId);
+    const ins = this.db.prepare('INSERT INTO role_permissions(role_id,module,action) VALUES (?,?,?)');
+    for (const [m, a] of pairs) ins.run(roleId, m, a);
+  }
+  private activeSystemAdmins(exceptUserId?: number): number {
+    return Number(this.one(`SELECT COUNT(*) c FROM users u JOIN roles r ON r.id=u.role_id
+      WHERE u.active=1 AND r.key='system_admin' AND u.id<>?`, exceptUserId ?? -1).c);
+  }
+  createRole(input: { name: string; description?: string; permissions?: string[] }): number {
+    this.requirePerm('users_roles', 'create');
+    const name = (input.name ?? '').trim();
+    if (!name) throw new Error('نام نقش الزامی است');
+    if (this.one('SELECT id FROM roles WHERE name=?', name)) throw new Error('نقشی با این نام هست');
+    const key = 'custom_' + Date.now().toString(36);
+    const id = this.tx(() => {
+      const rid = this.run('INSERT INTO roles(key,name,description,is_system) VALUES (?,?,?,0)', key, name, input.description?.trim() || null);
+      this.writeRolePermissions(rid, input.permissions ?? []);
+      this.audit(this.actor(), 'create', 'role', rid, 'name', null, name);
+      return rid;
+    });
+    return id;
+  }
+  updateRole(id: number, input: { name?: string; description?: string; permissions?: string[]; active?: boolean }): number {
+    this.requirePerm('users_roles', 'edit');
+    const before = this.one('SELECT * FROM roles WHERE id=?', id);
+    if (!before) throw new Error('نقش وجود ندارد');
+    const isAdminRole = before.key === 'system_admin';
+    if (isAdminRole && input.active === false) throw new Error('نقش مدیر سیستم را نمی‌شود غیرفعال کرد');
+    if (isAdminRole && input.permissions) {
+      const pairs = this.validatePermissions(input.permissions);
+      const must = ['users_roles.edit', 'users_roles.create', 'settings.edit'];
+      for (const k of must) if (!pairs.some(([m, a]) => permKey(m, a) === k))
+        throw new Error('مدیر سیستم باید دسترسی مدیریت کاربران و تنظیمات را نگه دارد');
+    }
+    const name = (input.name ?? before.name).trim() || before.name;
+    const dup = this.one('SELECT id FROM roles WHERE name=? AND id<>?', name, id);
+    if (dup) throw new Error('نقشی با این نام هست');
+    const oldPerms = this.roleRow(before).permissions.join(',');
+    this.tx(() => {
+      this.db.prepare('UPDATE roles SET name=?, description=?, active=? WHERE id=?')
+        .run(name, input.description === undefined ? before.description : (input.description?.trim() || null),
+          input.active === undefined ? before.active : input.active ? 1 : 0, id);
+      if (input.permissions) this.writeRolePermissions(id, input.permissions);
+      this.auditDiff('role', id, before, { ...before, name }, ['name', 'description', 'active']);
+      if (input.permissions) {
+        const newPerms = this.roleRow(this.one('SELECT * FROM roles WHERE id=?', id)).permissions.join(',');
+        if (oldPerms !== newPerms) this.audit(this.actor(), 'update', 'role', id, 'permissions', oldPerms, newPerms);
+      }
+    });
+    return id;
+  }
+  deleteRole(id: number): void {
+    this.requirePerm('users_roles', 'delete_draft');
+    const role = this.one('SELECT * FROM roles WHERE id=?', id);
+    if (!role) throw new Error('نقش وجود ندارد');
+    if (role.is_system) throw new Error('نقش‌های پیش‌فرض حذف نمی‌شوند؛ می‌توانید ویرایششان کنید');
+    if (Number(this.one('SELECT COUNT(*) c FROM users WHERE role_id=? AND active=1', id).c) > 0)
+      throw new Error('این نقش به کاربر وصل است؛ اول نقش کاربران را عوض کنید');
+    this.tx(() => {
+      this.db.prepare('DELETE FROM role_permissions WHERE role_id=?').run(id);
+      this.db.prepare('DELETE FROM roles WHERE id=?').run(id);
+      this.audit(this.actor(), 'delete', 'role', id, 'name', role.name, null);
+    });
+  }
+  private resolveRoleId(input: { roleId?: number; role?: string }): number {
+    if (input.roleId) {
+      const r = this.one('SELECT id FROM roles WHERE id=? AND active=1', input.roleId);
+      if (!r) throw new Error('نقش انتخاب‌شده وجود ندارد یا غیرفعال است');
+      return r.id;
+    }
+    const key = legacyRoleKey(input.role);
+    return Number(this.one('SELECT id FROM roles WHERE key=?', key).id);
+  }
+  createUser(input: { username: string; name: string; roleId?: number; role?: string; password?: string; active?: boolean }): number {
+    this.requirePerm('users_roles', 'create');
+    const username = (input.username ?? '').trim().toLowerCase();
+    const name = (input.name ?? '').trim();
+    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) throw new Error('نام کاربری: ۳ تا ۳۲ نویسهٔ انگلیسی، عدد، نقطه، خط تیره یا زیرخط');
+    if (!name) throw new Error('نام نمایشی الزامی است');
+    if (this.one('SELECT id FROM users WHERE username=?', username)) throw new Error('این نام کاربری قبلاً گرفته شده است');
+    if (input.password && input.password.length < 4) throw new Error('رمز یا پین دست‌کم ۴ نویسه باشد');
+    const roleId = this.resolveRoleId(input);
+    const role = this.one('SELECT * FROM roles WHERE id=?', roleId);
+    const id = this.tx(() => {
+      const uid = this.run('INSERT INTO users(name,username,role,role_id,active,password_hash) VALUES (?,?,?,?,?,?)',
+        name, username, role.key, roleId, input.active === false ? 0 : 1,
+        input.password ? hashPassword(input.password) : null);
+      this.audit(this.actor(), 'create', 'user', uid, 'username', null, username);
+      this.audit(this.actor(), 'create', 'user', uid, 'role', null, role.key);
+      return uid;
+    });
+    return id;
+  }
+  deleteUser(id: number): void {
+    this.requirePerm('users_roles', 'delete_draft');
+    const u = this.one('SELECT u.*, r.key role_key FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.id=?', id);
+    if (!u) throw new Error('کاربر وجود ندارد');
+    if (id === this.currentUserId) throw new Error('کاربر جاری را نمی‌شود حذف کرد؛ اول کاربر را عوض کنید');
+    if (u.role_key === 'system_admin' && u.active && this.activeSystemAdmins(id) < 1)
+      throw new Error('آخرین مدیر سیستم فعال حذف نمی‌شود');
+    this.tx(() => {
+      // ارجاع‌های تاریخی (سند و لاگ) حفظ می‌شوند؛ کاربر حذف‌شده فقط از فهرست می‌رود.
+      this.db.prepare('UPDATE users SET active=0, username=? WHERE id=?').run('deleted_' + id + '_' + Date.now().toString(36), id);
+      this.audit(this.actor(), 'delete', 'user', id, 'username', u.username, null);
+    });
+  }
+  // ---------- ورود و کاربران ----------
   authStatus() {
-    const users = this.listUsers();
+    const users = this.listUsersRaw();
     const current = this.currentUserId ? users.find(u => u.id === this.currentUserId) ?? null : null;
     const loginRequired = this.loginRequired();
     return {
-      setupRequired: false, // صفحهٔ راه‌اندازی اجباری حذف شده؛ پیش‌فرض‌ها خودکار فعال‌اند
+      setupRequired: false,
       authEnabled: this.authEnabled(),
       loginRequired,
       loginRequiredSetting: this.rawSetting('login_required', '0') === '1',
       defaultsNotice: this.rawSetting('default_users_notice_seen', '0') !== '1' && !this.authEnabled(),
       users, currentUser: current,
+      permissions: current ? this.currentPermissions() : [],
     };
   }
-  /** انتخاب کاربر جاری وقتی ورود با رمز الزامی نیست؛ لاگ با همین کاربر ثبت می‌شود. */
+  /** انتخاب کاربر جاری بدون رمز؛ کاربر رمزدار فقط با ورود (login) انتخاب می‌شود. */
   selectUser(userId: number): any {
     if (this.loginRequired()) throw new Error('ورود با رمز فعال است؛ برای تعویض کاربر اول خارج شوید');
     const u = this.one('SELECT * FROM users WHERE id=? AND active=1', userId);
     if (!u) throw new Error('کاربر فعال نیست');
+    if (u.password_hash) throw new Error('این کاربر رمز دارد؛ با نام کاربری و رمز وارد شوید');
     this.currentUserId = u.id;
+    this.db.prepare("UPDATE users SET last_login_at=datetime('now'), last_activity_at=datetime('now') WHERE id=?").run(u.id);
     this.audit(u.id, 'select_user', 'user', u.id, 'name', null, u.name);
     return this.authStatus();
   }
-  /** روشن/خاموش کردن الزام ورود با رمز؛ فقط مدیر کامل، از تنظیمات. */
   setLoginRequired(enabled: boolean): any {
-    this.requireManager('change_settings');
+    this.requirePerm('users_roles', 'edit');
     if (enabled && !this.authEnabled())
       throw new Error('اول در تنظیمات برای دست‌کم یک کاربر رمز بگذارید، بعد الزام ورود را روشن کنید');
     const old = this.rawSetting('login_required', '0');
@@ -1589,12 +1803,11 @@ export class AccountingService {
     this.writeSetting('default_users_notice_seen', '1');
     return this.authStatus();
   }
-  /** حذف رمز یک کاربر؛ مدیر کامل برای هر کاربر، هر کاربر برای خودش با رمز فعلی. */
   removePassword(userId: number, currentPassword = ''): any {
     const u = this.one('SELECT * FROM users WHERE id=?', userId);
     if (!u) throw new Error('کاربر وجود ندارد');
     const isSelf = this.actor() === userId;
-    if (!isSelf) this.requireManager('manage_users');
+    if (!isSelf) this.requirePerm('users_roles', 'edit');
     else if (u.password_hash && this.loginRequired() && !verifyPassword(String(currentPassword ?? ''), u.password_hash))
       throw new Error('رمز فعلی اشتباه است');
     if (!this.authEnabled()) return this.authStatus();
@@ -1605,7 +1818,7 @@ export class AccountingService {
     this.audit(this.actor(), 'remove_password', 'user', userId, 'password', '***', null);
     return this.authStatus();
   }
-  /** راه‌اندازی اول: رمز هر دو کاربر. تا وقتی این انجام نشده برنامه باز است و داده قفل نمی‌شود. */
+  /** راه‌اندازی اول (سازگاری قدیمی): رمز کاربران موجود. */
   setupUsers(input: { id: number; name: string; password: string; role?: Role }[]): any {
     if (this.authEnabled()) throw new Error('رمزها قبلاً تنظیم شده‌اند؛ از تنظیمات تغییر دهید');
     if (!Array.isArray(input) || input.length < 1) throw new Error('دست‌کم یک کاربر لازم است');
@@ -1615,22 +1828,26 @@ export class AccountingService {
         const before = this.one('SELECT * FROM users WHERE id=?', u.id);
         if (!before) throw new Error('کاربر وجود ندارد');
         const name = (u.name ?? '').trim() || before.name;
-        const role = normalizeRole(u.role ?? before.role);
-        this.db.prepare('UPDATE users SET name=?, role=?, password_hash=?, active=1 WHERE id=?')
-          .run(name, role, hashPassword(u.password), u.id);
-        this.audit(u.id, 'setup_password', 'user', u.id, 'role', normalizeRole(before.role), role);
+        const roleId = this.resolveRoleId({ role: u.role ?? before.role });
+        const role = this.one('SELECT * FROM roles WHERE id=?', roleId);
+        this.db.prepare('UPDATE users SET name=?, role=?, role_id=?, password_hash=?, active=1 WHERE id=?')
+          .run(name, role.key, roleId, hashPassword(u.password), u.id);
+        this.audit(u.id, 'setup_password', 'user', u.id, 'role', legacyRoleKey(before.role), role.key);
         if (name !== before.name) this.audit(u.id, 'update', 'user', u.id, 'name', before.name, name);
       }
     });
     return this.login(input[0].id, input[0].password);
   }
-  login(userId: number, password: string): any {
-    const u = this.one('SELECT * FROM users WHERE id=? AND active=1', userId);
+  /** ورود با شناسهٔ عددی یا نام کاربری. */
+  login(identifier: number | string, password: string): any {
+    const u = typeof identifier === 'number'
+      ? this.one('SELECT * FROM users WHERE id=? AND active=1', identifier)
+      : this.one('SELECT * FROM users WHERE username=? AND active=1', String(identifier).trim().toLowerCase());
     if (!u) throw new Error('کاربر فعال نیست');
     if (!u.password_hash) throw new Error('برای این کاربر هنوز رمزی تنظیم نشده است');
     if (!verifyPassword(String(password ?? ''), u.password_hash)) throw new Error('رمز اشتباه است');
     this.currentUserId = u.id;
-    this.db.prepare("UPDATE users SET last_login_at=datetime('now') WHERE id=?").run(u.id);
+    this.db.prepare("UPDATE users SET last_login_at=datetime('now'), last_activity_at=datetime('now') WHERE id=?").run(u.id);
     this.audit(u.id, 'login', 'user', u.id, 'name', null, u.name);
     return this.authStatus();
   }
@@ -1644,37 +1861,48 @@ export class AccountingService {
     const u = this.one('SELECT * FROM users WHERE id=?', userId);
     if (!u) throw new Error('کاربر وجود ندارد');
     const isSelf = this.actor() === userId;
-    if (!isSelf) this.requireManager('manage_users');
+    if (!isSelf) this.requirePerm('users_roles', 'edit');
     if (u.password_hash && isSelf && this.loginRequired() && !verifyPassword(String(currentPassword ?? ''), u.password_hash))
       throw new Error('رمز فعلی اشتباه است');
     this.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(newPassword), userId);
     this.audit(this.actor(), 'change_password', 'user', userId, 'password', '***', '***');
   }
-  updateUser(id: number, input: { name?: string; role?: Role; active?: boolean }): number {
-    this.requireManager('manage_users');
-    const before = this.one('SELECT * FROM users WHERE id=?', id);
+  updateUser(id: number, input: { name?: string; username?: string; role?: Role | string; roleId?: number; active?: boolean }): number {
+    this.requirePerm('users_roles', 'edit');
+    const before = this.one('SELECT u.*, r.key role_key FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.id=?', id);
     if (!before) throw new Error('کاربر وجود ندارد');
-    const after = { name: (input.name ?? before.name).trim() || before.name,
-      role: normalizeRole(input.role ?? before.role),
+    const roleId = input.roleId !== undefined || input.role !== undefined
+      ? this.resolveRoleId({ roleId: input.roleId, role: input.role }) : before.role_id;
+    const role = this.one('SELECT * FROM roles WHERE id=?', roleId);
+    const username = (input.username ?? before.username ?? ('user' + id)).trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) throw new Error('نام کاربری: ۳ تا ۳۲ نویسهٔ انگلیسی، عدد، نقطه، خط تیره یا زیرخط');
+    if (this.one('SELECT id FROM users WHERE username=? AND id<>?', username, id))
+      throw new Error('این نام کاربری قبلاً گرفته شده است');
+    const after = { name: (input.name ?? before.name).trim() || before.name, username,
+      role: role.key, role_id: roleId,
       active: input.active === undefined ? before.active : input.active ? 1 : 0 };
     if (id === this.currentUserId && !after.active) throw new Error('کاربر جاری را نمی‌شود غیرفعال کرد');
-    const managers = this.all("SELECT id FROM users WHERE active=1 AND role<>'limited'");
-    if (managers.length <= 1 && managers[0]?.id === id && (after.role === 'limited' || !after.active))
-      throw new Error('دست‌کم یک مدیر کامل فعال لازم است');
+    if (before.role_key === 'system_admin' && before.active && this.activeSystemAdmins(id) < 1
+      && (after.role !== 'system_admin' || !after.active))
+      throw new Error('دست‌کم یک مدیر سیستم فعال لازم است');
     this.tx(() => {
-      this.db.prepare('UPDATE users SET name=?, role=?, active=? WHERE id=?').run(after.name, after.role, after.active, id);
-      this.auditDiff('user', id, { ...before, role: normalizeRole(before.role) }, after, ['name', 'role', 'active']);
+      this.db.prepare('UPDATE users SET name=?, username=?, role=?, role_id=?, active=? WHERE id=?')
+        .run(after.name, after.username, after.role, after.role_id, after.active, id);
+      this.auditDiff('user', id, { ...before, role: before.role_key ?? legacyRoleKey(before.role) }, after,
+        ['name', 'username', 'role', 'active']);
     });
     return id;
   }
   // ---------- پشتیبان رمزشده ----------
   exportEncryptedBackup(password: string): { data: string; createdAt: string } {
+    this.requirePerm('backup', 'export');
     const plain = Buffer.from((this.db as any).serialize());
     const data = encryptBackup(plain, password);
     this.audit(this.actor(), 'backup_export', 'settings', null, 'backup', null, new Date().toISOString());
     return { data, createdAt: new Date().toISOString() };
   }
   verifyEncryptedBackup(data: string, password: string): { createdAt: string; sizeBytes: number } {
+    this.requirePerm('backup', 'view');
     const { plain, createdAt } = decryptBackup(data, password);
     if (plain.subarray(0, 15).toString('utf8') !== 'SQLite format 3') throw new Error('محتوای پشتیبان دیتابیس معتبر نیست');
     return { createdAt, sizeBytes: plain.length };
@@ -1690,6 +1918,7 @@ export class AccountingService {
     return { staged: true, createdAt };
   }
   dashboardStats(dateIso = today()) {
+    this.requirePerm('dashboard', 'view');
     const sum = (sql: string, ...p: any[]) => Number(this.one(sql, ...p).v ?? 0);
     const day = (type: string) => sum("SELECT COALESCE(SUM(total_rials),0) v FROM documents WHERE doc_type=? AND status='posted' AND date_iso=?", type, dateIso);
     const products = this.listProducts();
@@ -1707,6 +1936,7 @@ export class AccountingService {
   }
   /** Daily sales totals + cogs for the last N days ending at toIso (real documents only). */
   salesSeries(days = 30, toIso = today()) {
+    this.requirePerm('dashboard', 'view');
     const rows = this.all(`SELECT d.date_iso, COALESCE(SUM(d.total_rials),0) total, COUNT(*) n,
       COALESCE((SELECT SUM(dl.cost_rials) FROM document_lines dl JOIN documents d2 ON d2.id=dl.document_id
         WHERE d2.doc_type='sale' AND d2.status='posted' AND d2.date_iso=d.date_iso),0) cogs
@@ -1722,6 +1952,7 @@ export class AccountingService {
     return out;
   }
   bestSellers(fromIso = '0000-01-01', toIso = '9999-12-31', limit = 10) {
+    this.requirePerm('reports', 'view');
     return this.all(`SELECT p.id, p.name, p.unit, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
       FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
       WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
@@ -1729,6 +1960,7 @@ export class AccountingService {
       .map(r => ({ id: r.id, name: r.name, unit: r.unit, qty: Number(r.qty), netRials: Number(r.net), costRials: Number(r.cost) }));
   }
   journalList(limit = 500) {
+    this.requirePerm('accounting', 'view');
     return this.all(`SELECT je.id entry_id, je.document_id, je.date_iso, je.description, d.doc_type, d.doc_number,
       jl.account_code, a.name account_name, jl.tafzili_type, jl.tafzili_id, jl.debit_rials, jl.credit_rials
       FROM journal_entries je JOIN journal_lines jl ON jl.entry_id=je.id
@@ -1750,16 +1982,19 @@ export class AccountingService {
   }
   // ---------- کالا و تأمین‌کننده: بارکد، کد تأمین‌کننده، واحد، تاریخچه ----------
   addProductBarcode(productId: number, barcode: string, note?: string): number {
+    this.requirePerm('products', 'edit');
     const id = this.run('INSERT INTO product_barcodes(product_id,barcode,note) VALUES (?,?,?)', productId, barcode.trim(), note ?? null);
     this.audit(this.actor(), 'create', 'product_barcode', id, 'barcode', null, barcode);
     return id;
   }
   removeProductBarcode(id: number): void {
+    this.requirePerm('products', 'edit');
     this.db.prepare('DELETE FROM product_barcodes WHERE id=?').run(id);
     this.audit(this.actor(), 'delete', 'product_barcode', id);
   }
   listProductBarcodes(productId: number) { return this.all('SELECT * FROM product_barcodes WHERE product_id=? ORDER BY id', productId); }
   setSupplierProduct(supplierId: number, productId: number, supplierCode?: string): void {
+    this.requirePerm('purchases', 'edit');
     this.db.prepare(`INSERT INTO supplier_products(supplier_id,product_id,supplier_code) VALUES (?,?,?)
       ON CONFLICT(supplier_id,product_id) DO UPDATE SET supplier_code=excluded.supplier_code`)
       .run(supplierId, productId, supplierCode ?? null);
@@ -1781,6 +2016,7 @@ export class AccountingService {
   }
   listUnits() { return this.all('SELECT * FROM units WHERE active=1 ORDER BY kind, base_factor, name'); }
   createUnit(input: { name: string; kind: 'count' | 'weight' | 'pack'; baseFactor: number }): number {
+    this.requirePerm('products', 'create');
     assertInt(input.baseFactor, 'baseFactor');
     if (input.baseFactor <= 0) throw new Error('ضریب تبدیل باید مثبت باشد');
     const id = this.run('INSERT INTO units(name,kind,base_factor) VALUES (?,?,?)', input.name.trim(), input.kind, input.baseFactor);
@@ -1788,6 +2024,7 @@ export class AccountingService {
     return id;
   }
   setProductUnits(productId: number, units: { unitId: number; purchaseDefault?: boolean; saleDefault?: boolean }[]): void {
+    this.requirePerm('products', 'edit');
     this.tx(() => {
       this.db.prepare('DELETE FROM product_units WHERE product_id=?').run(productId);
       for (const u of units) this.run('INSERT INTO product_units(product_id,unit_id,is_purchase_default,is_sale_default) VALUES (?,?,?,?)',
@@ -1822,6 +2059,7 @@ export class AccountingService {
 
   // ---------- گزارش‌های خرید و چک ----------
   purchaseReport(fromIso = '0000-01-01', toIso = '9999-12-31', groupBy: 'supplier' | 'product' | 'period' = 'supplier') {
+    this.requirePerm('reports', 'view');
     if (groupBy === 'product') return this.all(`SELECT p.id, p.name, SUM(dl.qty) qty, SUM(dl.gross_rials) gross,
       SUM(dl.discount_rials) discount, SUM(dl.freight_rials) freight, SUM(dl.vat_rials) vat, SUM(dl.net_rials) net, COUNT(DISTINCT d.id) docs
       FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
@@ -1837,6 +2075,7 @@ export class AccountingService {
       GROUP BY s.id ORDER BY total DESC`, fromIso, toIso);
   }
   priceHistory(productId?: number) {
+    this.requirePerm('reports', 'view');
     return this.all(`SELECT dl.product_id, p.name product_name, d.party_id supplier_id, s.name supplier_name,
       d.date_iso, d.doc_number, dl.unit_price_rials, dl.qty, dl.net_rials
       FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
@@ -1845,12 +2084,14 @@ export class AccountingService {
       ORDER BY dl.product_id, d.date_iso, d.id`, ...(productId ? [productId] : []));
   }
   inventoryValueReport() {
+    this.requirePerm('reports', 'view');
     const products = this.listProducts();
     return { totalRials: products.reduce((s, p) => s + p.stockValueRials, 0),
       rows: products.map(p => ({ id: p.id, name: p.name, unit: p.unit, stockQty: p.stockQty,
         avgCostScaled: p.avgCostScaled, valueRials: p.stockValueRials, minStock: p.minStock })) };
   }
   reorderSuggestions() {
+    this.requirePerm('reports', 'view');
     return this.lowStock().map(p => {
       const minBase = p.unit === 'weight' ? p.minStock * 1000 : p.minStock;
       const preferred = p.preferredSupplierId
@@ -1889,6 +2130,7 @@ export class AccountingService {
     return { codes, defaults, lastInvoice };
   }
   discrepancyReport() {
+    this.requirePerm('reports', 'view');
     return this.all(`SELECT d.id document_id, d.doc_number, d.date_iso, s.name supplier_name, p.name product_name,
       dl.invoiced_qty, dl.received_qty, dl.received_qty - dl.invoiced_qty diff_qty, dl.unit_price_rials
       FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
@@ -1897,6 +2139,7 @@ export class AccountingService {
       ORDER BY d.date_iso DESC`);
   }
   returnsWasteReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    this.requirePerm('reports', 'view');
     const returns = this.all(`SELECT doc_type, COUNT(*) docs, COALESCE(SUM(total_rials),0) total FROM documents
       WHERE doc_type IN ('sales_return','purchase_return') AND status='posted' AND date_iso BETWEEN ? AND ?
       GROUP BY doc_type`, fromIso, toIso);
@@ -1906,6 +2149,7 @@ export class AccountingService {
     return { returns, wasteRials: Number(waste.v), movements };
   }
   chequeReport() {
+    this.requirePerm('reports', 'view');
     return {
       dashboard: this.chequeDashboard(),
       monthlyCommitments: this.chequeMonthlyCommitments(),
@@ -1915,6 +2159,7 @@ export class AccountingService {
   }
   /** تعدیل انبارگردانی و ضایعات به‌صورت حرکت انبار با سند حسابداری. */
   postStockAdjustment(input: { productId: number; qtyDelta: number; reason: string; kind?: 'adjustment' | 'waste'; dateIso?: string }): number {
+    this.requirePerm('warehouse', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
       assertInt(input.qtyDelta, 'qtyDelta');
@@ -2019,6 +2264,7 @@ export class AccountingService {
   }
   /** مانده حساب همه تأمین‌کنندگان با فاکتورهای تسویه‌نشده و معوق. */
   supplierBalances() {
+    this.requirePerm('reports', 'view');
     const unsettled = this.unsettledInvoices('supplier');
     return this.listSuppliers().map((s: any) => {
       const mine = unsettled.filter(u => u.party_id === s.id);
@@ -2032,6 +2278,7 @@ export class AccountingService {
   }
   /** گزارش پرداخت‌ها و دریافت‌ها در بازه. */
   paymentsReport(fromIso = '0000-01-01', toIso = '9999-12-31', partyType?: string) {
+    this.requirePerm('reports', 'view');
     const rows = this.all(`SELECT p.*, b.name bank_name, d.doc_type, d.doc_number FROM payments p
       LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN documents d ON d.id=p.document_id
       WHERE p.date_iso BETWEEN ? AND ? ${partyType ? 'AND p.party_type=?' : ''}
@@ -2044,6 +2291,7 @@ export class AccountingService {
   }
   /** کارتکس کالا: همه حرکت‌های انبار یک کالا با موجودی لحظه‌ای. */
   productKardex(productId: number, fromIso = '0000-01-01', toIso = '9999-12-31') {
+    this.requirePerm('reports', 'view');
     const product = this.getProduct(productId);
     const all = this.all(`SELECT m.*, d.doc_type, d.doc_number, d.date_iso, d.party_type, d.party_id
       FROM stock_movements m JOIN documents d ON d.id=m.document_id
@@ -2056,6 +2304,7 @@ export class AccountingService {
   }
   /** کالاهای راکد: بدون فروش در N روز گذشته. */
   staleProducts(days = 60, asOfIso = today()) {
+    this.requirePerm('reports', 'view');
     const cutoff = new Date(new Date(asOfIso + 'T12:00:00').getTime() - days * 86400000).toISOString().slice(0, 10);
     return this.listProducts().map(p => {
       const last = this.one(`SELECT MAX(d.date_iso) last_sale FROM document_lines dl
@@ -2070,6 +2319,7 @@ export class AccountingService {
   }
   /** فروش روزانه/ماهانه با سود؛ کانال سایت تا فعال شدن همگام‌سازی صفر و صادقانه است. */
   salesPeriodReport(fromIso = '0000-01-01', toIso = '9999-12-31', granularity: 'day' | 'month' = 'day') {
+    this.requirePerm('reports', 'view');
     const key = granularity === 'month' ? 'substr(d.date_iso,1,7)' : 'd.date_iso';
     return this.all(`SELECT ${key} period, COUNT(DISTINCT d.id) docs, SUM(d.total_rials) total,
       COALESCE((SELECT SUM(dl.cost_rials) FROM document_lines dl JOIN documents d2 ON d2.id=dl.document_id
@@ -2081,6 +2331,7 @@ export class AccountingService {
   }
   /** سود ناخالص به تفکیک کالا یا دسته‌بندی در بازه. */
   profitReport(fromIso = '0000-01-01', toIso = '9999-12-31', groupBy: 'product' | 'category' = 'product') {
+    this.requirePerm('reports', 'view');
     const rows = groupBy === 'category'
       ? this.all(`SELECT COALESCE(p.category,'بدون دسته') name, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
           FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
@@ -2096,6 +2347,7 @@ export class AccountingService {
   }
   /** جریان نقدی ماهانه: ورودی از مشتری و وصول چک، خروجی پرداخت تأمین‌کننده و هزینه و پاس چک. */
   cashflowMonthly(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    this.requirePerm('reports', 'view');
     const months = new Map<string, { month: string; inflowRials: number; outflowRials: number }>();
     const add = (month: string, field: 'inflowRials' | 'outflowRials', amount: number) => {
       const m = months.get(month) ?? { month, inflowRials: 0, outflowRials: 0 };
@@ -2117,6 +2369,7 @@ export class AccountingService {
   }
   /** مالیات بر ارزش افزوده خرید و فروش در بازه. */
   vatReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    this.requirePerm('reports', 'view');
     const purchase = this.one(`SELECT COUNT(*) docs, COALESCE(SUM(vat_rials),0) vat FROM documents
       WHERE doc_type='purchase' AND status='posted' AND date_iso BETWEEN ? AND ?`, fromIso, toIso);
     const sale = this.one(`SELECT COUNT(DISTINCT d.id) docs, COALESCE(SUM(dl.vat_rials),0) vat
@@ -2128,11 +2381,13 @@ export class AccountingService {
   }
   /** اسناد ابطال‌شده و برگشت‌خورده. */
   voidedDocuments() {
+    this.requirePerm('reports', 'view');
     return this.all(`SELECT * FROM documents WHERE status IN ('void','reversed') ORDER BY id DESC`)
       .map(d => ({ ...d, party_name: this.partyNameOf(d), voided_by_name: this.voidedByName(d) }));
   }
   /** کارت‌های داشبورد: چک نزدیک، بدهی تأمین‌کنندگان، کمبود، آخرین اسناد. */
   dashboardCards() {
+    this.requirePerm('dashboard', 'view');
     const balances = this.supplierBalances();
     return {
       nearCheques: this.chequeAlerts(30),

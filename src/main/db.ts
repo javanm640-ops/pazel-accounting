@@ -1,6 +1,7 @@
 // SQLite via Node's built-in node:sqlite (Node 24 / Electron 40+ (bundled Node 24)). No native addon to rebuild for Windows.
 import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
+import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth';
 
 export type Db = DatabaseSync;
 
@@ -106,6 +107,17 @@ function migrate(db: Db): void {
     CHECK(debit_rials >= 0 AND credit_rials >= 0 AND NOT (debit_rials > 0 AND credit_rials > 0)));
   `);
   addMissingColumns(db, 'users', { password_hash: 'TEXT', last_login_at: 'TEXT' });
+  // ---- کاربران، نقش‌ها و مجوزهای ریزدانه (مهاجرت افزایشی، دادهٔ قبلی حفظ می‌شود) ----
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS roles (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    description TEXT, is_system INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS role_permissions (role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    module TEXT NOT NULL, action TEXT NOT NULL, PRIMARY KEY(role_id, module, action));
+  CREATE INDEX IF NOT EXISTS idx_role_perm ON role_permissions(role_id);
+  `);
+  addMissingColumns(db, 'users', { username: 'TEXT', role_id: 'INTEGER', last_activity_at: 'TEXT' });
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL;');
   addMissingColumns(db, 'suppliers', PARTY_COLUMNS);
   addMissingColumns(db, 'customers', PARTY_COLUMNS);
   addMissingColumns(db, 'products', { category: 'TEXT', purchase_price_rials: 'INTEGER NOT NULL DEFAULT 0' });
@@ -243,6 +255,22 @@ function seedReference(db: Db): void {
   for (const a of accounts) ins.run(...a);
   db.prepare("INSERT OR IGNORE INTO users(id,name,role) VALUES (1,'کاربر ۱ (صاحب کار)','owner'),(2,'کاربر ۲ (صاحب کار)','owner')").run();
   db.prepare("INSERT OR IGNORE INTO bank_accounts(id,name,kind) VALUES (1,'بانک اول','bank'),(2,'بانک دوم','bank'),(3,'صندوق نقدی','cash')").run();
+  // نقش‌های پیش‌فرض + مجوزها؛ فقط وقتی نقش تازه ساخته می‌شود مجوز کاشته می‌شود تا ویرایش مدیر برگردد.
+  const insRole = db.prepare('INSERT OR IGNORE INTO roles(key,name,description,is_system) VALUES (?,?,?,1)');
+  const insPerm = db.prepare('INSERT OR IGNORE INTO role_permissions(role_id,module,action) VALUES (?,?,?)');
+  for (const r of DEFAULT_ROLES) {
+    const res = insRole.run(r.key, r.name, r.description);
+    const roleId = Number((db.prepare('SELECT id FROM roles WHERE key=?').get(r.key) as any).id);
+    if (Number(res.changes) > 0)
+      for (const k of flattenPermissions(r.permissions)) { const [m, a] = k.split('.'); insPerm.run(roleId, m, a); }
+  }
+  // کاربران قبلی: نام کاربری و نقش تازه از روی نقش قدیمی؛ نام نمایشی همان قبلی می‌ماند.
+  const legacyUsers = db.prepare('SELECT id, role, username, role_id FROM users').all() as any[];
+  for (const u of legacyUsers) {
+    const roleId = Number((db.prepare('SELECT id FROM roles WHERE key=?').get(legacyRoleKey(u.role)) as any).id);
+    db.prepare('UPDATE users SET username=COALESCE(username,?), role_id=COALESCE(role_id,?) WHERE id=?')
+      .run('user' + u.id, roleId, u.id);
+  }
 
   const settings: [string, string][] = [
     ['schema_version', '2'], ['price_alert_threshold_bp', '500'], ['cheque_reminder_days', '3'],

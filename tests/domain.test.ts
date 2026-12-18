@@ -172,5 +172,5 @@ describe('complete party profile + quick purchase master data', () => {
     expect(rows[0].active).toBe(1);
     db.close(); // Windows cannot delete an open SQLite file (EPERM in CI)
     fs.rmSync(file, { force: true });
-  });
+  }, 60000); // مهاجرت روی ویندوز CI گاهی از ۵ ثانیه بیشتر طول می‌کشد
 });
