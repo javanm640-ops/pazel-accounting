@@ -13,6 +13,17 @@ function registerIpc(): void {
     'issueCheque', 'payCheque', 'listCheques', 'chequeAlerts', 'recordExpense', 'recordPartyPayment',
     'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
     'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
+    'getSetting','setSetting','listSettings','listAuditLog','listSyncEvents','markSyncEvent','siteStockExport',
+    'createDraft','updateDraft','deleteDraft','finalizeDraft','voidDocument','listDrafts',
+    'addProductBarcode','removeProductBarcode','listProductBarcodes','setSupplierProduct','listSupplierProducts',
+    'findProducts','listUnits','createUnit','setProductUnits','listProductUnits','supplierHistory','customerHistory',
+    'checkPurchasePrices','listPriceSuggestions','decidePriceSuggestion',
+    'allocatePayment','unallocatedPayments','invoiceBalance','unsettledInvoices','agingReport','startupReminders',
+    'listBanks','createBank','setBankActive','createBankAccount','updateBankAccount','createChequeBook','listChequeBooks',
+    'listChequeLeaves','setLeafStatus','receiveCheque','cancelCheque','markChequeLost','depositCheque','collectCheque',
+    'endorseCheque','chequeEvents','chequeDashboard','chequeMonthlyCommitments',
+    'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
+    'chequeReport','postStockAdjustment',
   ] as const;
   for (const m of methods) {
     ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));

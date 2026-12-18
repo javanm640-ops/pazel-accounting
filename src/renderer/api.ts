@@ -1,7 +1,7 @@
 declare global { interface Window { api?: Record<string, (...args: any[]) => Promise<any>> } }
 export const api = () => { if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود'); return window.api; };
 
-export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
+export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
 export interface Party {
   id: number; name: string; party_type: 'individual' | 'company'; phone: string | null; mobile: string | null;
   email: string | null; contact_name: string | null; address: string | null; city: string | null;
@@ -10,8 +10,8 @@ export interface Party {
   payment_terms: 'cash' | 'credit' | 'cheque'; payment_term_days: number;
   credit_limit_rials: number; notes: string | null; active: number;
 }
-export interface BankAccount { id: number; name: string; kind: 'bank' | 'cash'; account_number: string | null; }
-export interface Cheque { id: number; bank_account_id: number; cheque_number: string; amount_rials: number; due_date_iso: string; payee_type: string | null; payee_id: number | null; document_id: number | null; status: string; }
+export interface BankAccount { id: number; name: string; kind: 'bank' | 'cash'; account_number: string | null; bank_id?: number | null; branch_name?: string | null; iban?: string | null; account_holder?: string | null; }
+export interface Cheque { id: number; bank_account_id: number; cheque_number: string; amount_rials: number; due_date_iso: string; payee_type: string | null; payee_id: number | null; document_id: number | null; status: string; direction?: string; sayad_id?: string | null; beneficiary_name?: string | null; purpose?: string | null; bank_name?: string | null; bank_account_name?: string | null; bounce_reason?: string | null; }
 export interface Store {
   products: Product[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
   alerts: Cheque[]; lowStock: Product[]; stats: any; series: any[]; users: any[]; payments: any[]; journal: any[]; documents: any[];
@@ -33,11 +33,11 @@ export const parseNum = (s: string): number => {
 export const fmtInput = (rials: number) => formatTomanInput(rials);
 export const todayIso = () => new Date().toISOString().slice(0, 10);
 export const isLow = (p: Product) => p.stockQty <= (p.unit === 'weight' ? p.minStock * 1000 : p.minStock);
-export const METHOD_FA: Record<string, string> = { cash: 'نقدی', card_reader: 'کارتخوان', card_to_card: 'کارت‌به‌کارت', cheque: 'چک', credit: 'نسیه' };
+export const METHOD_FA: Record<string, string> = { cash: 'نقدی', card_reader: 'کارتخوان', card_to_card: 'کارت‌به‌کارت', cheque: 'چک', credit: 'نسیه', offset: 'تهاتر/تخفیف تسویه' };
 export const DOC_FA: Record<string, string> = {
   sale: 'فروش', purchase: 'خرید', sales_return: 'برگشت از فروش', purchase_return: 'برگشت خرید',
   cheque_issue: 'صدور چک', cheque_payment: 'پرداخت چک', cheque_bounce: 'برگشت چک', expense: 'هزینه',
-  customer_receipt: 'دریافت از مشتری', supplier_payment: 'پرداخت به تأمین‌کننده',
+  customer_receipt: 'دریافت از مشتری', supplier_payment: 'پرداخت به تأمین‌کننده', cheque_receive: 'دریافت چک', cheque_collect: 'وصول چک', cheque_endorse: 'خرج چک', cheque_cancel: 'ابطال چک', cheque_lost: 'مفقودی چک', cheque_deposit: 'خواباندن چک', stock_adjustment: 'تعدیل انبار', stock_waste: 'ضایعات انبار',
 };
 export function downloadCsv(name: string, rows: (string | number)[][]) {
   const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');

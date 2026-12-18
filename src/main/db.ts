@@ -1,9 +1,19 @@
 // SQLite via Node's built-in node:sqlite (Node 24 / Electron 40+ (bundled Node 24)). No native addon to rebuild for Windows.
 import { DatabaseSync } from 'node:sqlite';
+import * as fs from 'node:fs';
 
 export type Db = DatabaseSync;
 
 export function openDb(path: string): Db {
+  // پشتیبان خودکار قبل از اولین مهاجرت اسکیمای خرید/چک روی دیتابیس موجود.
+  if (path !== ':memory:' && fs.existsSync(path) && fs.statSync(path).size > 0) {
+    try {
+      const probe = new DatabaseSync(path, { readOnly: true });
+      const hasSettings = probe.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='settings'").get();
+      probe.close();
+      if (!hasSettings) fs.copyFileSync(path, path + '.pre-purchase-cheque-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak');
+    } catch { /* دیتابیس تازه یا ناخوانا؛ مهاجرت خودش خطا را نشان می‌دهد */ }
+  }
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   migrate(db);
@@ -23,6 +33,27 @@ function addMissingColumns(db: Db, table: string, cols: Record<string, string>):
     if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
 }
 
+/** اگر CHECK جدول قدیمی مقادیر تازه را ندارد، جدول با همان ستون‌ها و داده بازسازی می‌شود. */
+function rebuildIfCheckMissing(db: Db, table: string, needle: string): void {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as any;
+  if (!row || String(row.sql).includes(needle)) return;
+  const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(r => r.name);
+  let sql = String(row.sql)
+    .replace(new RegExp(`CREATE TABLE (IF NOT EXISTS )?${table}\\b`, 'i'), `CREATE TABLE ${table}_new`)
+    .replace(/CHECK\(status IN \([^)]*\)\)/i, table === 'documents'
+      ? "CHECK(status IN ('draft','posted','reversed','void'))"
+      : "CHECK(status IN ('issued','paid','bounced','cancelled','lost','received','deposited','collected','endorsed'))")
+    .replace(/CHECK\(method IN \([^)]*\)\)/i, "CHECK(method IN ('cash','card_reader','card_to_card','cheque','offset'))");
+  const colList = cols.join(',');
+  db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
+  try {
+    db.exec(sql);
+    db.exec(`INSERT INTO ${table}_new(${colList}) SELECT ${colList} FROM ${table};
+      DROP TABLE ${table}; ALTER TABLE ${table}_new RENAME TO ${table}; COMMIT;`);
+  } catch (e) { db.exec('ROLLBACK;'); throw e; }
+  finally { db.exec('PRAGMA foreign_keys=ON;'); }
+}
+
 function migrate(db: Db): void {
   db.exec(`
   CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'owner', active INTEGER NOT NULL DEFAULT 1);
@@ -38,7 +69,7 @@ function migrate(db: Db): void {
     id INTEGER PRIMARY KEY, doc_type TEXT NOT NULL, doc_number INTEGER NOT NULL, date_iso TEXT NOT NULL,
     party_type TEXT, party_id INTEGER, gross_rials INTEGER NOT NULL DEFAULT 0, discount_percent_bp INTEGER NOT NULL DEFAULT 0,
     discount_amount_rials INTEGER NOT NULL DEFAULT 0, shipping_rials INTEGER NOT NULL DEFAULT 0, freight_rials INTEGER NOT NULL DEFAULT 0,
-    total_rials INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('posted','reversed')),
+    total_rials INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('draft','posted','reversed','void')),
     reversal_of INTEGER REFERENCES documents(id), reversed_by INTEGER REFERENCES documents(id),
     created_by INTEGER REFERENCES users(id), note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(doc_type, doc_number));
@@ -54,13 +85,13 @@ function migrate(db: Db): void {
     UNIQUE(document_id, document_line_id));
   CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY, document_id INTEGER REFERENCES documents(id), party_type TEXT, party_id INTEGER,
-    method TEXT NOT NULL CHECK(method IN ('cash','card_reader','card_to_card','cheque')),
+    method TEXT NOT NULL CHECK(method IN ('cash','card_reader','card_to_card','cheque','offset')),
     amount_rials INTEGER NOT NULL CHECK(amount_rials > 0), bank_account_id INTEGER REFERENCES bank_accounts(id),
     date_iso TEXT NOT NULL, note TEXT);
   CREATE TABLE IF NOT EXISTS cheques (
     id INTEGER PRIMARY KEY, bank_account_id INTEGER NOT NULL REFERENCES bank_accounts(id), cheque_number TEXT NOT NULL,
     amount_rials INTEGER NOT NULL CHECK(amount_rials > 0), due_date_iso TEXT NOT NULL, payee_type TEXT, payee_id INTEGER,
-    document_id INTEGER REFERENCES documents(id), status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued','paid','bounced','cancelled')),
+    document_id INTEGER REFERENCES documents(id), status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued','paid','bounced','cancelled','lost','received','deposited','collected','endorsed')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(bank_account_id, cheque_number));
   CREATE TABLE IF NOT EXISTS expenses (
     id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id), category TEXT NOT NULL,
@@ -77,6 +108,94 @@ function migrate(db: Db): void {
   addMissingColumns(db, 'suppliers', PARTY_COLUMNS);
   addMissingColumns(db, 'customers', PARTY_COLUMNS);
   addMissingColumns(db, 'products', { category: 'TEXT', purchase_price_rials: 'INTEGER NOT NULL DEFAULT 0' });
+
+  // ---- ماژول خرید و چک: جدول‌های تازه و ستون‌های گسترشی (مهاجرت افزایشی) ----
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+  CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, entity_type TEXT NOT NULL,
+    entity_id INTEGER, field TEXT, old_value TEXT, new_value TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_type, entity_id, created_at);
+  CREATE TABLE IF NOT EXISTS sync_events (id INTEGER PRIMARY KEY, event_uuid TEXT NOT NULL UNIQUE, event_type TEXT NOT NULL,
+    entity_type TEXT NOT NULL, entity_id INTEGER, payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','acked','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    sent_at TEXT, acked_at TEXT, last_error TEXT);
+  CREATE INDEX IF NOT EXISTS idx_sync_status ON sync_events(status, id);
+  CREATE TABLE IF NOT EXISTS units (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK(kind IN ('count','weight','pack')), base_factor INTEGER NOT NULL CHECK(base_factor > 0),
+    active INTEGER NOT NULL DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS product_units (product_id INTEGER NOT NULL REFERENCES products(id), unit_id INTEGER NOT NULL REFERENCES units(id),
+    is_purchase_default INTEGER NOT NULL DEFAULT 0, is_sale_default INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(product_id, unit_id));
+  CREATE TABLE IF NOT EXISTS product_barcodes (id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id),
+    barcode TEXT NOT NULL UNIQUE, note TEXT);
+  CREATE TABLE IF NOT EXISTS supplier_products (supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+    product_id INTEGER NOT NULL REFERENCES products(id), supplier_code TEXT,
+    last_price_rials INTEGER, last_purchase_date_iso TEXT, PRIMARY KEY(supplier_id, product_id));
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_code ON supplier_products(supplier_id, supplier_code) WHERE supplier_code IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS payment_allocations (id INTEGER PRIMARY KEY, payment_id INTEGER NOT NULL REFERENCES payments(id),
+    document_id INTEGER NOT NULL REFERENCES documents(id), amount_rials INTEGER NOT NULL CHECK(amount_rials > 0),
+    UNIQUE(payment_id, document_id));
+  CREATE INDEX IF NOT EXISTS idx_alloc_doc ON payment_allocations(document_id);
+  CREATE TABLE IF NOT EXISTS banks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'private' CHECK(kind IN ('state','private','qard','credit','central')),
+    merged_into_id INTEGER REFERENCES banks(id), active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS cheque_books (id INTEGER PRIMARY KEY, bank_account_id INTEGER NOT NULL REFERENCES bank_accounts(id),
+    series TEXT, first_number TEXT NOT NULL, last_number TEXT NOT NULL, leaf_count INTEGER NOT NULL,
+    received_date_iso TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS cheque_leaves (id INTEGER PRIMARY KEY, book_id INTEGER NOT NULL REFERENCES cheque_books(id),
+    cheque_number TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'blank' CHECK(status IN ('blank','issued','cancelled','lost')),
+    cheque_id INTEGER REFERENCES cheques(id), UNIQUE(book_id, cheque_number));
+  CREATE TABLE IF NOT EXISTS cheque_events (id INTEGER PRIMARY KEY, cheque_id INTEGER NOT NULL REFERENCES cheques(id),
+    event_type TEXT NOT NULL, from_status TEXT, to_status TEXT, date_iso TEXT NOT NULL, user_id INTEGER,
+    reason TEXT, document_id INTEGER REFERENCES documents(id), party_type TEXT, party_id INTEGER, note TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS price_suggestions (id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id),
+    document_id INTEGER REFERENCES documents(id), old_store_price_rials INTEGER, new_store_price_rials INTEGER,
+    old_site_price_rials INTEGER, new_site_price_rials INTEGER, reason TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), decided_by INTEGER, decided_at TEXT);
+  `);
+  addMissingColumns(db, 'documents', {
+    supplier_invoice_no: 'TEXT', invoice_date_iso: 'TEXT', received_date_iso: 'TEXT', due_date_iso: 'TEXT',
+    payment_terms: 'TEXT', vat_rials: 'INTEGER NOT NULL DEFAULT 0', attachment_path: 'TEXT',
+    finalized_at: 'TEXT', finalized_by: 'INTEGER', void_reason: 'TEXT', payload_json: 'TEXT',
+    moadian_tax_id: 'TEXT', moadian_status: 'TEXT',
+  });
+  addMissingColumns(db, 'document_lines', {
+    unit_id: 'INTEGER', qty_base: 'INTEGER', invoiced_qty: 'INTEGER', received_qty: 'INTEGER',
+    vat_rate_bp: 'INTEGER NOT NULL DEFAULT 0', vat_rials: 'INTEGER NOT NULL DEFAULT 0',
+  });
+  addMissingColumns(db, 'products', {
+    preferred_supplier_id: 'INTEGER', safety_stock: 'INTEGER NOT NULL DEFAULT 0', price_alert_threshold_bp: 'INTEGER',
+  });
+  addMissingColumns(db, 'bank_accounts', { bank_id: 'INTEGER', branch_name: 'TEXT', branch_code: 'TEXT', iban: 'TEXT', account_holder: 'TEXT' });
+  addMissingColumns(db, 'payments', { cheque_id: 'INTEGER', status: "TEXT NOT NULL DEFAULT 'posted'", created_by: 'INTEGER', created_at: 'TEXT' });
+  addMissingColumns(db, 'cheques', {
+    direction: "TEXT NOT NULL DEFAULT 'payable'", leaf_id: 'INTEGER', bank_id: 'INTEGER', branch_name: 'TEXT',
+    account_number: 'TEXT', account_holder: 'TEXT', series: 'TEXT', sayad_id: 'TEXT', issue_date_iso: 'TEXT',
+    beneficiary_name: 'TEXT', purpose: 'TEXT', attachment_path: 'TEXT', bounce_reason: 'TEXT',
+  });
+  // بازسازی جدول‌های قدیمی که CHECK محدود دارند (وضعیت سند/چک و روش پرداخت).
+  rebuildIfCheckMissing(db, 'documents', "'draft'");
+  rebuildIfCheckMissing(db, 'cheques', "'received'");
+  rebuildIfCheckMissing(db, 'payments', "'offset'");
+  db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_invoice ON documents(party_id, supplier_invoice_no)
+    WHERE doc_type='purchase' AND supplier_invoice_no IS NOT NULL AND status <> 'void';
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_cheque_sayad ON cheques(sayad_id) WHERE sayad_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_docs_party ON documents(party_type, party_id, date_iso);
+  CREATE INDEX IF NOT EXISTS idx_docs_due ON documents(due_date_iso) WHERE status='posted';
+  CREATE INDEX IF NOT EXISTS idx_lines_product ON document_lines(product_id);
+  CREATE INDEX IF NOT EXISTS idx_moves_product ON stock_movements(product_id, id);
+  CREATE INDEX IF NOT EXISTS idx_cheques_due ON cheques(status, due_date_iso);
+  CREATE INDEX IF NOT EXISTS idx_payments_party ON payments(party_type, party_id, date_iso);
+  UPDATE document_lines SET qty_base=qty WHERE qty_base IS NULL;
+  INSERT OR IGNORE INTO product_barcodes(product_id, barcode) SELECT id, barcode FROM products WHERE barcode IS NOT NULL AND barcode<>'';
+  INSERT OR IGNORE INTO payment_allocations(payment_id, document_id, amount_rials)
+    SELECT p.id, p.document_id, p.amount_rials FROM payments p JOIN documents d ON d.id=p.document_id
+    WHERE p.document_id IS NOT NULL AND d.doc_type IN ('purchase','sale');
+  `);
 }
 
 function seedReference(db: Db): void {
@@ -92,9 +211,45 @@ function seedReference(db: Db): void {
     ['5010', 'بهای تمام‌شده کالای فروش‌رفته', 'expense', null], ['6010', 'هزینه‌ها', 'expense', null],
     ['6020', 'هزینه کارمزد درگاه', 'expense', null], ['6030', 'کسری و ضایعات انبار', 'expense', null],
     ['7010', 'اصلاح موجودی انبار', 'income', null],
+    ['1060', 'اسناد دریافتنی (چک مشتری)', 'asset', 'customer'],
+    ['2040', 'اعتبار مالیات بر ارزش افزوده خرید', 'asset', null],
   ];
   const ins = db.prepare('INSERT OR IGNORE INTO accounts(code,name,kind,tafzili_type) VALUES (?,?,?,?)');
   for (const a of accounts) ins.run(...a);
   db.prepare("INSERT OR IGNORE INTO users(id,name,role) VALUES (1,'کاربر ۱ (صاحب کار)','owner'),(2,'کاربر ۲ (صاحب کار)','owner')").run();
   db.prepare("INSERT OR IGNORE INTO bank_accounts(id,name,kind) VALUES (1,'بانک اول','bank'),(2,'بانک دوم','bank'),(3,'صندوق نقدی','cash')").run();
+
+  const settings: [string, string][] = [
+    ['schema_version', '2'], ['price_alert_threshold_bp', '500'], ['cheque_reminder_days', '3'],
+    ['safety_stock_default', '2'], ['vat_default_bp', '0'],
+  ];
+  const insS = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)');
+  for (const [k, v] of settings) insS.run(k, v);
+  const units: [string, string, number][] = [
+    ['عدد', 'count', 1], ['گرم', 'weight', 1], ['کیلوگرم', 'weight', 1000],
+    ['بسته', 'pack', 1], ['کارتن', 'pack', 1],
+  ];
+  const insU = db.prepare('INSERT OR IGNORE INTO units(name,kind,base_factor) VALUES (?,?,?)');
+  for (const u of units) insU.run(...u);
+  // بانک‌های مرجع؛ ادغام‌شده‌ها غیرفعال‌اند تا چک قدیمی قابل ثبت باشد ولی در انتخاب تازه نیایند.
+  const banks: [string, string, number, string | null][] = [
+    ['ملی ایران', 'state', 1, null], ['سپه', 'state', 1, null], ['صادرات ایران', 'state', 1, null],
+    ['تجارت', 'state', 1, null], ['ملت', 'state', 1, null], ['رفاه کارگران', 'state', 1, null],
+    ['مسکن', 'state', 1, null], ['کشاورزی', 'state', 1, null], ['توسعه صادرات ایران', 'state', 1, null],
+    ['توسعه تعاون', 'state', 1, null], ['صنعت و معدن', 'state', 1, null], ['پست بانک ایران', 'state', 1, null],
+    ['پارسیان', 'private', 1, null], ['پاسارگاد', 'private', 1, null], ['اقتصاد نوین', 'private', 1, null],
+    ['سامان', 'private', 1, null], ['کارآفرین', 'private', 1, null], ['سینا', 'private', 1, null],
+    ['شهر', 'private', 1, null], ['دی', 'private', 1, null], ['سرمایه', 'private', 1, null],
+    ['گردشگری', 'private', 1, null], ['ایران زمین', 'private', 1, null], ['خاورمیانه', 'private', 1, null],
+    ['ایران و ونزوئلا', 'private', 1, null], ['مهر ایران', 'qard', 1, null], ['قرض‌الحسنه رسالت', 'qard', 1, null],
+    ['مؤسسه اعتباری ملل', 'credit', 1, null],
+    ['انصار', 'private', 0, 'سپه'], ['حکمت ایرانیان', 'private', 0, 'سپه'], ['قوامین', 'private', 0, 'سپه'],
+    ['مهر اقتصاد', 'credit', 0, 'سپه'], ['مؤسسه اعتباری کوثر', 'credit', 0, 'سپه'],
+    ['آینده', 'private', 0, 'ملی ایران'], ['مؤسسه اعتباری نور', 'credit', 0, 'ملی ایران'],
+    ['مؤسسه اعتباری عسکریه', 'credit', 0, null],
+  ];
+  const insB = db.prepare('INSERT OR IGNORE INTO banks(name,kind,active,sort_order) VALUES (?,?,?,?)');
+  banks.forEach(([name, kind, active], i) => insB.run(name, kind, active, i + 1));
+  const updB = db.prepare('UPDATE banks SET merged_into_id=(SELECT id FROM banks WHERE name=?) WHERE name=? AND merged_into_id IS NULL');
+  for (const [name, , , into] of banks) if (into) updB.run(into, name);
 }

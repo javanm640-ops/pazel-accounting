@@ -1,6 +1,7 @@
 import type { Db } from './db';
 import { COST_SCALE, assertInt, lineAmountRials, scaledCostPerQty } from '../shared/format';
-import type { PartyInput, PaymentInput, Product, ProductInput, PurchaseInput, ReturnInput, SaleInput } from '../shared/types';
+import type { ChequeInput, DocLineInput, PartyInput, PaymentInput, Product, ProductInput, PurchaseInput, ReturnInput, SaleInput } from '../shared/types';
+import { randomUUID } from 'node:crypto';
 
 interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; }
 const today = () => new Date().toISOString().slice(0, 10);
@@ -17,18 +18,97 @@ export class AccountingService {
   private all<T = any>(sql: string, ...p: any[]): T[] { return this.db.prepare(sql).all(...p) as T[]; }
   private run(sql: string, ...p: any[]): number { return Number(this.db.prepare(sql).run(...p).lastInsertRowid); }
 
+
+  // ---------- زیرساخت: تنظیمات، لاگ تغییرات، صف همگام‌سازی ----------
+  getSetting(key: string, fallback = ''): string {
+    const r = this.one('SELECT value FROM settings WHERE key=?', key);
+    return r?.value ?? fallback;
+  }
+  setSetting(key: string, value: string, userId = 1): void {
+    const old = this.getSetting(key);
+    this.db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
+    this.audit(userId, 'update', 'settings', null, key, old, value);
+  }
+  listSettings() { return this.all('SELECT * FROM settings ORDER BY key'); }
+  audit(userId: number | null, action: string, entityType: string, entityId: number | null, field?: string | null, oldValue?: unknown, newValue?: unknown): void {
+    this.run('INSERT INTO audit_log(user_id,action,entity_type,entity_id,field,old_value,new_value) VALUES (?,?,?,?,?,?,?)',
+      userId, action, entityType, entityId, field ?? null,
+      oldValue === undefined || oldValue === null ? null : String(oldValue),
+      newValue === undefined || newValue === null ? null : String(newValue));
+  }
+  listAuditLog(limit = 300) { return this.all('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', limit); }
+  /** رویداد همگام‌سازی سایت؛ uuid یکتا یعنی ارسال دوباره اثر دوم ندارد. */
+  queueSyncEvent(eventType: string, entityType: string, entityId: number | null, payload: Record<string, unknown> = {}, uuid?: string): number {
+    const id = uuid ?? randomUUID();
+    this.db.prepare(`INSERT OR IGNORE INTO sync_events(event_uuid,event_type,entity_type,entity_id,payload_json) VALUES (?,?,?,?,?)`)
+      .run(id, eventType, entityType, entityId, JSON.stringify(payload));
+    return Number(this.one('SELECT id FROM sync_events WHERE event_uuid=?', id).id);
+  }
+  private queueStockSync(productIds: number[], documentId: number): void {
+    for (const pid of [...new Set(productIds)]) {
+      const prod = this.getProduct(pid);
+      const safety = prod.safetyStock || Number(this.getSetting('safety_stock_default', '2')) * (prod.unit === 'weight' ? 1000 : 1);
+      this.queueSyncEvent('stock_changed', 'product', pid, {
+        productId: pid, documentId, stockQty: prod.stockQty, safetyStock: safety,
+        siteAvailableQty: Math.max(0, prod.stockQty - safety), siteInStock: prod.stockQty > safety,
+      });
+    }
+  }
+  listSyncEvents(status?: string, limit = 300) {
+    return status ? this.all('SELECT * FROM sync_events WHERE status=? ORDER BY id LIMIT ?', status, limit)
+      : this.all('SELECT * FROM sync_events ORDER BY id DESC LIMIT ?', limit);
+  }
+  markSyncEvent(id: number, outcome: 'sent' | 'acked' | 'failed', error?: string): void {
+    const now = new Date().toISOString();
+    if (outcome === 'sent') this.db.prepare("UPDATE sync_events SET status='sent', attempts=attempts+1, sent_at=?, last_error=NULL WHERE id=? AND status IN ('pending','failed')").run(now, id);
+    else if (outcome === 'acked') this.db.prepare("UPDATE sync_events SET status='acked', acked_at=? WHERE id=? AND status<>'acked'").run(now, id);
+    else this.db.prepare("UPDATE sync_events SET status='failed', attempts=attempts+1, last_error=? WHERE id=? AND status<>'acked'").run(error ?? 'ارسال ناموفق', id);
+  }
+  /** خروجی موجودی قابل فروش سایت با موجودی اطمینان؛ اتصال واقعی به سایت فاز جداست. */
+  siteStockExport() {
+    const def = Number(this.getSetting('safety_stock_default', '2'));
+    return this.listProducts().map(p => {
+      const safety = p.safetyStock || def * (p.unit === 'weight' ? 1000 : 1);
+      return { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, stockQty: p.stockQty,
+        safetyStock: safety, siteAvailableQty: Math.max(0, p.stockQty - safety), siteInStock: p.stockQty > safety,
+        sitePriceRials: p.sitePriceRials };
+    });
+  }
+  private unitFactor(unitId?: number): { factor: number; unit: any | null } {
+    if (!unitId) return { factor: 1, unit: null };
+    const u = this.one('SELECT * FROM units WHERE id=? AND active=1', unitId);
+    if (!u) throw new Error('واحد انتخاب‌شده وجود ندارد');
+    return { factor: Number(u.base_factor), unit: u };
+  }
+  /** مقدار ردیف به واحد پایه (گرم/عدد) و مبلغ ردیف. */
+  private lineQtyAmount(l: DocLineInput, p: Product, price: number): { qtyBase: number; gross: number } {
+    const { factor } = this.unitFactor(l.unitId);
+    const qtyBase = l.qtyBase ?? (l.unitId ? l.qty * factor : l.qty);
+    assertInt(qtyBase, 'qty');
+    if (qtyBase <= 0) throw new Error('مقدار باید مثبت باشد');
+    const gross = l.unitId ? Math.round((qtyBase * price) / factor) : lineAmountRials(qtyBase, price, p.unit);
+    return { qtyBase, gross };
+  }
+
   // ---------- master data ----------
   createProduct(input: ProductInput): Product {
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
-    const id = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,purchase_price_rials) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0);
+    const id = this.tx(() => {
+      const pid = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,purchase_price_rials,preferred_supplier_id,safety_stock,price_alert_threshold_bp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0,
+        input.preferredSupplierId ?? null, input.safetyStock ?? 0, input.priceAlertThresholdBp ?? null);
+      const codes = [...new Set([input.barcode, ...(input.barcodes ?? [])].filter(Boolean) as string[])];
+      for (const c of codes) this.run('INSERT INTO product_barcodes(product_id,barcode) VALUES (?,?)', pid, c);
+      this.audit(1, 'create', 'product', pid, 'name', null, input.name);
+      return pid;
+    });
     return this.getProduct(id);
   }
   getProduct(id: number): Product {
     const r = this.one('SELECT * FROM products WHERE id=?', id);
     if (!r) throw new Error('product not found');
     const s = this.stockOf(id);
-    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled };
+    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled };
   }
   listProducts(): Product[] { return this.all('SELECT id FROM products WHERE active=1 ORDER BY name').map(r => this.getProduct(r.id)); }
   private partyValues(i: PartyInput): any[] {
@@ -79,10 +159,15 @@ export class AccountingService {
 
   // ---------- helpers ----------
   private nextNumber(docType: string): number { return Number(this.one('SELECT COALESCE(MAX(doc_number),0)+1 n FROM documents WHERE doc_type=?', docType).n); }
-  private insertDocument(docType: string, dateIso: string, partyType: string | null, partyId: number | null, fields: Partial<Record<string, number>>, reversalOf: number | null, note?: string): number {
-    return this.run(`INSERT INTO documents(doc_type,doc_number,date_iso,party_type,party_id,gross_rials,discount_percent_bp,discount_amount_rials,shipping_rials,freight_rials,total_rials,reversal_of,note)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, docType, this.nextNumber(docType), dateIso, partyType, partyId,
-      fields.gross ?? 0, fields.discountPercentBp ?? 0, fields.discountAmount ?? 0, fields.shipping ?? 0, fields.freight ?? 0, fields.total ?? 0, reversalOf, note ?? null);
+  private insertDocument(docType: string, dateIso: string, partyType: string | null, partyId: number | null, fields: Partial<Record<string, number>>, reversalOf: number | null, note?: string, extra: Record<string, unknown> = {}): number {
+    const id = this.run(`INSERT INTO documents(doc_type,doc_number,date_iso,party_type,party_id,gross_rials,discount_percent_bp,discount_amount_rials,shipping_rials,freight_rials,total_rials,reversal_of,note,
+      supplier_invoice_no,invoice_date_iso,received_date_iso,due_date_iso,payment_terms,vat_rials,attachment_path,finalized_at,finalized_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, docType, this.nextNumber(docType), dateIso, partyType, partyId,
+      fields.gross ?? 0, fields.discountPercentBp ?? 0, fields.discountAmount ?? 0, fields.shipping ?? 0, fields.freight ?? 0, fields.total ?? 0, reversalOf, note ?? null,
+      extra.supplierInvoiceNo ?? null, extra.invoiceDateIso ?? null, extra.receivedDateIso ?? null, extra.dueDateIso ?? null,
+      extra.paymentTerms ?? null, extra.vatRials ?? 0, extra.attachmentPath ?? null, new Date().toISOString(), 1);
+    this.audit(1, 'create', 'document', id, 'doc_type', null, docType);
+    return id;
   }
   private journal(documentId: number | null, dateIso: string, description: string, lines: JLine[]): number {
     const clean = lines.filter(l => (l.debit ?? 0) !== 0 || (l.credit ?? 0) !== 0);
@@ -99,6 +184,7 @@ export class AccountingService {
     return entryId;
   }
   private paymentAccount(p: PaymentInput): JLine {
+    if (p.method === 'offset') return { account: '7010' }; // تهاتر/تخفیف تسویه
     if (p.method === 'cash') return { account: '1010', tafziliType: 'bank', tafziliId: p.bankAccountId ?? 3 };
     return { account: '1020', tafziliType: 'bank', tafziliId: p.bankAccountId ?? 1 };
   }
@@ -106,8 +192,11 @@ export class AccountingService {
     let sum = 0;
     for (const p of payments) {
       assertInt(p.amountRials, 'payment amount'); if (p.amountRials <= 0) throw new Error('payment must be positive');
-      this.run('INSERT INTO payments(document_id,party_type,party_id,method,amount_rials,bank_account_id,date_iso) VALUES (?,?,?,?,?,?,?)',
-        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'cash' ? 3 : 1), dateIso);
+      const pid = this.run('INSERT INTO payments(document_id,party_type,party_id,method,amount_rials,bank_account_id,date_iso,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'cash' ? 3 : 1), dateIso, 1, new Date().toISOString());
+      const doc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
+      if (doc && ['purchase', 'sale'].includes(doc.doc_type))
+        this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, documentId, p.amountRials);
       sum += p.amountRials;
     }
     return sum;
@@ -132,9 +221,9 @@ export class AccountingService {
       const prepared = input.lines.map(l => {
         const p = this.getProduct(l.productId);
         const price = l.unitPriceRials ?? p.storePriceRials;
-        const gross = lineAmountRials(l.qty, price, p.unit);
+        const { qtyBase, gross } = this.lineQtyAmount(l, p, price);
         const pctDisc = Math.round((gross * (input.discountPercentBp ?? 0)) / 10000);
-        return { p, qty: l.qty, price, gross, pctDisc, afterPct: gross - pctDisc };
+        return { p, qty: qtyBase, unitId: l.unitId ?? null, price, gross, pctDisc, afterPct: gross - pctDisc };
       });
       const amountDisc = input.discountAmountRials ?? 0; assertInt(amountDisc, 'discountAmountRials');
       const alloc = AccountingService.allocate(amountDisc, prepared.map(x => x.afterPct));
@@ -156,59 +245,143 @@ export class AccountingService {
         const cost = x.qty >= stock.qty && stock.qty > 0 ? stock.valueRials : Math.round((x.qty * stock.avgCostScaled) / COST_SCALE);
         cogs += cost;
         const net = x.afterPct - alloc[i];
-        const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials) VALUES (?,?,?,?,?,?,?,?)',
-          docId, x.p.id, x.qty, x.price, x.gross, x.pctDisc + alloc[i], net, cost);
+        const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,unit_id,qty_base) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          docId, x.p.id, x.qty, x.price, x.gross, x.pctDisc + alloc[i], net, cost, x.unitId, x.qty);
         this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
           x.p.id, docId, lineId, -x.qty, stock.avgCostScaled, -cost, 'sale');
       });
       this.recordPayments(docId, input.customerId ? 'customer' : null, input.customerId ?? null, date, payments);
-      const jl: JLine[] = payments.map(p => ({ ...this.paymentAccount(p), debit: p.amountRials }));
+      const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: '4020', debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
       if (credit > 0) jl.push({ account: '1030', tafziliType: 'customer', tafziliId: input.customerId, debit: credit });
       if (discount > 0) jl.push({ account: '4020', debit: discount });
       jl.push({ account: '4010', credit: gross });
       if (shipping > 0) jl.push({ account: '4030', credit: shipping });
       jl.push({ account: '5010', debit: cogs }, { account: '1040', credit: cogs });
       this.journal(docId, date, 'فروش', jl);
+      this.queueStockSync(prepared.map(x => x.p.id), docId);
       return docId;
     });
   }
 
   // ---------- purchase ----------
+  /** هشدار افزایش قیمت خرید و حاشیه سود جدید؛ قیمت فروش هرگز خودکار عوض نمی‌شود. */
+  checkPurchasePrices(lines: DocLineInput[]) {
+    return lines.map(l => {
+      const p = this.getProduct(l.productId);
+      const prev = p.purchasePriceRials;
+      const price = l.unitPriceRials ?? 0;
+      const thresholdBp = p.priceAlertThresholdBp ?? Number(this.getSetting('price_alert_threshold_bp', '500'));
+      const riseBp = prev > 0 ? Math.round(((price - prev) * 10000) / prev) : 0;
+      const margin = (sale: number) => price > 0 ? Math.round(((sale - price) * 10000) / sale) : 0;
+      return { productId: p.id, name: p.name, previousPriceRials: prev, newPriceRials: price, riseBp,
+        thresholdBp, warn: prev > 0 && riseBp > thresholdBp,
+        storeMarginBp: margin(p.storePriceRials), siteMarginBp: margin(p.sitePriceRials),
+        storePriceRials: p.storePriceRials, sitePriceRials: p.sitePriceRials };
+    });
+  }
   postPurchase(input: PurchaseInput): number {
     return this.tx(() => {
       const date = input.dateIso ?? today();
       if (!input.lines.length) throw new Error('purchase needs at least one line');
+      const supplier = this.one('SELECT * FROM suppliers WHERE id=?', input.supplierId);
+      if (!supplier) throw new Error('تأمین‌کننده وجود ندارد');
+      if (input.supplierInvoiceNo) {
+        const dup = this.one(`SELECT id, doc_number FROM documents WHERE doc_type='purchase' AND party_id=? AND supplier_invoice_no=? AND status<>'void'`,
+          input.supplierId, input.supplierInvoiceNo);
+        if (dup) throw new Error(`شماره فاکتور تأمین‌کننده تکراری است؛ قبلاً در سند خرید شماره ${dup.doc_number} ثبت شده`);
+      }
+      const warnings = this.checkPurchasePrices(input.lines);
       const prepared = input.lines.map(l => {
         const p = this.getProduct(l.productId);
         if (l.unitPriceRials === undefined) throw new Error('purchase line needs unit price');
-        return { p, qty: l.qty, price: l.unitPriceRials, gross: lineAmountRials(l.qty, l.unitPriceRials, p.unit) };
+        const { qtyBase: invoicedQty, gross: invoicedGross } = this.lineQtyAmount(l, p, l.unitPriceRials);
+        const receivedQty = l.receivedQty ?? invoicedQty;
+        assertInt(receivedQty, 'receivedQty');
+        if (receivedQty < 0) throw new Error('مقدار دریافتی نمی‌تواند منفی باشد');
+        // مبلغ قابل پرداخت و موجودی بر اساس مقدار دریافتی واقعی است؛ مغایرت جدا ثبت می‌شود.
+        const gross = invoicedQty > 0 ? Math.round((invoicedGross * receivedQty) / invoicedQty) : 0;
+        const lineDiscount = l.discountRials ?? 0; assertInt(lineDiscount, 'discountRials');
+        const vatRateBp = l.vatRateBp ?? p.vatRateBp ?? 0;
+        const vat = Math.round(((gross - lineDiscount) * vatRateBp) / 10000);
+        return { p, qty: receivedQty, invoicedQty, unitId: l.unitId ?? null, price: l.unitPriceRials,
+          gross, lineDiscount, vatRateBp, vat, supplierCode: l.supplierCode };
       });
       const gross = prepared.reduce((s, x) => s + x.gross, 0);
+      const lineDiscounts = prepared.reduce((s, x) => s + x.lineDiscount, 0);
+      const overallDiscount = input.discountAmountRials ?? 0; assertInt(overallDiscount, 'discountAmountRials');
+      const discountAlloc = AccountingService.allocate(overallDiscount, prepared.map(x => Math.max(0, x.gross - x.lineDiscount)));
       const freight = input.freightRials ?? 0; assertInt(freight, 'freightRials');
-      const freightAlloc = AccountingService.allocate(freight, prepared.map(x => x.gross));
-      const total = gross + freight;
+      const freightAlloc = AccountingService.allocate(freight, prepared.map(x => Math.max(0, x.gross - x.lineDiscount)));
+      const vatTotal = prepared.reduce((s, x) => s + x.vat, 0);
+      const inventoryTotal = gross - lineDiscounts - overallDiscount + freight;
+      const total = inventoryTotal + vatTotal;
+      if (total < 0) throw new Error('purchase total cannot be negative');
       const payments = input.payments ?? [];
       const paid = payments.reduce((s, p) => s + p.amountRials, 0);
       const chequeAmount = input.cheque?.amountRials ?? 0;
       const credit = total - paid - chequeAmount;
       if (credit < 0) throw new Error('payments+cheque exceed purchase total');
-      const docId = this.insertDocument('purchase', date, 'supplier', input.supplierId, { gross, freight, total }, null, input.note);
+      const terms = input.paymentTerms ?? supplier.payment_terms ?? 'cash';
+      const dueDate = input.dueDateIso ?? (terms === 'cash' ? date
+        : new Date(new Date(date + 'T12:00:00').getTime() + (supplier.payment_term_days ?? 0) * 86400000).toISOString().slice(0, 10));
+      const docId = this.insertDocument('purchase', date, 'supplier', input.supplierId,
+        { gross, discountAmount: lineDiscounts + overallDiscount, freight, total }, null, input.note, {
+          supplierInvoiceNo: input.supplierInvoiceNo ?? null, invoiceDateIso: input.invoiceDateIso ?? date,
+          receivedDateIso: input.receivedDateIso ?? date, dueDateIso: dueDate, paymentTerms: terms,
+          vatRials: vatTotal, attachmentPath: input.attachmentPath ?? null,
+        });
       prepared.forEach((x, i) => {
-        const amount = x.gross + freightAlloc[i]; // freight capitalised by line value
+        const amount = x.gross - x.lineDiscount - discountAlloc[i] + freightAlloc[i]; // بهای تمام‌شده واقعی، بدون مالیات
         const unitCostScaled = x.qty > 0 ? Math.round((amount * COST_SCALE) / x.qty) : scaledCostPerQty(x.price, x.p.unit);
-        const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,freight_rials) VALUES (?,?,?,?,?,0,?,?,?)',
-          docId, x.p.id, x.qty, x.price, x.gross, amount, amount, freightAlloc[i]);
-        this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
+        const lineId = this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,freight_rials,unit_id,qty_base,invoiced_qty,received_qty,vat_rate_bp,vat_rials)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          docId, x.p.id, x.qty, x.price, x.gross, x.lineDiscount + discountAlloc[i], amount, amount, freightAlloc[i],
+          x.unitId, x.qty, x.invoicedQty, x.qty, x.vatRateBp, x.vat);
+        if (x.qty > 0) this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
           x.p.id, docId, lineId, x.qty, unitCostScaled, amount, 'purchase');
+        this.db.prepare('UPDATE products SET purchase_price_rials=? WHERE id=?').run(x.price, x.p.id);
+        this.db.prepare(`INSERT INTO supplier_products(supplier_id,product_id,supplier_code,last_price_rials,last_purchase_date_iso) VALUES (?,?,?,?,?)
+          ON CONFLICT(supplier_id,product_id) DO UPDATE SET supplier_code=COALESCE(excluded.supplier_code,supplier_products.supplier_code),
+          last_price_rials=excluded.last_price_rials, last_purchase_date_iso=excluded.last_purchase_date_iso`)
+          .run(input.supplierId, x.p.id, x.supplierCode ?? null, x.price, date);
       });
       this.recordPayments(docId, 'supplier', input.supplierId, date, payments);
-      if (input.cheque) this.insertCheque(input.cheque.bankAccountId, input.cheque.chequeNumber, chequeAmount, input.cheque.dueDateIso, 'supplier', input.supplierId, docId);
-      const jl: JLine[] = [{ account: '1040', debit: total }];
+      if (input.cheque) this.insertChequeFull(input.cheque, 'supplier', input.supplierId, docId, date);
+      const jl: JLine[] = [{ account: '1040', debit: inventoryTotal }];
+      if (vatTotal > 0) jl.push({ account: '2040', debit: vatTotal });
       for (const p of payments) jl.push({ ...this.paymentAccount(p), credit: p.amountRials });
       if (chequeAmount > 0) jl.push({ account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: chequeAmount });
       if (credit > 0) jl.push({ account: '2010', tafziliType: 'supplier', tafziliId: input.supplierId, credit: credit });
       this.journal(docId, date, 'خرید', jl);
+      // پیشنهاد قیمت فروش برای افزایش قیمت بیش از آستانه؛ فقط با تأیید کاربر اعمال می‌شود.
+      for (const w of warnings) if (w.warn && w.previousPriceRials > 0) {
+        const ratio = w.newPriceRials / w.previousPriceRials;
+        this.run(`INSERT INTO price_suggestions(product_id,document_id,old_store_price_rials,new_store_price_rials,old_site_price_rials,new_site_price_rials,reason)
+          VALUES (?,?,?,?,?,?,?)`, w.productId, docId, w.storePriceRials, Math.round(w.storePriceRials * ratio),
+          w.sitePriceRials, Math.round(w.sitePriceRials * ratio),
+          `افزایش قیمت خرید ${(w.riseBp / 100).toFixed(1)}٪؛ حفظ حاشیه سود قبلی`);
+      }
+      this.queueStockSync(prepared.map(x => x.p.id), docId);
       return docId;
+    });
+  }
+  listPriceSuggestions(status = 'pending') {
+    return this.all(`SELECT ps.*, p.name product_name FROM price_suggestions ps JOIN products p ON p.id=ps.product_id
+      WHERE ps.status=? ORDER BY ps.id DESC`, status);
+  }
+  decidePriceSuggestion(id: number, approve: boolean, userId = 1): void {
+    this.tx(() => {
+      const s = this.one('SELECT * FROM price_suggestions WHERE id=?', id);
+      if (!s || s.status !== 'pending') throw new Error('پیشنهاد قیمت در انتظار تصمیم نیست');
+      if (approve) {
+        this.db.prepare('UPDATE products SET store_price_rials=?, site_price_rials=? WHERE id=?')
+          .run(s.new_store_price_rials, s.new_site_price_rials, s.product_id);
+        this.audit(userId, 'update', 'product', s.product_id, 'store_price_rials', s.old_store_price_rials, s.new_store_price_rials);
+        this.audit(userId, 'update', 'product', s.product_id, 'site_price_rials', s.old_site_price_rials, s.new_site_price_rials);
+        this.queueSyncEvent('price_changed', 'product', s.product_id, { productId: s.product_id, sitePriceRials: s.new_site_price_rials });
+      }
+      this.db.prepare('UPDATE price_suggestions SET status=?, decided_by=?, decided_at=? WHERE id=?')
+        .run(approve ? 'approved' : 'rejected', userId, new Date().toISOString(), id);
     });
   }
 
@@ -276,6 +449,7 @@ export class AccountingService {
         if (total !== costTotal) jl.push(total > costTotal ? { account: '7010', credit: total - costTotal } : { account: '6030', debit: costTotal - total });
       }
       this.journal(docId, date, kind === 'sales_return' ? 'برگشت از فروش' : 'برگشت خرید', jl);
+      this.queueStockSync(rows.map(r => r.p.id), docId);
       return docId;
     });
   }
@@ -287,6 +461,7 @@ export class AccountingService {
       const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
       if (!orig) throw new Error('document not found');
       if (orig.status === 'reversed') throw new Error('document already reversed');
+      if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
       const docId = this.insertDocument(orig.doc_type + '_reversal', date, orig.party_type, orig.party_id,
         { gross: orig.gross_rials, discountAmount: orig.discount_amount_rials, shipping: orig.shipping_rials, freight: orig.freight_rials, total: orig.total_rials }, orig.id, 'سند برگشتی');
@@ -303,42 +478,363 @@ export class AccountingService {
         this.journal(docId, date, 'برگشت: ' + e.description, lines);
       }
       this.db.prepare("UPDATE documents SET status='reversed', reversed_by=? WHERE id=?").run(docId, orig.id);
+      this.audit(1, 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');
+      this.queueSyncEvent('document_reversed', 'document', orig.id, { documentId: orig.id, reversalId: docId });
       return docId;
     });
   }
 
-  // ---------- treasury ----------
-  private insertCheque(bankAccountId: number, chequeNumber: string, amount: number, dueDateIso: string, payeeType: string | null, payeeId: number | null, documentId: number | null): number {
-    return this.run('INSERT INTO cheques(bank_account_id,cheque_number,amount_rials,due_date_iso,payee_type,payee_id,document_id) VALUES (?,?,?,?,?,?,?)',
-      bankAccountId, chequeNumber, amount, dueDateIso, payeeType, payeeId, documentId);
+
+  // ---------- پیش‌نویس و ابطال (ابطال سند نهایی فقط با سند برگشتی) ----------
+  createDraft(docType: 'purchase' | 'sale', payload: PurchaseInput | SaleInput, dateIso?: string): number {
+    return this.tx(() => {
+      const date = dateIso ?? (payload as any).dateIso ?? today();
+      const partyType = docType === 'purchase' ? 'supplier' : ((payload as SaleInput).customerId ? 'customer' : null);
+      const partyId = docType === 'purchase' ? (payload as PurchaseInput).supplierId : ((payload as SaleInput).customerId ?? null);
+      const id = this.run(`INSERT INTO documents(doc_type,doc_number,date_iso,party_type,party_id,status,payload_json,note)
+        VALUES (?,?,?,?,?,'draft',?,?)`, docType, this.nextNumber(docType), date, partyType, partyId,
+        JSON.stringify(payload), (payload as any).note ?? null);
+      for (const l of payload.lines ?? []) {
+        const p = this.getProduct(l.productId);
+        const price = l.unitPriceRials ?? p.storePriceRials;
+        const { qtyBase, gross } = this.lineQtyAmount(l, p, price);
+        this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,unit_id,qty_base,invoiced_qty,received_qty)
+          VALUES (?,?,?,?,?,0,?,0,?,?,?,?)`, id, p.id, qtyBase, price, gross, gross, l.unitId ?? null, qtyBase,
+          l.invoicedQty ?? qtyBase, l.receivedQty ?? qtyBase);
+      }
+      this.audit(1, 'create', 'document', id, 'status', null, 'draft');
+      return id;
+    });
   }
-  issueCheque(input: { bankAccountId: number; chequeNumber: string; amountRials: number; dueDateIso: string; supplierId: number; dateIso?: string }): number {
+  updateDraft(id: number, payload: PurchaseInput | SaleInput): number {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (!doc || doc.status !== 'draft') throw new Error('فقط پیش‌نویس قابل ویرایش است');
+    return this.tx(() => {
+      this.db.prepare('DELETE FROM document_lines WHERE document_id=?').run(id);
+      this.db.prepare('UPDATE documents SET payload_json=?, party_id=? WHERE id=?').run(JSON.stringify(payload),
+        doc.doc_type === 'purchase' ? (payload as PurchaseInput).supplierId : ((payload as SaleInput).customerId ?? null), id);
+      for (const l of payload.lines ?? []) {
+        const p = this.getProduct(l.productId);
+        const price = l.unitPriceRials ?? p.storePriceRials;
+        const { qtyBase, gross } = this.lineQtyAmount(l, p, price);
+        this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,unit_id,qty_base,invoiced_qty,received_qty)
+          VALUES (?,?,?,?,?,0,?,0,?,?,?,?)`, id, p.id, qtyBase, price, gross, gross, l.unitId ?? null, qtyBase,
+          l.invoicedQty ?? qtyBase, l.receivedQty ?? qtyBase);
+      }
+      this.audit(1, 'update', 'document', id, 'payload_json', doc.payload_json, JSON.stringify(payload));
+      return id;
+    });
+  }
+  deleteDraft(id: number): void {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (!doc || doc.status !== 'draft') throw new Error('فقط پیش‌نویس قابل حذف است');
+    this.tx(() => {
+      this.db.prepare('DELETE FROM document_lines WHERE document_id=?').run(id);
+      this.db.prepare('DELETE FROM documents WHERE id=?').run(id);
+      this.audit(1, 'delete', 'document', id, 'status', 'draft', null);
+    });
+  }
+  /** نهایی کردن پیش‌نویس: اثر موجودی و حساب دقیقاً یک بار، در همان مسیر ثبت نهایی. */
+  finalizeDraft(id: number): number {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (!doc) throw new Error('document not found');
+    if (doc.status !== 'draft') throw new Error('سند پیش‌نویس نیست؛ نهایی‌سازی دوباره ممکن نیست');
+    const payload = JSON.parse(doc.payload_json ?? '{}');
+    this.deleteDraft(id);
+    const finalId = doc.doc_type === 'purchase' ? this.postPurchase(payload) : this.postSale(payload);
+    this.audit(1, 'finalize', 'document', finalId, 'status', 'draft', 'posted');
+    return finalId;
+  }
+  voidDocument(id: number, reason?: string): void {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (!doc) throw new Error('document not found');
+    if (doc.status === 'posted') throw new Error('سند نهایی مستقیم باطل نمی‌شود؛ اول سند برگشتی ثبت کنید');
+    if (doc.status === 'void') throw new Error('سند قبلاً باطل شده است');
+    this.tx(() => {
+      this.db.prepare("UPDATE documents SET status='void', void_reason=? WHERE id=?").run(reason ?? null, id);
+      this.audit(1, 'void', 'document', id, 'status', doc.status, 'void');
+    });
+  }
+  listDrafts() { return this.all("SELECT * FROM documents WHERE status='draft' ORDER BY id DESC"); }
+
+  // ---------- treasury ----------
+  // ---------- چک: بانک، حساب، دسته‌چک، چرخه عمر ----------
+  listBanks(includeInactive = false) {
+    return this.all(`SELECT b.*, m.name merged_into_name FROM banks b LEFT JOIN banks m ON m.id=b.merged_into_id
+      ${includeInactive ? '' : 'WHERE b.active=1'} ORDER BY b.sort_order, b.name`);
+  }
+  createBank(input: { name: string; kind?: string }): number {
+    const id = this.run('INSERT INTO banks(name,kind,active,sort_order) VALUES (?,?,1,(SELECT COALESCE(MAX(sort_order),0)+1 FROM banks))',
+      input.name.trim(), input.kind ?? 'private');
+    this.audit(1, 'create', 'bank', id, 'name', null, input.name);
+    return id;
+  }
+  setBankActive(id: number, active: boolean): void {
+    this.db.prepare('UPDATE banks SET active=? WHERE id=?').run(active ? 1 : 0, id);
+    this.audit(1, 'update', 'bank', id, 'active', null, active ? 1 : 0);
+  }
+  createBankAccount(input: { name: string; kind?: 'bank' | 'cash'; bankId?: number; branchName?: string; branchCode?: string;
+    accountNumber?: string; iban?: string; accountHolder?: string }): number {
+    const id = this.run(`INSERT INTO bank_accounts(name,kind,bank_id,branch_name,branch_code,account_number,iban,account_holder)
+      VALUES (?,?,?,?,?,?,?,?)`, input.name, input.kind ?? 'bank', input.bankId ?? null, input.branchName ?? null,
+      input.branchCode ?? null, input.accountNumber ?? null, input.iban ?? null, input.accountHolder ?? null);
+    this.audit(1, 'create', 'bank_account', id, 'name', null, input.name);
+    return id;
+  }
+  updateBankAccount(id: number, input: { name: string; bankId?: number; branchName?: string; branchCode?: string;
+    accountNumber?: string; iban?: string; accountHolder?: string }): number {
+    this.db.prepare(`UPDATE bank_accounts SET name=?,bank_id=?,branch_name=?,branch_code=?,account_number=?,iban=?,account_holder=? WHERE id=?`)
+      .run(input.name, input.bankId ?? null, input.branchName ?? null, input.branchCode ?? null,
+        input.accountNumber ?? null, input.iban ?? null, input.accountHolder ?? null, id);
+    this.audit(1, 'update', 'bank_account', id, 'name', null, input.name);
+    return id;
+  }
+  createChequeBook(input: { bankAccountId: number; series?: string; firstNumber: string; lastNumber: string; receivedDateIso?: string }): number {
+    const first = Number(String(input.firstNumber).replace(/\D/g, ''));
+    const last = Number(String(input.lastNumber).replace(/\D/g, ''));
+    if (!first || !last || last < first) throw new Error('شماره شروع و پایان دسته‌چک معتبر نیست');
+    const count = last - first + 1;
+    if (count > 200) throw new Error('تعداد برگ دسته‌چک بیش از حد مجاز است');
+    return this.tx(() => {
+      const bookId = this.run(`INSERT INTO cheque_books(bank_account_id,series,first_number,last_number,leaf_count,received_date_iso)
+        VALUES (?,?,?,?,?,?)`, input.bankAccountId, input.series ?? null, input.firstNumber, input.lastNumber, count, input.receivedDateIso ?? today());
+      const width = Math.max(input.firstNumber.length, input.lastNumber.length);
+      for (let n = first; n <= last; n++)
+        this.run('INSERT INTO cheque_leaves(book_id,cheque_number) VALUES (?,?)', bookId, String(n).padStart(width, '0'));
+      this.audit(1, 'create', 'cheque_book', bookId, 'leaf_count', null, count);
+      return bookId;
+    });
+  }
+  listChequeBooks() {
+    return this.all(`SELECT cb.*, ba.name bank_account_name,
+      (SELECT COUNT(*) FROM cheque_leaves l WHERE l.book_id=cb.id AND l.status='blank') blank_count
+      FROM cheque_books cb JOIN bank_accounts ba ON ba.id=cb.bank_account_id ORDER BY cb.id DESC`);
+  }
+  listChequeLeaves(bookId?: number) {
+    return bookId ? this.all('SELECT * FROM cheque_leaves WHERE book_id=? ORDER BY cheque_number', bookId)
+      : this.all(`SELECT l.*, cb.bank_account_id, cb.series FROM cheque_leaves l JOIN cheque_books cb ON cb.id=l.book_id
+        WHERE l.status='blank' ORDER BY l.book_id, l.cheque_number`);
+  }
+  setLeafStatus(leafId: number, status: 'cancelled' | 'lost'): void {
+    const leaf = this.one('SELECT * FROM cheque_leaves WHERE id=?', leafId);
+    if (!leaf || leaf.status !== 'blank') throw new Error('فقط برگ سفید قابل باطل یا مفقود شدن است');
+    this.db.prepare('UPDATE cheque_leaves SET status=? WHERE id=?').run(status, leafId);
+    this.audit(1, 'update', 'cheque_leaf', leafId, 'status', 'blank', status);
+  }
+  private chequeEvent(chequeId: number, eventType: string, from: string | null, to: string | null, dateIso: string,
+    opts: { reason?: string; documentId?: number; partyType?: string; partyId?: number; note?: string } = {}): void {
+    this.run(`INSERT INTO cheque_events(cheque_id,event_type,from_status,to_status,date_iso,user_id,reason,document_id,party_type,party_id,note)
+      VALUES (?,?,?,?,?,1,?,?,?,?,?)`, chequeId, eventType, from, to, dateIso, opts.reason ?? null,
+      opts.documentId ?? null, opts.partyType ?? null, opts.partyId ?? null, opts.note ?? null);
+    this.audit(1, eventType, 'cheque', chequeId, 'status', from, to);
+  }
+  private validateSayad(sayadId?: string): string | null {
+    if (!sayadId) return null;
+    const digits = String(sayadId).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
+    if (!/^\d{16}$/.test(digits)) throw new Error('شناسه صیادی باید ۱۶ رقم باشد');
+    const dup = this.one('SELECT id FROM cheques WHERE sayad_id=?', digits);
+    if (dup) throw new Error('شناسه صیادی تکراری است');
+    return digits;
+  }
+  private insertChequeFull(input: ChequeInput, payeeType: string | null, payeeId: number | null, documentId: number | null, dateIso: string): number {
+    const sayad = this.validateSayad(input.sayadId);
+    let leaf: any = null;
+    if (input.leafId) {
+      leaf = this.one(`SELECT l.*, cb.bank_account_id book_account_id, cb.series book_series FROM cheque_leaves l
+        JOIN cheque_books cb ON cb.id=l.book_id WHERE l.id=?`, input.leafId);
+      if (!leaf) throw new Error('برگ چک وجود ندارد');
+      if (leaf.status !== 'blank') throw new Error('این برگ چک سفید نیست و قابل صدور نیست');
+      if (leaf.book_account_id !== input.bankAccountId) throw new Error('برگ چک متعلق به حساب بانکی دیگری است');
+    }
+    const number = leaf ? leaf.cheque_number : input.chequeNumber;
+    const dup = this.one('SELECT id FROM cheques WHERE bank_account_id=? AND cheque_number=? AND direction=\'payable\'', input.bankAccountId, number);
+    if (dup) throw new Error('شماره چک در این حساب تکراری است');
+    const beneficiary = input.beneficiaryName ?? (payeeType === 'supplier' && payeeId
+      ? this.one('SELECT name FROM suppliers WHERE id=?', payeeId)?.name : null);
+    const id = this.run(`INSERT INTO cheques(bank_account_id,cheque_number,amount_rials,due_date_iso,payee_type,payee_id,document_id,
+      direction,leaf_id,series,sayad_id,issue_date_iso,beneficiary_name,purpose,attachment_path)
+      VALUES (?,?,?,?,?,?,?,'payable',?,?,?,?,?,?,?)`,
+      input.bankAccountId, number, input.amountRials, input.dueDateIso, payeeType, payeeId, documentId,
+      input.leafId ?? null, input.series ?? leaf?.book_series ?? null, sayad, input.issueDateIso ?? dateIso,
+      beneficiary ?? null, input.purpose ?? null, input.attachmentPath ?? null);
+    if (leaf) this.db.prepare("UPDATE cheque_leaves SET status='issued', cheque_id=? WHERE id=?").run(id, leaf.id);
+    this.chequeEvent(id, 'issued', null, 'issued', dateIso, { documentId: documentId ?? undefined, partyType: payeeType ?? undefined, partyId: payeeId ?? undefined });
+    return id;
+  }
+  issueCheque(input: ChequeInput & { supplierId: number; dateIso?: string }): number {
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      assertInt(input.amountRials, 'amountRials');
+      if (input.amountRials <= 0) throw new Error('مبلغ چک باید مثبت باشد');
       const docId = this.insertDocument('cheque_issue', date, 'supplier', input.supplierId, { total: input.amountRials }, null);
-      const id = this.insertCheque(input.bankAccountId, input.chequeNumber, input.amountRials, input.dueDateIso, 'supplier', input.supplierId, docId);
+      const id = this.insertChequeFull(input, 'supplier', input.supplierId, docId, date);
       this.journal(docId, date, 'صدور چک', [
         { account: '2010', tafziliType: 'supplier', tafziliId: input.supplierId, debit: input.amountRials },
         { account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: input.amountRials }]);
       return id;
     });
   }
-  payCheque(chequeId: number, dateIso?: string): void {
-    this.tx(() => {
-      const date = dateIso ?? today();
-      const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
-      if (!ch || ch.status !== 'issued') throw new Error('cheque is not in issued status');
-      const docId = this.insertDocument('cheque_payment', date, ch.payee_type, ch.payee_id, { total: ch.amount_rials }, null);
-      this.journal(docId, date, 'پرداخت چک', [
-        { account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
-        { account: '1020', tafziliType: 'bank', tafziliId: ch.bank_account_id, credit: ch.amount_rials }]);
-      this.db.prepare("UPDATE cheques SET status='paid' WHERE id=?").run(chequeId);
+  /** چک دریافتی از مشتری؛ ساختار و چرخه کامل از ابتدا پشتیبانی می‌شود. */
+  receiveCheque(input: { customerId: number; bankId?: number; branchName?: string; accountNumber?: string;
+    accountHolder?: string; chequeNumber: string; series?: string; sayadId?: string; amountRials: number;
+    issueDateIso?: string; dueDateIso: string; purpose?: string; attachmentPath?: string; dateIso?: string }): number {
+    return this.tx(() => {
+      const date = input.dateIso ?? today();
+      assertInt(input.amountRials, 'amountRials');
+      if (input.amountRials <= 0) throw new Error('مبلغ چک باید مثبت باشد');
+      const sayad = this.validateSayad(input.sayadId);
+      const docId = this.insertDocument('cheque_receive', date, 'customer', input.customerId, { total: input.amountRials }, null);
+      const customer = this.one('SELECT name FROM customers WHERE id=?', input.customerId);
+      const id = this.run(`INSERT INTO cheques(bank_account_id,cheque_number,amount_rials,due_date_iso,payee_type,payee_id,document_id,
+        direction,bank_id,branch_name,account_number,account_holder,series,sayad_id,issue_date_iso,beneficiary_name,purpose,attachment_path,status)
+        VALUES (3,?,?,?,?,?,?,'receivable',?,?,?,?,?,?,?,?,?,?,'received')`,
+        input.chequeNumber, input.amountRials, input.dueDateIso, 'customer', input.customerId, docId,
+        input.bankId ?? null, input.branchName ?? null, input.accountNumber ?? null, input.accountHolder ?? customer?.name ?? null,
+        input.series ?? null, sayad, input.issueDateIso ?? date, 'پازل سلامتی', input.purpose ?? null, input.attachmentPath ?? null);
+      this.journal(docId, date, 'دریافت چک از مشتری', [
+        { account: '1060', tafziliType: 'customer', tafziliId: input.customerId, debit: input.amountRials },
+        { account: '1030', tafziliType: 'customer', tafziliId: input.customerId, credit: input.amountRials }]);
+      this.chequeEvent(id, 'received', null, 'received', date, { documentId: docId, partyType: 'customer', partyId: input.customerId });
+      return id;
     });
   }
-  listCheques() { return this.all('SELECT * FROM cheques ORDER BY due_date_iso'); }
+  private transitionCheque(chequeId: number, allowed: string[], to: string, dateIso: string | undefined,
+    build: (ch: any, date: string) => { docType: string; description: string; lines: JLine[]; partyType?: string; partyId?: number },
+    opts: { reason?: string; note?: string } = {}): number {
+    return this.tx(() => {
+      const date = dateIso ?? today();
+      const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
+      if (!ch) throw new Error('چک وجود ندارد');
+      if (!allowed.includes(ch.status)) throw new Error(`چک در وضعیت «${ch.status}» قابل این عملیات نیست`);
+      const b = build(ch, date);
+      const docId = this.insertDocument(b.docType, date, b.partyType ?? ch.payee_type, b.partyId ?? ch.payee_id, { total: ch.amount_rials }, null);
+      if (b.lines.length) this.journal(docId, date, b.description, b.lines);
+      this.db.prepare('UPDATE cheques SET status=?, bounce_reason=COALESCE(?,bounce_reason) WHERE id=?')
+        .run(to, opts.reason ?? null, chequeId);
+      this.chequeEvent(chequeId, to, ch.status, to, date, { reason: opts.reason, documentId: docId, note: opts.note,
+        partyType: b.partyType, partyId: b.partyId });
+      return docId;
+    });
+  }
+  payCheque(chequeId: number, dateIso?: string): void {
+    this.transitionCheque(chequeId, ['issued'], 'paid', dateIso, ch => ({
+      docType: 'cheque_payment', description: 'پرداخت چک',
+      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
+        { account: '1020', tafziliType: 'bank', tafziliId: ch.bank_account_id, credit: ch.amount_rials }],
+    }));
+  }
+  bounceCheque(chequeId: number, dateIso?: string, reason?: string, replacement?: PaymentInput): void {
+    const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
+    if (!ch) throw new Error('چک وجود ندارد');
+    if (ch.direction === 'receivable') {
+      this.transitionCheque(chequeId, ['received', 'deposited'], 'bounced', dateIso, c => ({
+        docType: 'cheque_bounce', description: 'برگشت چک دریافتی',
+        lines: [{ account: '1030', tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+      }), { reason });
+      return;
+    }
+    const docId = this.transitionCheque(chequeId, ['issued'], 'bounced', dateIso, c => ({
+      docType: 'cheque_bounce', description: 'برگشت چک',
+      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+        { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+    }), { reason });
+    if (replacement) this.recordPartyPayment({ partyType: 'supplier', partyId: ch.payee_id, payment: replacement, dateIso });
+    void docId;
+  }
+  cancelCheque(chequeId: number, dateIso?: string, reason?: string): void {
+    const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
+    if (!ch) throw new Error('چک وجود ندارد');
+    if (ch.direction === 'receivable') {
+      this.transitionCheque(chequeId, ['received'], 'cancelled', dateIso, c => ({
+        docType: 'cheque_cancel', description: 'ابطال چک دریافتی',
+        lines: [{ account: '1030', tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+      }), { reason });
+    } else {
+      this.transitionCheque(chequeId, ['issued'], 'cancelled', dateIso, c => ({
+        docType: 'cheque_cancel', description: 'ابطال چک پرداختی',
+        lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+      }), { reason });
+      if (ch.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='cancelled' WHERE id=?").run(ch.leaf_id);
+    }
+  }
+  markChequeLost(chequeId: number, dateIso?: string, reason?: string): void {
+    const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
+    if (!ch || ch.direction !== 'payable') throw new Error('مفقودی فقط برای چک پرداختی ثبت می‌شود');
+    this.transitionCheque(chequeId, ['issued'], 'lost', dateIso, c => ({
+      docType: 'cheque_lost', description: 'مفقودی چک پرداختی',
+      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+        { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+    }), { reason });
+    if (ch.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='lost' WHERE id=?").run(ch.leaf_id);
+  }
+  depositCheque(chequeId: number, bankAccountId: number, dateIso?: string): void {
+    this.transitionCheque(chequeId, ['received'], 'deposited', dateIso, () => ({
+      docType: 'cheque_deposit', description: 'خواباندن چک دریافتی به بانک', lines: [],
+    }), { note: `حساب مقصد: ${bankAccountId}` });
+    this.db.prepare('UPDATE cheques SET bank_account_id=? WHERE id=?').run(bankAccountId, chequeId);
+  }
+  collectCheque(chequeId: number, dateIso?: string): void {
+    this.transitionCheque(chequeId, ['received', 'deposited'], 'collected', dateIso, c => ({
+      docType: 'cheque_collect', description: 'وصول چک دریافتی',
+      lines: [{ account: '1020', tafziliType: 'bank', tafziliId: c.bank_account_id === 3 ? 1 : c.bank_account_id, debit: c.amount_rials },
+        { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+    }));
+  }
+  /** خرج کردن چک دریافتی به تأمین‌کننده با ثبت گردش. */
+  endorseCheque(chequeId: number, supplierId: number, dateIso?: string): void {
+    this.transitionCheque(chequeId, ['received'], 'endorsed', dateIso, c => ({
+      docType: 'cheque_endorse', description: 'خرج کردن چک دریافتی به تأمین‌کننده',
+      partyType: 'supplier', partyId: supplierId,
+      lines: [{ account: '2010', tafziliType: 'supplier', tafziliId: supplierId, debit: c.amount_rials },
+        { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+    }));
+  }
+  listCheques(filter: { direction?: string; status?: string; bankId?: number; bankAccountId?: number;
+    partyId?: number; fromIso?: string; toIso?: string; minAmount?: number; maxAmount?: number; q?: string } = {}) {
+    const where: string[] = []; const args: any[] = [];
+    if (filter.direction) { where.push('c.direction=?'); args.push(filter.direction); }
+    if (filter.status) { where.push('c.status=?'); args.push(filter.status); }
+    if (filter.bankId) { where.push('c.bank_id=?'); args.push(filter.bankId); }
+    if (filter.bankAccountId) { where.push('c.bank_account_id=?'); args.push(filter.bankAccountId); }
+    if (filter.partyId) { where.push('c.payee_id=?'); args.push(filter.partyId); }
+    if (filter.fromIso) { where.push('c.due_date_iso>=?'); args.push(filter.fromIso); }
+    if (filter.toIso) { where.push('c.due_date_iso<=?'); args.push(filter.toIso); }
+    if (filter.minAmount) { where.push('c.amount_rials>=?'); args.push(filter.minAmount); }
+    if (filter.maxAmount) { where.push('c.amount_rials<=?'); args.push(filter.maxAmount); }
+    if (filter.q) { where.push('(c.cheque_number LIKE ? OR c.sayad_id LIKE ? OR c.beneficiary_name LIKE ?)'); args.push(`%${filter.q}%`, `%${filter.q}%`, `%${filter.q}%`); }
+    return this.all(`SELECT c.*, ba.name bank_account_name, b.name bank_name FROM cheques c
+      LEFT JOIN bank_accounts ba ON ba.id=c.bank_account_id LEFT JOIN banks b ON b.id=c.bank_id
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY c.due_date_iso, c.id`, ...args);
+  }
+  chequeEvents(chequeId: number) { return this.all('SELECT * FROM cheque_events WHERE cheque_id=? ORDER BY id', chequeId); }
   chequeAlerts(withinDays = 7, fromIso = today()) {
     const until = new Date(new Date(fromIso).getTime() + withinDays * 86400000).toISOString().slice(0, 10);
-    return this.all("SELECT * FROM cheques WHERE status='issued' AND due_date_iso<=? ORDER BY due_date_iso", until);
+    return this.all(`SELECT * FROM cheques WHERE status IN ('issued','received','deposited') AND due_date_iso<=? ORDER BY due_date_iso`, until);
+  }
+  chequeDashboard(fromIso = today()) {
+    const plus = (d: number) => new Date(new Date(fromIso + 'T12:00:00').getTime() + d * 86400000).toISOString().slice(0, 10);
+    const bucket = (cond: string, ...args: any[]) => {
+      const r = this.one(`SELECT COUNT(*) n, COALESCE(SUM(amount_rials),0) total FROM cheques
+        WHERE status IN ('issued','received','deposited') AND ${cond}`, ...args);
+      return { count: Number(r.n), totalRials: Number(r.total) };
+    };
+    return {
+      today: bucket('due_date_iso=?', fromIso),
+      next7: bucket('due_date_iso>? AND due_date_iso<=?', fromIso, plus(7)),
+      next30: bucket('due_date_iso>? AND due_date_iso<=?', fromIso, plus(30)),
+      overdue: bucket('due_date_iso<?', fromIso),
+      payableOpen: bucket("direction='payable'"),
+      receivableOpen: bucket("direction='receivable'"),
+    };
+  }
+  chequeMonthlyCommitments() {
+    return this.all(`SELECT substr(due_date_iso,1,7) month, direction, COUNT(*) n, SUM(amount_rials) total
+      FROM cheques WHERE status IN ('issued','received','deposited')
+      GROUP BY month, direction ORDER BY month`)
+      .map(r => ({ month: r.month, direction: r.direction, count: Number(r.n), totalRials: Number(r.total) }));
   }
   recordExpense(input: { category: string; amountRials: number; payment: PaymentInput; dateIso?: string; note?: string }): number {
     return this.tx(() => {
@@ -352,19 +848,97 @@ export class AccountingService {
       return docId;
     });
   }
-  recordPartyPayment(input: { partyType: 'customer' | 'supplier'; partyId: number; payment: PaymentInput; dateIso?: string }): number {
+  recordPartyPayment(input: { partyType: 'customer' | 'supplier'; partyId: number; payment: PaymentInput; dateIso?: string;
+    allocations?: { documentId: number; amountRials: number }[] }): number {
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      const allocTotal = (input.allocations ?? []).reduce((s, a) => s + a.amountRials, 0);
+      if (allocTotal > input.payment.amountRials) throw new Error('جمع تخصیص از مبلغ پرداخت بیشتر است');
       const docId = this.insertDocument(input.partyType === 'customer' ? 'customer_receipt' : 'supplier_payment', date, input.partyType, input.partyId, { total: input.payment.amountRials }, null);
       this.recordPayments(docId, input.partyType, input.partyId, date, [input.payment]);
+      const payment = this.one('SELECT id FROM payments WHERE document_id=? ORDER BY id DESC', docId);
+      for (const a of input.allocations ?? []) this.allocatePaymentInternal(payment.id, a.documentId, a.amountRials);
       if (input.partyType === 'customer') this.journal(docId, date, 'دریافت از مشتری', [
-        { ...this.paymentAccount(input.payment), debit: input.payment.amountRials },
+        input.payment.method === 'offset' ? { account: '4020', debit: input.payment.amountRials }
+          : { ...this.paymentAccount(input.payment), debit: input.payment.amountRials },
         { account: '1030', tafziliType: 'customer', tafziliId: input.partyId, credit: input.payment.amountRials }]);
       else this.journal(docId, date, 'پرداخت به تأمین‌کننده', [
         { account: '2010', tafziliType: 'supplier', tafziliId: input.partyId, debit: input.payment.amountRials },
         { ...this.paymentAccount(input.payment), credit: input.payment.amountRials }]);
       return docId;
     });
+  }
+  private allocatePaymentInternal(paymentId: number, documentId: number, amountRials: number): void {
+    assertInt(amountRials, 'amountRials');
+    if (amountRials <= 0) throw new Error('مبلغ تخصیص باید مثبت باشد');
+    const payment = this.one('SELECT * FROM payments WHERE id=?', paymentId);
+    if (!payment) throw new Error('پرداخت وجود ندارد');
+    const allocated = Number(this.one('SELECT COALESCE(SUM(amount_rials),0) v FROM payment_allocations WHERE payment_id=?', paymentId).v);
+    if (allocated + amountRials > payment.amount_rials) throw new Error('تخصیص از مانده علی‌الحساب پرداخت بیشتر است');
+    const bal = this.invoiceBalance(documentId);
+    if (amountRials > bal.balanceRials) throw new Error('تخصیص از مانده فاکتور بیشتر است');
+    this.db.prepare(`INSERT INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)
+      ON CONFLICT(payment_id,document_id) DO UPDATE SET amount_rials=amount_rials+excluded.amount_rials`)
+      .run(paymentId, documentId, amountRials);
+    this.audit(1, 'allocate', 'payment', paymentId, 'document_id', null, documentId);
+  }
+  /** تخصیص بعدی پرداخت علی‌الحساب به یک یا چند فاکتور. */
+  allocatePayment(paymentId: number, allocations: { documentId: number; amountRials: number }[]): void {
+    this.tx(() => { for (const a of allocations) this.allocatePaymentInternal(paymentId, a.documentId, a.amountRials); });
+  }
+  unallocatedPayments(partyType?: string, partyId?: number) {
+    return this.all(`SELECT p.*, p.amount_rials - COALESCE((SELECT SUM(amount_rials) FROM payment_allocations WHERE payment_id=p.id),0) unallocated_rials
+      FROM payments p WHERE p.amount_rials > COALESCE((SELECT SUM(amount_rials) FROM payment_allocations WHERE payment_id=p.id),0)
+      ${partyType ? 'AND p.party_type=?' : ''} ${partyId ? 'AND p.party_id=?' : ''} ORDER BY p.date_iso DESC`,
+      ...[partyType, partyId].filter(x => x !== undefined));
+  }
+  invoiceBalance(documentId: number) {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', documentId);
+    if (!doc) throw new Error('document not found');
+    const allocated = Number(this.one('SELECT COALESCE(SUM(amount_rials),0) v FROM payment_allocations WHERE document_id=?', documentId).v);
+    const chequeAllocated = Number(this.one(`SELECT COALESCE(SUM(amount_rials),0) v FROM cheques
+      WHERE document_id=? AND status IN ('issued','paid')`, documentId).v);
+    const returnType = doc.doc_type === 'purchase' ? 'purchase_return' : doc.doc_type === 'sale' ? 'sales_return' : null;
+    const returned = returnType ? Number(this.one(`SELECT COALESCE(SUM(total_rials),0) v FROM documents
+      WHERE doc_type=? AND reversal_of=? AND status='posted'`, returnType, documentId).v) : 0;
+    const settled = allocated + chequeAllocated + returned;
+    const balance = doc.total_rials - settled;
+    return { documentId, totalRials: doc.total_rials, allocatedRials: allocated, chequeRials: chequeAllocated,
+      returnedRials: returned, balanceRials: balance,
+      status: balance <= 0 ? 'settled' : settled > 0 ? 'partial' : 'unsettled' };
+  }
+  unsettledInvoices(partyType: 'supplier' | 'customer' = 'supplier', asOfIso = today()) {
+    const docType = partyType === 'supplier' ? 'purchase' : 'sale';
+    return this.all(`SELECT d.*, s.name party_name FROM documents d
+      LEFT JOIN ${partyType === 'supplier' ? 'suppliers' : 'customers'} s ON s.id=d.party_id
+      WHERE d.doc_type=? AND d.status='posted' ORDER BY COALESCE(d.due_date_iso,d.date_iso)`, docType)
+      .map(d => ({ ...d, ...this.invoiceBalance(d.id),
+        overdue: (d.due_date_iso ?? d.date_iso) < asOfIso }))
+      .filter(d => d.balanceRials > 0);
+  }
+  agingReport(partyType: 'supplier' | 'customer' = 'supplier', asOfIso = today()) {
+    const buckets = { current: 0, d1_30: 0, d31_60: 0, d61_90: 0, over90: 0 };
+    for (const inv of this.unsettledInvoices(partyType, asOfIso)) {
+      const due = inv.due_date_iso ?? inv.date_iso;
+      const days = Math.floor((new Date(asOfIso).getTime() - new Date(due).getTime()) / 86400000);
+      if (days <= 0) buckets.current += inv.balanceRials;
+      else if (days <= 30) buckets.d1_30 += inv.balanceRials;
+      else if (days <= 60) buckets.d31_60 += inv.balanceRials;
+      else if (days <= 90) buckets.d61_90 += inv.balanceRials;
+      else buckets.over90 += inv.balanceRials;
+    }
+    return buckets;
+  }
+  /** یادآوری هنگام باز شدن برنامه: سررسید فاکتور و چک و معوق‌ها. */
+  startupReminders(asOfIso = today()) {
+    const days = Number(this.getSetting('cheque_reminder_days', '3'));
+    const until = new Date(new Date(asOfIso + 'T12:00:00').getTime() + days * 86400000).toISOString().slice(0, 10);
+    const invoices = this.unsettledInvoices('supplier', asOfIso)
+      .filter(i => (i.due_date_iso ?? i.date_iso) <= until);
+    const cheques = this.chequeAlerts(days, asOfIso);
+    const suggestions = this.listPriceSuggestions('pending');
+    return { reminderDays: days, invoices, cheques, priceSuggestions: suggestions,
+      overdueInvoices: invoices.filter(i => i.overdue), overdueCheques: cheques.filter((c: any) => c.due_date_iso < asOfIso) };
   }
 
   // ---------- reports ----------
@@ -380,7 +954,7 @@ export class AccountingService {
   partyBalance(partyType: 'customer' | 'supplier', partyId: number): number {
     const account = partyType === 'customer' ? '1030' : '2010';
     const r = this.one('SELECT COALESCE(SUM(debit_rials-credit_rials),0) b FROM journal_lines WHERE account_code=? AND tafzili_type=? AND tafzili_id=?', account, partyType, partyId);
-    return partyType === 'customer' ? Number(r.b) : -Number(r.b); // positive = they owe us / we owe them
+    const v = partyType === 'customer' ? Number(r.b) : -Number(r.b); return v === 0 ? 0 : v; // positive = they owe us / we owe them
   }
   salesReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
     const r = this.one(`SELECT COUNT(*) n, COALESCE(SUM(total_rials),0) total, COALESCE(SUM(gross_rials),0) gross FROM documents
@@ -399,8 +973,21 @@ export class AccountingService {
   // ---------- read APIs for dashboard / reports / statements (no logic change) ----------
   updateProduct(id: number, input: ProductInput): Product {
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
-    this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=?,category=?,purchase_price_rials=? WHERE id=?')
-      .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0, id);
+    const before = this.getProduct(id);
+    this.tx(() => {
+      this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=?,category=?,purchase_price_rials=?,preferred_supplier_id=?,safety_stock=?,price_alert_threshold_bp=? WHERE id=?')
+        .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0,
+          input.preferredSupplierId ?? null, input.safetyStock ?? 0, input.priceAlertThresholdBp ?? null, id);
+      if (input.barcodes) {
+        this.db.prepare('DELETE FROM product_barcodes WHERE product_id=?').run(id);
+        for (const c of [...new Set([input.barcode, ...input.barcodes].filter(Boolean) as string[])])
+          this.run('INSERT INTO product_barcodes(product_id,barcode) VALUES (?,?)', id, c);
+      } else if (input.barcode) {
+        this.db.prepare('INSERT OR IGNORE INTO product_barcodes(product_id,barcode) VALUES (?,?)').run(id, input.barcode);
+      }
+      if (before.storePriceRials !== input.storePriceRials) this.audit(1, 'update', 'product', id, 'store_price_rials', before.storePriceRials, input.storePriceRials);
+      if (before.sitePriceRials !== input.sitePriceRials) this.audit(1, 'update', 'product', id, 'site_price_rials', before.sitePriceRials, input.sitePriceRials);
+    });
     return this.getProduct(id);
   }
   listUsers() { return this.all('SELECT id,name,role,active FROM users ORDER BY id'); }
@@ -463,18 +1050,169 @@ export class AccountingService {
       LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN documents d ON d.id=p.document_id
       ORDER BY p.date_iso DESC, p.id DESC LIMIT ?`, limit);
   }
-  bounceCheque(chequeId: number, dateIso?: string): void {
+  // ---------- کالا و تأمین‌کننده: بارکد، کد تأمین‌کننده، واحد، تاریخچه ----------
+  addProductBarcode(productId: number, barcode: string, note?: string): number {
+    const id = this.run('INSERT INTO product_barcodes(product_id,barcode,note) VALUES (?,?,?)', productId, barcode.trim(), note ?? null);
+    this.audit(1, 'create', 'product_barcode', id, 'barcode', null, barcode);
+    return id;
+  }
+  removeProductBarcode(id: number): void {
+    this.db.prepare('DELETE FROM product_barcodes WHERE id=?').run(id);
+    this.audit(1, 'delete', 'product_barcode', id);
+  }
+  listProductBarcodes(productId: number) { return this.all('SELECT * FROM product_barcodes WHERE product_id=? ORDER BY id', productId); }
+  setSupplierProduct(supplierId: number, productId: number, supplierCode?: string): void {
+    this.db.prepare(`INSERT INTO supplier_products(supplier_id,product_id,supplier_code) VALUES (?,?,?)
+      ON CONFLICT(supplier_id,product_id) DO UPDATE SET supplier_code=excluded.supplier_code`)
+      .run(supplierId, productId, supplierCode ?? null);
+    this.audit(1, 'update', 'supplier_product', productId, 'supplier_code', null, supplierCode);
+  }
+  listSupplierProducts(supplierId?: number) {
+    return this.all(`SELECT sp.*, p.name product_name, s.name supplier_name FROM supplier_products sp
+      JOIN products p ON p.id=sp.product_id JOIN suppliers s ON s.id=sp.supplier_id
+      ${supplierId ? 'WHERE sp.supplier_id=?' : ''} ORDER BY s.name, p.name`, ...(supplierId ? [supplierId] : []));
+  }
+  /** جستجوی کالا با نام، هر بارکد، یا کد کالای تأمین‌کننده. */
+  findProducts(query: string, supplierId?: number) {
+    const q = `%${query.trim()}%`;
+    return this.all(`SELECT DISTINCT p.id FROM products p
+      LEFT JOIN product_barcodes pb ON pb.product_id=p.id
+      LEFT JOIN supplier_products sp ON sp.product_id=p.id ${supplierId ? 'AND sp.supplier_id=' + Number(supplierId) : ''}
+      WHERE p.active=1 AND (p.name LIKE ? OR p.barcode LIKE ? OR pb.barcode LIKE ? OR sp.supplier_code LIKE ?)
+      ORDER BY p.name LIMIT 50`, q, q, q, q).map(r => this.getProduct(r.id));
+  }
+  listUnits() { return this.all('SELECT * FROM units WHERE active=1 ORDER BY kind, base_factor, name'); }
+  createUnit(input: { name: string; kind: 'count' | 'weight' | 'pack'; baseFactor: number }): number {
+    assertInt(input.baseFactor, 'baseFactor');
+    if (input.baseFactor <= 0) throw new Error('ضریب تبدیل باید مثبت باشد');
+    const id = this.run('INSERT INTO units(name,kind,base_factor) VALUES (?,?,?)', input.name.trim(), input.kind, input.baseFactor);
+    this.audit(1, 'create', 'unit', id, 'name', null, input.name);
+    return id;
+  }
+  setProductUnits(productId: number, units: { unitId: number; purchaseDefault?: boolean; saleDefault?: boolean }[]): void {
     this.tx(() => {
-      const date = dateIso ?? today();
-      const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
-      if (!ch || ch.status !== 'issued') throw new Error('cheque is not in issued status');
-      const docId = this.insertDocument('cheque_bounce', date, ch.payee_type, ch.payee_id, { total: ch.amount_rials }, null);
-      this.journal(docId, date, 'برگشت چک', [
-        { account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
-        { account: '2010', tafziliType: 'supplier', tafziliId: ch.payee_id, credit: ch.amount_rials }]);
-      this.db.prepare("UPDATE cheques SET status='bounced' WHERE id=?").run(chequeId);
+      this.db.prepare('DELETE FROM product_units WHERE product_id=?').run(productId);
+      for (const u of units) this.run('INSERT INTO product_units(product_id,unit_id,is_purchase_default,is_sale_default) VALUES (?,?,?,?)',
+        productId, u.unitId, u.purchaseDefault ? 1 : 0, u.saleDefault ? 1 : 0);
     });
   }
+  listProductUnits(productId: number) {
+    return this.all(`SELECT pu.*, u.name, u.kind, u.base_factor FROM product_units pu JOIN units u ON u.id=pu.unit_id
+      WHERE pu.product_id=? ORDER BY u.base_factor`, productId);
+  }
+  supplierHistory(supplierId: number) {
+    return {
+      supplier: this.one('SELECT * FROM suppliers WHERE id=?', supplierId),
+      balanceRials: this.partyBalance('supplier', supplierId),
+      statement: this.partyStatement('supplier', supplierId),
+      purchases: this.all(`SELECT * FROM documents WHERE doc_type='purchase' AND party_type='supplier' AND party_id=? ORDER BY date_iso DESC, id DESC`, supplierId)
+        .map(d => ({ ...d, balance: this.invoiceBalance(d.id) })),
+      payments: this.all(`SELECT * FROM payments WHERE party_type='supplier' AND party_id=? ORDER BY date_iso DESC, id DESC`, supplierId),
+      cheques: this.listCheques({ partyId: supplierId }),
+    };
+  }
+  customerHistory(customerId: number) {
+    return {
+      customer: this.one('SELECT * FROM customers WHERE id=?', customerId),
+      balanceRials: this.partyBalance('customer', customerId),
+      statement: this.partyStatement('customer', customerId),
+      sales: this.all(`SELECT * FROM documents WHERE doc_type='sale' AND party_type='customer' AND party_id=? ORDER BY date_iso DESC, id DESC`, customerId),
+      payments: this.all(`SELECT * FROM payments WHERE party_type='customer' AND party_id=? ORDER BY date_iso DESC, id DESC`, customerId),
+      cheques: this.listCheques({ partyId: customerId }),
+    };
+  }
+
+  // ---------- گزارش‌های خرید و چک ----------
+  purchaseReport(fromIso = '0000-01-01', toIso = '9999-12-31', groupBy: 'supplier' | 'product' | 'period' = 'supplier') {
+    if (groupBy === 'product') return this.all(`SELECT p.id, p.name, SUM(dl.qty) qty, SUM(dl.gross_rials) gross,
+      SUM(dl.discount_rials) discount, SUM(dl.freight_rials) freight, SUM(dl.vat_rials) vat, SUM(dl.net_rials) net, COUNT(DISTINCT d.id) docs
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+      WHERE d.doc_type='purchase' AND d.status='posted' AND d.date_iso BETWEEN ? AND ? GROUP BY p.id ORDER BY net DESC`, fromIso, toIso);
+    if (groupBy === 'period') return this.all(`SELECT substr(date_iso,1,7) period, COUNT(*) docs, SUM(gross_rials) gross,
+      SUM(discount_amount_rials) discount, SUM(freight_rials) freight, SUM(vat_rials) vat, SUM(total_rials) total
+      FROM documents WHERE doc_type='purchase' AND status='posted' AND date_iso BETWEEN ? AND ?
+      GROUP BY period ORDER BY period`, fromIso, toIso);
+    return this.all(`SELECT s.id, s.name, COUNT(*) docs, SUM(d.gross_rials) gross, SUM(d.discount_amount_rials) discount,
+      SUM(d.freight_rials) freight, SUM(d.vat_rials) vat, SUM(d.total_rials) total
+      FROM documents d JOIN suppliers s ON s.id=d.party_id
+      WHERE d.doc_type='purchase' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
+      GROUP BY s.id ORDER BY total DESC`, fromIso, toIso);
+  }
+  priceHistory(productId?: number) {
+    return this.all(`SELECT dl.product_id, p.name product_name, d.party_id supplier_id, s.name supplier_name,
+      d.date_iso, d.doc_number, dl.unit_price_rials, dl.qty, dl.net_rials
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+      LEFT JOIN suppliers s ON s.id=d.party_id
+      WHERE d.doc_type='purchase' AND d.status='posted' ${productId ? 'AND dl.product_id=?' : ''}
+      ORDER BY dl.product_id, d.date_iso, d.id`, ...(productId ? [productId] : []));
+  }
+  inventoryValueReport() {
+    const products = this.listProducts();
+    return { totalRials: products.reduce((s, p) => s + p.stockValueRials, 0),
+      rows: products.map(p => ({ id: p.id, name: p.name, unit: p.unit, stockQty: p.stockQty,
+        avgCostScaled: p.avgCostScaled, valueRials: p.stockValueRials, minStock: p.minStock })) };
+  }
+  reorderSuggestions() {
+    return this.lowStock().map(p => {
+      const minBase = p.unit === 'weight' ? p.minStock * 1000 : p.minStock;
+      const preferred = p.preferredSupplierId
+        ? this.one('SELECT name FROM suppliers WHERE id=?', p.preferredSupplierId)?.name : null;
+      return { productId: p.id, name: p.name, unit: p.unit, stockQty: p.stockQty, minStockBase: minBase,
+        suggestedQty: Math.max(minBase * 2 - p.stockQty, minBase), preferredSupplierId: p.preferredSupplierId,
+        preferredSupplierName: preferred, lastPurchasePriceRials: p.purchasePriceRials };
+    });
+  }
+  discrepancyReport() {
+    return this.all(`SELECT d.id document_id, d.doc_number, d.date_iso, s.name supplier_name, p.name product_name,
+      dl.invoiced_qty, dl.received_qty, dl.received_qty - dl.invoiced_qty diff_qty, dl.unit_price_rials
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+      LEFT JOIN suppliers s ON s.id=d.party_id
+      WHERE d.doc_type='purchase' AND d.status='posted' AND dl.invoiced_qty IS NOT NULL AND dl.received_qty <> dl.invoiced_qty
+      ORDER BY d.date_iso DESC`);
+  }
+  returnsWasteReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    const returns = this.all(`SELECT doc_type, COUNT(*) docs, COALESCE(SUM(total_rials),0) total FROM documents
+      WHERE doc_type IN ('sales_return','purchase_return') AND status='posted' AND date_iso BETWEEN ? AND ?
+      GROUP BY doc_type`, fromIso, toIso);
+    const waste = this.one(`SELECT COALESCE(SUM(debit_rials-credit_rials),0) v FROM journal_lines WHERE account_code='6030'`);
+    const movements = this.all(`SELECT movement_type, COUNT(*) n, COALESCE(SUM(qty),0) qty, COALESCE(SUM(amount_rials),0) amount
+      FROM stock_movements GROUP BY movement_type ORDER BY movement_type`);
+    return { returns, wasteRials: Number(waste.v), movements };
+  }
+  chequeReport() {
+    return {
+      dashboard: this.chequeDashboard(),
+      monthlyCommitments: this.chequeMonthlyCommitments(),
+      bounced: this.listCheques({ status: 'bounced' }),
+      byStatus: this.all(`SELECT direction, status, COUNT(*) n, SUM(amount_rials) total FROM cheques GROUP BY direction, status ORDER BY direction, status`),
+    };
+  }
+  /** تعدیل انبارگردانی و ضایعات به‌صورت حرکت انبار با سند حسابداری. */
+  postStockAdjustment(input: { productId: number; qtyDelta: number; reason: string; kind?: 'adjustment' | 'waste'; dateIso?: string }): number {
+    return this.tx(() => {
+      const date = input.dateIso ?? today();
+      assertInt(input.qtyDelta, 'qtyDelta');
+      if (!input.qtyDelta) throw new Error('مقدار تعدیل صفر است');
+      if (!input.reason?.trim()) throw new Error('علت تعدیل/ضایعات الزامی است');
+      const p = this.getProduct(input.productId);
+      const stock = this.stockOf(p.id);
+      const amount = Math.round((Math.abs(input.qtyDelta) * stock.avgCostScaled) / COST_SCALE);
+      const docId = this.insertDocument(input.kind === 'waste' ? 'stock_waste' : 'stock_adjustment', date, null, null, { total: amount }, null, input.reason);
+      const lineId = this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,qty_base)
+        VALUES (?,?,?,?,?,0,?,?,?)`, docId, p.id, Math.abs(input.qtyDelta), 0, amount, amount, amount, Math.abs(input.qtyDelta));
+      this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
+        p.id, docId, lineId, input.qtyDelta, stock.avgCostScaled, input.qtyDelta > 0 ? amount : -amount,
+        input.kind === 'waste' ? 'waste' : 'stock_adjustment');
+      if (input.qtyDelta > 0) this.journal(docId, date, 'اصلاح موجودی: ' + input.reason, [
+        { account: '1040', debit: amount }, { account: '7010', credit: amount }]);
+      else this.journal(docId, date, (input.kind === 'waste' ? 'ضایعات: ' : 'کسری انبار: ') + input.reason, [
+        { account: '6030', debit: amount }, { account: '1040', credit: amount }]);
+      this.audit(1, 'create', 'document', docId, 'qty_delta', null, input.qtyDelta);
+      this.queueStockSync([p.id], docId);
+      return docId;
+    });
+  }
+
 
   seedDemo(): void {
     if (this.one('SELECT COUNT(*) n FROM products').n > 0) return;
