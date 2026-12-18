@@ -356,7 +356,7 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
       <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>
         <div className="summary-line"><span>حالت کار</span><strong>آفلاین‌اول روی همین کامپیوتر</strong></div>
-        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>صف رویداد آماده؛ اتصال واقعی فاز بعد</strong></div>
+        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>از کارت همگام‌سازی سایت در همین صفحه</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
         <div className="summary-line"><span>بکاپ رمزشده</span><strong>فعال — از همین صفحه</strong></div>
         <div style={{ marginTop: 14 }}><UpdateCard state={updateState} currentVersion={version} /></div>

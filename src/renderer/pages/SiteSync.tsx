@@ -1,0 +1,176 @@
+import { useEffect, useState } from 'react';
+import { api, asArray, faMoney, faNum, type Store } from '../api';
+import { Badge, Card, DataTable, Field, Icon } from '../ui';
+import { formatQty, toShamsi } from '../../shared/format';
+
+const STATE_BADGE: Record<string, string> = {
+  disabled: '', offline: 'warn', syncing: 'info', uptodate: 'ok', error: 'bad',
+};
+const ORDER_FA: Record<string, string> = {
+  pending: 'در انتظار تأیید', needs_decision: 'نیازمند تصمیم', converted: 'تبدیل به فروش شده',
+  cancelled: 'لغو شده در سایت', dismissed: 'رد شده با تصمیم مدیر',
+};
+const fmtAt = (iso?: string | null) => iso ? `${toShamsi(iso.slice(0, 10))} — ${iso.slice(11, 16)}` : 'هنوز انجام نشده';
+
+/** تنظیمات همگام‌سازی سایت: نشانی API، کلید (ماسک‌شده)، تست اتصال و همگام‌سازی دستی. */
+export function SiteSyncSettings({ s }: { s: Store }) {
+  const [st, setSt] = useState<any>(null);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState('');
+  const isManager = !s.currentUser || s.currentUser.role === 'manager';
+  const reload = () => { void api().getSyncSettings().then((d: any) => {
+    setSt(d); setBaseUrl(d.baseUrl ?? ''); setEnabled(!!d.enabled);
+  }).catch(() => {}); };
+  useEffect(reload, [s.documents]);
+  const run = async (kind: string, fn: () => Promise<any>, ok: string) => {
+    setBusy(kind);
+    try {
+      const r = await fn();
+      if (r && r.ok === false && r.error) s.toast(r.error, 'err');
+      else s.toast(ok);
+      reload(); await s.refresh();
+      return r;
+    } catch (e: any) { s.toast(e.message, 'err'); reload(); }
+    finally { setBusy(''); }
+  };
+  return (
+    <Card title="همگام‌سازی با سایت پازل سلامتی" icon="swap">
+      <div className="row" style={{ alignItems: 'center' }}>
+        <Badge kind={STATE_BADGE[st?.state ?? 'disabled']}>{st?.stateFa ?? '…'}</Badge>
+        <span className="muted">آخرین همگام‌سازی: {fmtAt(st?.lastSyncAt)}</span>
+        <span className="chip">در صف ارسال: {faNum(st?.pendingCount ?? 0)} رویداد</span>
+        {(st?.failedCount ?? 0) > 0 && <span className="chip warn">ناموفق: {faNum(st.failedCount)}</span>}
+        <span className="chip">سفارش در انتظار: {faNum(st?.pendingOrdersCount ?? 0)}</span>
+      </div>
+      {st?.lastError && <p className="muted" style={{ marginTop: 8 }}>آخرین خطا: {st.lastError}</p>}
+      <div className="row" style={{ marginTop: 12 }}>
+        <Field label="نشانی API سایت">
+          <input className="input" dir="ltr" placeholder="https://pazelsalamati.ir" value={baseUrl}
+            disabled={!isManager} onChange={e => setBaseUrl(e.target.value)} /></Field>
+        <Field label={st?.hasApiKey ? `کلید API (ذخیره‌شده: ${st.apiKeyMasked})` : 'کلید API'}>
+          <input className="input" type="password" dir="ltr" autoComplete="new-password"
+            placeholder={st?.hasApiKey ? 'برای تغییر، کلید تازه را وارد کنید' : 'کلید مخصوص حسابداری سایت'}
+            value={apiKey} disabled={!isManager} onChange={e => setApiKey(e.target.value)} /></Field>
+      </div>
+      <label className="row" style={{ marginTop: 10, cursor: 'pointer' }}>
+        <input type="checkbox" checked={enabled} disabled={!isManager}
+          onChange={e => setEnabled(e.target.checked)} />
+        <span>همگام‌سازی خودکار فعال باشد (ارسال موجودی و قیمت تأییدشده، دریافت سفارش‌های سایت)</span>
+      </label>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn primary" disabled={!isManager || !!busy}
+          onClick={() => void run('save', async () => {
+            const r = await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
+            setApiKey(''); return r;
+          }, 'تنظیمات همگام‌سازی ذخیره شد')}>
+          <Icon name="check" size={16} />ذخیره تنظیمات</button>
+        <button className="btn" disabled={!!busy}
+          onClick={() => void run('test', () => api().testSyncConnection({ baseUrl, apiKey: apiKey || undefined }),
+            'اتصال به سایت برقرار است')}>
+          <Icon name="zap" size={16} />تست اتصال</button>
+        <button className="btn" disabled={!!busy || !st?.enabled}
+          onClick={() => void run('sync', () => api().syncNow(), 'همگام‌سازی انجام شد')}>
+          <Icon name="refresh" size={16} />همگام‌سازی الان</button>
+        {st?.hasApiKey && isManager &&
+          <button className="btn danger" disabled={!!busy}
+            onClick={() => void run('clear', () => api().saveSyncSettings({ enabled: false, baseUrl, clearApiKey: true }),
+              'کلید API حذف و همگام‌سازی غیرفعال شد')}>حذف کلید API</button>}
+      </div>
+      <p className="muted" style={{ marginTop: 10 }}>
+        کلید API فقط روی همین کامپیوتر و داخل دیتابیس برنامه نگه داشته می‌شود؛ در صفحه ماسک‌شده دیده می‌شود و
+        در لاگ تغییرات نوشته نمی‌شود. پشتیبان برنامه رمزشده است و تنظیمات را هم دربر می‌گیرد.
+        تا وقتی سمت سایت آماده نشده، همگام‌سازی را غیرفعال نگه دارید؛ رویدادها در صف می‌مانند و گم نمی‌شوند.
+        سفارش پرداخت‌شدهٔ سایت اول اینجا در «سفارش‌های سایت» می‌نشیند و فقط با تأیید شما سند فروش می‌شود
+        تا موجودی دقیقاً یک بار کم شود.</p>
+      {!isManager && <p className="muted">تغییر تنظیمات همگام‌سازی فقط با مدیر کامل ممکن است.</p>}
+    </Card>
+  );
+}
+
+/** سفارش‌های دریافتی سایت: تأیید و تبدیل به سند فروش، یا رد با تصمیم مدیر. */
+export function SiteOrdersPanel({ s, compact = false }: { s: Store; compact?: boolean }) {
+  const [orders, setOrders] = useState<any[]>([]);
+  const [mappings, setMappings] = useState<Record<string, number>>({});
+  const [busy, setBusy] = useState('');
+  const reload = () => { void api().listSiteOrders().then((d: any) => setOrders(asArray(d))).catch(() => setOrders([])); };
+  useEffect(reload, [s.documents]);
+  const visible = compact
+    ? orders.filter(o => ['pending', 'needs_decision'].includes(o.effectiveStatus))
+    : orders;
+  if (compact && !visible.length) return null;
+  const convert = async (o: any, allowShortage = false) => {
+    setBusy(o.site_order_id);
+    try {
+      const docId = await api().convertSiteOrder(o.site_order_id, { mappings, allowShortage });
+      s.toast('سفارش سایت سند فروش شد و موجودی یک بار کم شد');
+      reload(); await s.refresh();
+      if (docId) s.showConfirm?.(docId);
+    } catch (e: any) {
+      s.toast(e.message, 'err'); reload();
+      if (!allowShortage && String(e.message).includes('موجودی کافی')
+        && window.confirm('موجودی کافی نیست. با تصمیم مدیر، سند فروش با موجودی منفی ثبت شود؟'))
+        await convert(o, true);
+    } finally { setBusy(''); }
+  };
+  return (
+    <Card title="سفارش‌های سایت" icon="cart"
+      action={compact ? <button className="btn ghost" onClick={() => s.goIntent?.('site-orders')}>همه سفارش‌ها</button> : undefined}>
+      {!visible.length
+        ? <p className="muted">سفارشی از سایت دریافت نشده است. بعد از فعال شدن همگام‌سازی، سفارش‌های پرداخت‌شده اینجا می‌آیند.</p>
+        : <div style={{ display: 'grid', gap: 12 }}>
+          {visible.map(o => (
+            <div key={o.site_order_id} className="glass" style={{ padding: 12, borderRadius: 14 }}>
+              <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <strong>سفارش سایت {o.site_order_id}</strong>
+                <Badge kind={o.effectiveStatus === 'converted' ? 'ok' : o.effectiveStatus === 'needs_decision' ? 'bad' : o.effectiveStatus === 'pending' ? 'warn' : ''}>
+                  {ORDER_FA[o.effectiveStatus] ?? o.effectiveStatus}</Badge>
+                <Badge kind={o.paid ? 'info' : 'warn'}>{o.paid ? 'پرداخت‌شده' : 'پرداخت‌نشده'}</Badge>
+                <span className="muted">{o.customer_name ?? 'مشتری سایت'}{o.customer_phone ? ` — ${o.customer_phone}` : ''}</span>
+                <span style={{ flex: 1 }} />
+                <strong>{faMoney(o.total_rials)}</strong>
+                {o.site_created_at && <span className="muted">{toShamsi(String(o.site_created_at).slice(0, 10))}</span>}
+              </div>
+              <DataTable rows={o.lines} emptyText="ردیفی ندارد" cols={[
+                { key: 'name', title: 'کالا', render: (l: any) => l.product_name ?? l.name ?? '—' },
+                { key: 'qty', title: 'مقدار', render: (l: any) => l.unit ? formatQty(l.qty, l.unit) : faNum(l.qty) },
+                { key: 'price', title: 'قیمت سایت', className: 'num-cell', render: (l: any) => faMoney(l.unit_price_rials) },
+                { key: 'total', title: 'جمع ردیف', className: 'num-cell', render: (l: any) => faMoney(l.total_rials) },
+                { key: 'stock', title: 'موجودی برنامه', render: (l: any) => l.product_id
+                  ? <Badge kind={l.stockQty < l.qty ? 'bad' : 'ok'}>{l.unit ? formatQty(l.stockQty, l.unit) : faNum(l.stockQty)}</Badge>
+                  : <select className="input" aria-label="وصل کردن به کالا" value={mappings[l.site_line_id] ?? 0}
+                      onChange={e => setMappings({ ...mappings, [l.site_line_id]: +e.target.value })}>
+                      <option value={0}>کالا پیدا نشد؛ انتخاب کنید</option>
+                      {s.products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select> },
+              ]} />
+              {(o.shipping_rials > 0 || o.discount_rials > 0) &&
+                <p className="muted">کرایه ارسال: {faMoney(o.shipping_rials)} — تخفیف سایت: {faMoney(o.discount_rials)}</p>}
+              {o.shortage?.length > 0 && o.effectiveStatus !== 'converted' &&
+                <p className="muted" style={{ color: 'var(--danger, #c0392b)' }}>
+                  هشدار کسری: {o.shortage.map((x: any) => `${x.name} (نیاز ${faNum(x.needQty)}، موجودی ${faNum(x.stockQty)})`).join('، ')}
+                  {' '}— تا تأمین موجودی یا تصمیم مدیر، سند فروش ساخته نمی‌شود.</p>}
+              {o.decision_reason && <p className="muted">{o.decision_reason}</p>}
+              {['pending', 'needs_decision'].includes(o.effectiveStatus) && (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <button className="btn primary" disabled={!o.paid || busy === o.site_order_id}
+                    onClick={() => void convert(o)}>
+                    <Icon name="check" size={16} />تأیید و تبدیل به سند فروش</button>
+                  <button className="btn danger" disabled={busy === o.site_order_id}
+                    onClick={async () => {
+                      const reason = window.prompt('علت رد سفارش (برای لاگ):', '') ?? undefined;
+                      if (reason === undefined) return;
+                      await s.act(() => api().dismissSiteOrder(o.site_order_id, reason), 'سفارش با تصمیم مدیر رد شد');
+                      reload();
+                    }}>رد سفارش</button>
+                  {!o.paid && <span className="muted">سفارش پرداخت‌نشده سند فروش نمی‌شود.</span>}
+                </div>)}
+              {o.effectiveStatus === 'converted' && o.document_id &&
+                <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => s.showConfirm?.(o.document_id)}>
+                  مشاهده سند فروش</button>}
+            </div>))}
+        </div>}
+    </Card>
+  );
+}

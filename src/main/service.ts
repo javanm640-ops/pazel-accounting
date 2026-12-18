@@ -5,12 +5,18 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './backupCrypto';
 import { canDo, normalizeRole, type GuardedAction, type Role } from '../shared/auth';
+import { backoffMs, isSecretSetting, maskApiKey, normalizeBaseUrl, sellableQty, SYNC_STATE_FA, type SyncState } from '../shared/siteSync';
+
+export interface SyncFetchResponse { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; }
+export type SyncFetch = (url: string, init?: any) => Promise<SyncFetchResponse>;
+export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) => Promise<void>; baseDelayMs?: number; maxAttempts?: number; auto?: boolean; }
 
 interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; }
 const today = () => new Date().toISOString().slice(0, 10);
 
 export class AccountingService {
   private currentUserId: number | null = null;
+  private syncing = false;
   constructor(private db: Db, private dbPath?: string) {}
   /** کاربر جاری نشست؛ تا وقتی رمزی تنظیم نشده حالت باز (توسعه/مهاجرت) و کاربر ۱ ثبت می‌شود. */
   actor(): number { return this.currentUserId ?? 1; }
@@ -35,18 +41,31 @@ export class AccountingService {
 
 
   // ---------- زیرساخت: تنظیمات، لاگ تغییرات، صف همگام‌سازی ----------
-  getSetting(key: string, fallback = ''): string {
+  /** خواندن خام تنظیم؛ فقط داخل فرایند اصلی. کلید API از مسیر عمومی برنمی‌گردد. */
+  private rawSetting(key: string, fallback = ''): string {
     const r = this.one('SELECT value FROM settings WHERE key=?', key);
     return r?.value ?? fallback;
+  }
+  private writeSetting(key: string, value: string): void {
+    this.db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
+  }
+  getSetting(key: string, fallback = ''): string {
+    if (isSecretSetting(key)) return fallback; // کلید API هرگز به رابط داده نمی‌شود
+    return this.rawSetting(key, fallback);
   }
   setSetting(key: string, value: string, userId?: number): void {
     this.requireManager('change_settings');
     userId = userId ?? this.actor();
-    const old = this.getSetting(key);
-    this.db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
-    this.audit(userId, 'update', 'settings', null, key, old, value);
+    const old = this.rawSetting(key);
+    this.writeSetting(key, value);
+    // مقدار محرمانه در لاگ تغییرات هم نوشته نمی‌شود.
+    this.audit(userId, 'update', 'settings', null, key,
+      isSecretSetting(key) ? maskApiKey(old) : old, isSecretSetting(key) ? maskApiKey(value) : value);
   }
-  listSettings() { return this.all('SELECT * FROM settings ORDER BY key'); }
+  listSettings() {
+    return this.all('SELECT * FROM settings ORDER BY key')
+      .map((r: any) => isSecretSetting(r.key) ? { ...r, value: maskApiKey(r.value) } : r);
+  }
   audit(userId: number | null, action: string, entityType: string, entityId: number | null, field?: string | null, oldValue?: unknown, newValue?: unknown): void {
     this.run('INSERT INTO audit_log(user_id,action,entity_type,entity_id,field,old_value,new_value) VALUES (?,?,?,?,?,?,?)',
       userId, action, entityType, entityId, field ?? null,
@@ -71,13 +90,20 @@ export class AccountingService {
       .run(id, eventType, entityType, entityId, JSON.stringify(payload));
     return Number(this.one('SELECT id FROM sync_events WHERE event_uuid=?', id).id);
   }
-  private queueStockSync(productIds: number[], documentId: number): void {
+  /** موجودی اطمینان مؤثر: مقدار خود کالا، وگرنه پیش‌فرض سراسری (وزنی: کیلو ← گرم). */
+  private safetyFor(p: { safetyStock?: number; unit: string }): number {
+    return p.safetyStock || Number(this.rawSetting('safety_stock_default', '2')) * (p.unit === 'weight' ? 1000 : 1);
+  }
+  private queueStockSync(productIds: number[], documentId: number | null): void {
     for (const pid of [...new Set(productIds)]) {
       const prod = this.getProduct(pid);
-      const safety = prod.safetyStock || Number(this.getSetting('safety_stock_default', '2')) * (prod.unit === 'weight' ? 1000 : 1);
+      const safety = this.safetyFor(prod);
+      const sellable = sellableQty(prod.stockQty, safety);
+      // قیمت سایت عمداً در رویداد موجودی نیست؛ فقط رویداد price_changedِ تأییدشده قیمت می‌فرستد.
       this.queueSyncEvent('stock_changed', 'product', pid, {
-        productId: pid, documentId, stockQty: prod.stockQty, safetyStock: safety,
-        siteAvailableQty: Math.max(0, prod.stockQty - safety), siteInStock: prod.stockQty > safety,
+        productId: pid, barcode: prod.barcode, unit: prod.unit, documentId,
+        stockQty: prod.stockQty, safetyStock: safety,
+        sellableQty: sellable, siteAvailableQty: sellable, siteInStock: sellable > 0,
       });
     }
   }
@@ -88,19 +114,403 @@ export class AccountingService {
   markSyncEvent(id: number, outcome: 'sent' | 'acked' | 'failed', error?: string): void {
     const now = new Date().toISOString();
     if (outcome === 'sent') this.db.prepare("UPDATE sync_events SET status='sent', attempts=attempts+1, sent_at=?, last_error=NULL WHERE id=? AND status IN ('pending','failed')").run(now, id);
-    else if (outcome === 'acked') this.db.prepare("UPDATE sync_events SET status='acked', acked_at=? WHERE id=? AND status<>'acked'").run(now, id);
-    else this.db.prepare("UPDATE sync_events SET status='failed', attempts=attempts+1, last_error=? WHERE id=? AND status<>'acked'").run(error ?? 'ارسال ناموفق', id);
+    else if (outcome === 'acked') this.db.prepare("UPDATE sync_events SET status='acked', acked_at=?, sent_at=COALESCE(sent_at,?), last_error=NULL, next_retry_at=NULL WHERE id=? AND status<>'acked'").run(now, now, id);
+    else {
+      const attempts = Number(this.one('SELECT attempts FROM sync_events WHERE id=?', id)?.attempts ?? 0) + 1;
+      const nextRetry = new Date(Date.now() + backoffMs(attempts)).toISOString();
+      this.db.prepare("UPDATE sync_events SET status='failed', attempts=?, last_error=?, next_retry_at=? WHERE id=? AND status<>'acked'")
+        .run(attempts, this.sanitizeSyncError(error ?? 'ارسال ناموفق'), nextRetry, id);
+    }
   }
-  /** خروجی موجودی قابل فروش سایت با موجودی اطمینان؛ اتصال واقعی به سایت فاز جداست. */
+  /** خطای همگام‌سازی بدون کلید API ذخیره/نمایش داده می‌شود، حتی اگر سرور آن را برگرداند. */
+  private sanitizeSyncError(msg: string): string {
+    const key = this.rawSetting('sync_api_key');
+    let out = String(msg ?? '');
+    if (key) out = out.split(key).join('•••');
+    return out.slice(0, 500);
+  }
+  /** خروجی موجودی قابل فروش سایت با موجودی اطمینان (برای بررسی دستی؛ ارسال واقعی با صف رویداد است). */
   siteStockExport() {
-    const def = Number(this.getSetting('safety_stock_default', '2'));
     return this.listProducts().map(p => {
-      const safety = p.safetyStock || def * (p.unit === 'weight' ? 1000 : 1);
+      const safety = this.safetyFor(p);
+      const sellable = sellableQty(p.stockQty, safety);
       return { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, stockQty: p.stockQty,
-        safetyStock: safety, siteAvailableQty: Math.max(0, p.stockQty - safety), siteInStock: p.stockQty > safety,
+        safetyStock: safety, sellableQty: sellable, siteAvailableQty: sellable, siteInStock: sellable > 0,
         sitePriceRials: p.sitePriceRials };
     });
   }
+
+  // ---------- فاز ۳: همگام‌سازی سایت (کلاینت؛ قرارداد در docs/site-sync-contract.md) ----------
+  private syncPendingCount(): number {
+    return Number(this.one("SELECT COUNT(*) n FROM sync_events WHERE status IN ('pending','failed','sent')").n);
+  }
+  private syncState(): SyncState {
+    if (this.rawSetting('sync_enabled', '0') !== '1') return 'disabled';
+    if (this.syncing) return 'syncing';
+    const lastStatus = this.rawSetting('sync_last_status');
+    if (lastStatus === 'error')
+      return this.rawSetting('sync_last_error_kind') === 'network' ? 'offline' : 'error';
+    if (lastStatus === 'ok' && this.syncPendingCount() === 0) return 'uptodate';
+    if (this.syncPendingCount() > 0) return 'offline'; // در صف است و هنوز تأیید نگرفته
+    return 'uptodate';
+  }
+  /** تنظیمات و وضعیت همگام‌سازی برای رابط؛ کلید API فقط ماسک‌شده برمی‌گردد. */
+  getSyncSettings() {
+    const state = this.syncState();
+    const key = this.rawSetting('sync_api_key');
+    return {
+      enabled: this.rawSetting('sync_enabled', '0') === '1',
+      baseUrl: this.rawSetting('sync_base_url'),
+      hasApiKey: !!key, apiKeyMasked: maskApiKey(key),
+      state, stateFa: SYNC_STATE_FA[state],
+      lastSyncAt: this.rawSetting('sync_last_at') || null,
+      lastSyncStatus: this.rawSetting('sync_last_status') || null,
+      lastError: this.rawSetting('sync_last_error') || null,
+      pendingCount: this.syncPendingCount(),
+      failedCount: Number(this.one("SELECT COUNT(*) n FROM sync_events WHERE status='failed'").n),
+      ackedCount: Number(this.one("SELECT COUNT(*) n FROM sync_events WHERE status='acked'").n),
+      cursor: this.rawSetting('sync_cursor', '0'),
+      cutoffSiteSeq: this.cutoffSiteSeq(),
+      pendingOrdersCount: Number(this.one("SELECT COUNT(*) n FROM site_orders WHERE status IN ('pending','needs_decision')").n),
+    };
+  }
+  getSyncStatus() { return this.getSyncSettings(); }
+  saveSyncSettings(input: { enabled?: boolean; baseUrl?: string; apiKey?: string; clearApiKey?: boolean }) {
+    this.requireManager('change_settings');
+    const baseUrl = input.baseUrl === undefined ? this.rawSetting('sync_base_url') : normalizeBaseUrl(input.baseUrl);
+    const enabled = input.enabled === undefined ? this.rawSetting('sync_enabled', '0') === '1' : !!input.enabled;
+    if (enabled && !baseUrl) throw new Error('برای فعال کردن همگام‌سازی، نشانی API سایت را وارد کنید');
+    const newKey = input.clearApiKey ? '' : (input.apiKey?.trim() ? input.apiKey.trim() : this.rawSetting('sync_api_key'));
+    if (enabled && !newKey) throw new Error('برای فعال کردن همگام‌سازی، کلید API را وارد کنید');
+    this.tx(() => {
+      this.writeSetting('sync_enabled', enabled ? '1' : '0');
+      this.writeSetting('sync_base_url', baseUrl);
+      if (input.clearApiKey || input.apiKey?.trim()) {
+        const old = this.rawSetting('sync_api_key');
+        this.writeSetting('sync_api_key', newKey);
+        this.audit(this.actor(), 'update', 'settings', null, 'sync_api_key', maskApiKey(old), maskApiKey(newKey));
+      }
+      this.audit(this.actor(), 'update', 'settings', null, 'sync_enabled', null, enabled ? '1' : '0');
+      this.audit(this.actor(), 'update', 'settings', null, 'sync_base_url', null, baseUrl);
+    });
+    return this.getSyncSettings();
+  }
+  private syncConfig(override?: { baseUrl?: string; apiKey?: string }): { baseUrl: string; apiKey: string } {
+    const baseUrl = override?.baseUrl?.trim() ? normalizeBaseUrl(override.baseUrl) : this.rawSetting('sync_base_url');
+    const apiKey = override?.apiKey?.trim() ? override.apiKey.trim() : this.rawSetting('sync_api_key');
+    if (!baseUrl) throw new Error('نشانی API سایت تنظیم نشده است');
+    if (!apiKey) throw new Error('کلید API سایت تنظیم نشده است');
+    return { baseUrl, apiKey };
+  }
+  private async syncRequest(cfg: { baseUrl: string; apiKey: string }, path: string,
+    init: { method?: string; body?: unknown } = {}, fetchFn?: SyncFetch): Promise<any> {
+    const doFetch: SyncFetch = fetchFn ?? ((globalThis as any).fetch as SyncFetch);
+    if (!doFetch) throw Object.assign(new Error('امکان اتصال شبکه در این محیط نیست'), { kind: 'network' });
+    let res: SyncFetchResponse;
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+      try {
+        res = await doFetch(cfg.baseUrl + path, {
+          method: init.method ?? 'GET',
+          headers: { 'Content-Type': 'application/json', 'X-Api-Key': cfg.apiKey, Authorization: `Bearer ${cfg.apiKey}` },
+          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          signal: ctrl?.signal,
+        });
+      } finally { if (timer) clearTimeout(timer); }
+    } catch (e: any) {
+      throw Object.assign(new Error('اتصال به سایت برقرار نشد (آفلاین یا نشانی اشتباه)'), { kind: 'network', cause: e });
+    }
+    let data: any = null;
+    try { data = await res.json(); } catch { try { data = { message: await res.text() }; } catch { data = null; } }
+    if (!res.ok) {
+      const msg = this.sanitizeSyncError(data?.message ?? data?.error ?? `پاسخ سایت: ${res.status}`);
+      throw Object.assign(new Error(msg), { kind: res.status === 401 || res.status === 403 ? 'auth' : 'http', status: res.status });
+    }
+    return data ?? {};
+  }
+  /** تست اتصال با تنظیمات ذخیره‌شده یا مقادیر در حال ویرایش؛ چیزی ذخیره نمی‌شود. */
+  async testSyncConnection(input?: { baseUrl?: string; apiKey?: string }, opts: SyncRunOptions = {}) {
+    const cfg = this.syncConfig(input);
+    const data = await this.syncRequest(cfg, '/api/accounting-sync/ping', {}, opts.fetchFn);
+    return { ok: true, message: 'اتصال به سایت برقرار است', serverTime: data.serverTime ?? null, version: data.version ?? null };
+  }
+  /**
+   * نقطهٔ برش (watermark): آخرین شمارهٔ رویداد سایت که اثرش در موجودی برنامه هست.
+   * سفارش پرداخت‌شده‌ای که هنوز تبدیل نشده، نقطهٔ برش را قبل از خودش نگه می‌دارد تا
+   * سایت آن را از موجودی اعلامی کم کند و فروش دو بار کم نشود.
+   */
+  cutoffSiteSeq(): number {
+    const cursor = Number(this.rawSetting('sync_cursor', '0')) || 0;
+    const row = this.one(`SELECT MIN(site_seq) m FROM site_orders
+      WHERE status IN ('pending','needs_decision') AND site_seq IS NOT NULL
+        AND lower(COALESCE(payment_status,'')) IN ('paid','completed','success')`);
+    if (row?.m === null || row?.m === undefined) return cursor;
+    return Math.max(0, Math.min(cursor, Number(row.m) - 1));
+  }
+  private async pushSyncEvents(cfg: { baseUrl: string; apiKey: string }, opts: SyncRunOptions): Promise<number> {
+    let pushed = 0;
+    for (;;) {
+      const rows = this.all(`SELECT * FROM sync_events WHERE status IN ('pending','failed','sent') ORDER BY id LIMIT 100`);
+      if (!rows.length) return pushed;
+      if (opts.auto && rows[0].next_retry_at && rows[0].next_retry_at > new Date().toISOString()
+        && rows.every((r: any) => r.next_retry_at && r.next_retry_at > new Date().toISOString())) return pushed;
+      const cutoff = this.cutoffSiteSeq();
+      const events = rows.map((r: any) => ({
+        eventUuid: r.event_uuid, sequence: r.id, type: r.event_type,
+        entityType: r.entity_type, entityId: r.entity_id,
+        occurredAt: r.created_at, cutoffSiteSeq: cutoff,
+        payload: JSON.parse(r.payload_json || '{}'),
+      }));
+      const data = await this.syncRequest(cfg, '/api/accounting-sync/events', { method: 'POST', body: { events } }, opts.fetchFn);
+      const accepted: string[] | null = Array.isArray(data.accepted) || Array.isArray(data.duplicates)
+        ? [...(data.accepted ?? []), ...(data.duplicates ?? [])] : null;
+      const rejected = new Map<string, string>((Array.isArray(data.rejected) ? data.rejected : [])
+        .map((x: any) => [String(x.eventUuid ?? x.uuid), String(x.error ?? 'سایت رویداد را نپذیرفت')]));
+      let ackedNow = 0;
+      for (const r of rows) {
+        if (rejected.has(r.event_uuid)) this.markSyncEvent(r.id, 'failed', rejected.get(r.event_uuid));
+        else if (accepted === null || accepted.includes(r.event_uuid)) { this.markSyncEvent(r.id, 'acked'); ackedNow++; }
+        else this.markSyncEvent(r.id, 'failed', 'سایت این رویداد را تأیید نکرد؛ دوباره ارسال می‌شود');
+      }
+      pushed += ackedNow;
+      if (ackedNow === 0) throw Object.assign(new Error('سایت هیچ رویدادی را تأیید نکرد'), { kind: 'http' });
+      if (rows.length < 100) return pushed;
+    }
+  }
+  private resolveSiteProduct(item: any): number | null {
+    const pid = Number(item.accountingProductId ?? item.productId ?? 0);
+    if (pid && this.one('SELECT id FROM products WHERE id=? AND active=1', pid)) return pid;
+    const barcode = String(item.barcode ?? '').trim();
+    if (barcode) {
+      const byBarcode = this.one('SELECT product_id FROM product_barcodes WHERE barcode=?', barcode)
+        ?? this.one('SELECT id product_id FROM products WHERE barcode=?', barcode);
+      if (byBarcode) return Number(byBarcode.product_id);
+    }
+    return null;
+  }
+  /** وارد کردن سفارش‌های سایت؛ تکراری با همان siteOrderId اثر دوم ندارد. */
+  importSiteOrders(orders: any[]): { created: number; updated: number; skipped: number } {
+    let created = 0, updated = 0, skipped = 0;
+    this.tx(() => {
+      for (const o of orders ?? []) {
+        const siteOrderId = String(o.siteOrderId ?? o.id ?? '').trim();
+        if (!siteOrderId) { skipped++; continue; }
+        const version = Math.max(1, Math.trunc(Number(o.version ?? o.siteVersion ?? 1)) || 1);
+        const existing = this.one('SELECT * FROM site_orders WHERE site_order_id=?', siteOrderId);
+        if (existing && version < existing.site_version) { skipped++; continue; }
+        const items = Array.isArray(o.items) ? o.items : (Array.isArray(o.lines) ? o.lines : []);
+        const customer = o.customer ?? {};
+        const phone = String(customer.phone ?? customer.mobile ?? o.customerPhone ?? '').replace(/[۰-۹]/g, (d: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[\s-]/g, '') || null;
+        const shipping = Math.trunc(Number(o.shippingRials ?? 0)) || 0;
+        const discount = Math.trunc(Number(o.discountRials ?? 0)) || 0;
+        const linesTotal = items.reduce((sum: number, it: any) =>
+          sum + (Math.trunc(Number(it.totalRials ?? 0)) || Math.trunc(Number(it.qty ?? 0)) * Math.trunc(Number(it.unitPriceRials ?? 0))), 0);
+        const total = Math.trunc(Number(o.totalRials ?? o.total ?? (linesTotal + shipping - discount))) || 0;
+        const orderStatus = String(o.status ?? o.orderStatus ?? 'pending');
+        const paymentStatus = String(o.paymentStatus ?? (o.paid ? 'paid' : 'unpaid'));
+        const cancelled = ['cancelled', 'canceled', 'refunded', 'returned'].includes(orderStatus.toLowerCase());
+        const fields = [o.eventId ?? o.siteEventId ?? null,
+          o.siteSeq === undefined && o.seq === undefined ? null : Math.trunc(Number(o.siteSeq ?? o.seq)),
+          version, orderStatus, paymentStatus,
+          String(customer.name ?? o.customerName ?? '').trim() || null, phone,
+          String(customer.address ?? o.customerAddress ?? '').trim() || null,
+          total, shipping, discount, JSON.stringify(o), o.note ?? null,
+          o.createdAt ?? null, o.updatedAt ?? null];
+        if (existing?.status === 'converted') {
+          // سند فروش ساخته شده؛ تغییر سایت فقط نمایشی است و موجودی دوباره دست نمی‌خورد.
+          this.db.prepare(`UPDATE site_orders SET site_version=?, order_status=?, payment_status=?, payload_json=?,
+            site_updated_at=?, status=?, decision_reason=? WHERE id=?`)
+            .run(version, orderStatus, paymentStatus, JSON.stringify(o), o.updatedAt ?? null,
+              cancelled ? 'needs_decision' : existing.status,
+              cancelled ? 'سفارش تبدیل‌شده در سایت لغو/مرجوع شده؛ برگشت از فروش یا سند برگشتی با تصمیم مدیر لازم است' : existing.decision_reason,
+              existing.id);
+          updated++; continue;
+        }
+        let orderId: number;
+        if (existing) {
+          orderId = existing.id;
+          this.db.prepare(`UPDATE site_orders SET site_event_id=COALESCE(?,site_event_id), site_seq=COALESCE(?,site_seq),
+            site_version=?, order_status=?, payment_status=?, customer_name=?, customer_phone=?, customer_address=?,
+            total_rials=?, shipping_rials=?, discount_rials=?, payload_json=?, note=?, site_created_at=?, site_updated_at=?,
+            status=? WHERE id=?`)
+            .run(...fields, cancelled ? 'cancelled' : (existing.status === 'dismissed' ? 'dismissed' : 'pending'), orderId);
+          this.db.prepare('DELETE FROM site_order_lines WHERE site_order_id=?').run(orderId);
+          updated++;
+        } else {
+          orderId = this.run(`INSERT INTO site_orders(site_order_id,site_event_id,site_seq,site_version,order_status,payment_status,
+            customer_name,customer_phone,customer_address,total_rials,shipping_rials,discount_rials,payload_json,note,
+            site_created_at,site_updated_at,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            siteOrderId, ...fields, cancelled ? 'cancelled' : 'pending');
+          created++;
+          this.audit(this.actor(), 'create', 'site_order', orderId, 'site_order_id', null, siteOrderId);
+        }
+        if (phone) {
+          const cust = this.one('SELECT id FROM customers WHERE mobile=? OR phone=? ORDER BY id LIMIT 1', phone, phone);
+          if (cust) this.db.prepare('UPDATE site_orders SET customer_id=? WHERE id=?').run(cust.id, orderId);
+        }
+        items.forEach((it: any, idx: number) => {
+          const qty = Math.trunc(Number(it.qty ?? it.quantity ?? 0));
+          if (qty <= 0) return;
+          const unitPrice = Math.trunc(Number(it.unitPriceRials ?? it.priceRials ?? 0)) || 0;
+          this.run(`INSERT OR IGNORE INTO site_order_lines(site_order_id,site_line_id,product_id,site_product_id,barcode,name,qty,unit_price_rials,total_rials)
+            VALUES (?,?,?,?,?,?,?,?,?)`, orderId, String(it.lineId ?? it.id ?? idx + 1),
+            this.resolveSiteProduct(it), it.siteProductId === undefined ? null : String(it.siteProductId),
+            it.barcode ?? null, it.name ?? null, qty, unitPrice,
+            Math.trunc(Number(it.totalRials ?? 0)) || qty * unitPrice);
+        });
+      }
+    });
+    return { created, updated, skipped };
+  }
+  private async pullSiteOrders(cfg: { baseUrl: string; apiKey: string }, opts: SyncRunOptions):
+    Promise<{ created: number; updated: number; skipped: number }> {
+    const totals = { created: 0, updated: 0, skipped: 0 };
+    for (let page = 0; page < 50; page++) {
+      const cursor = this.rawSetting('sync_cursor', '0');
+      const data = await this.syncRequest(cfg,
+        `/api/accounting-sync/orders?cursor=${encodeURIComponent(cursor)}&limit=100`, {}, opts.fetchFn);
+      const orders = Array.isArray(data.orders) ? data.orders : (Array.isArray(data.events) ? data.events : []);
+      const r = this.importSiteOrders(orders);
+      totals.created += r.created; totals.updated += r.updated; totals.skipped += r.skipped;
+      const next = data.nextCursor === undefined || data.nextCursor === null ? cursor : String(data.nextCursor);
+      // نشانگر فقط بعد از وارد شدن موفق همین صفحه جلو می‌رود.
+      if (next !== cursor) this.writeSetting('sync_cursor', next);
+      if (!data.hasMore || !orders.length) break;
+    }
+    return totals;
+  }
+  /**
+   * همگام‌سازی کامل: اول ارسال صف (با نقطهٔ برش فعلی)، بعد دریافت سفارش‌ها.
+   * خطای شبکه صف را نگه می‌دارد و با backoff دوباره تلاش می‌شود؛ رویداد فقط با تأیید 2xx سایت ack می‌شود.
+   */
+  async syncNow(opts: SyncRunOptions = {}) {
+    if (this.syncing) return { ok: false, alreadyRunning: true, ...this.getSyncSettings() };
+    if (this.rawSetting('sync_enabled', '0') !== '1') throw new Error('همگام‌سازی سایت غیرفعال است؛ اول در تنظیمات فعالش کنید');
+    const cfg = this.syncConfig();
+    const sleep = opts.sleepFn ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+    const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
+    this.syncing = true;
+    try {
+      let lastError: any = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const pushed = await this.pushSyncEvents(cfg, opts);
+          const pulled = await this.pullSiteOrders(cfg, opts);
+          this.writeSetting('sync_last_at', new Date().toISOString());
+          this.writeSetting('sync_last_status', 'ok');
+          this.writeSetting('sync_last_error', '');
+          this.writeSetting('sync_last_error_kind', '');
+          return { ok: true, pushed, pulled, ...this.getSyncSettings() };
+        } catch (e: any) {
+          lastError = e;
+          // رویدادهای صف برای تلاش بعدی علامت می‌خورند؛ هیچ‌کدام حذف نمی‌شوند.
+          for (const r of this.all("SELECT id FROM sync_events WHERE status IN ('pending','sent')"))
+            this.markSyncEvent(r.id, 'failed', e.message);
+          const retryable = e.kind === 'network' || (e.kind === 'http' && (e.status ?? 500) >= 500);
+          if (attempt < maxAttempts && retryable) await sleep(backoffMs(attempt, opts.baseDelayMs ?? 1000));
+          else break;
+        }
+      }
+      this.writeSetting('sync_last_at', new Date().toISOString());
+      this.writeSetting('sync_last_status', 'error');
+      this.writeSetting('sync_last_error', this.sanitizeSyncError(lastError?.message ?? 'همگام‌سازی ناموفق بود'));
+      this.writeSetting('sync_last_error_kind', lastError?.kind ?? 'http');
+      return { ok: false, error: this.sanitizeSyncError(lastError?.message ?? 'همگام‌سازی ناموفق بود'), ...this.getSyncSettings() };
+    } finally { this.syncing = false; }
+  }
+  /** سفارش‌های سایت با ردیف‌ها و هشدار کسری/کالای ناشناخته برای تصمیم مدیر. */
+  listSiteOrders(status?: string, limit = 200) {
+    const rows = status
+      ? this.all('SELECT * FROM site_orders WHERE status=? ORDER BY COALESCE(site_seq,id) DESC LIMIT ?', status, limit)
+      : this.all('SELECT * FROM site_orders ORDER BY COALESCE(site_seq,id) DESC LIMIT ?', limit);
+    return rows.map((o: any) => {
+      const lines = this.all(`SELECT l.*, p.name product_name, p.unit FROM site_order_lines l
+        LEFT JOIN products p ON p.id=l.product_id WHERE l.site_order_id=? ORDER BY l.id`, o.id)
+        .map((l: any) => ({ ...l, stockQty: l.product_id ? this.stockOf(l.product_id).qty : null }));
+      const paid = ['paid', 'completed', 'success'].includes(String(o.payment_status ?? '').toLowerCase());
+      const unknown = lines.some((l: any) => !l.product_id);
+      const shortage = lines.filter((l: any) => l.product_id && l.stockQty < l.qty)
+        .map((l: any) => ({ productId: l.product_id, name: l.product_name ?? l.name, needQty: l.qty, stockQty: l.stockQty }));
+      const effectiveStatus = ['pending', 'needs_decision'].includes(o.status) && paid && (unknown || shortage.length)
+        ? 'needs_decision' : o.status;
+      return { ...o, payload_json: undefined, lines, paid, unknownProduct: unknown, shortage, effectiveStatus };
+    });
+  }
+  /**
+   * تبدیل سفارش پرداخت‌شدهٔ سایت به سند فروش؛ دقیقاً یک بار.
+   * موجودی همین‌جا و فقط همین‌جا کم می‌شود (حرکت انبار سند فروش) و رویداد موجودی
+   * تازه با نقطهٔ برشِ شامل این سفارش به سایت می‌رود، پس سایت دوباره کم نمی‌کند.
+   */
+  convertSiteOrder(siteOrderId: string, opts: { mappings?: Record<string, number>; allowShortage?: boolean; dateIso?: string } = {}): number {
+    try { return this.tx(() => {
+      const o = this.one('SELECT * FROM site_orders WHERE site_order_id=?', String(siteOrderId));
+      if (!o) throw new Error('سفارش سایت پیدا نشد');
+      if (o.status === 'converted' && o.document_id) return o.document_id; // تبدیل دوباره اثر دوم ندارد
+      if (o.status === 'cancelled' || o.status === 'dismissed') throw new Error('این سفارش لغو/رد شده و قابل تبدیل نیست');
+      const paid = ['paid', 'completed', 'success'].includes(String(o.payment_status ?? '').toLowerCase());
+      if (!paid) throw new Error('سفارش سایت هنوز پرداخت نشده؛ تبدیل به فروش ممکن نیست');
+      const lines = this.all('SELECT * FROM site_order_lines WHERE site_order_id=? ORDER BY id', o.id);
+      if (!lines.length) throw new Error('سفارش سایت ردیف کالا ندارد');
+      const saleLines = lines.map((l: any) => {
+        const productId = Number(opts.mappings?.[l.site_line_id] ?? l.product_id ?? 0);
+        if (!productId || !this.one('SELECT id FROM products WHERE id=? AND active=1', productId))
+          throw new Error(`کالای «${l.name ?? l.site_line_id}» در برنامه پیدا نشد؛ اول آن را به یک کالا وصل کنید`);
+        return { productId, qty: l.qty, unitPriceRials: l.unit_price_rials };
+      });
+      const need = new Map<number, number>();
+      for (const l of saleLines) need.set(l.productId, (need.get(l.productId) ?? 0) + l.qty);
+      const shortages = [...need].filter(([pid, qty]) => this.stockOf(pid).qty < qty);
+      if (shortages.length && !opts.allowShortage) {
+        this.db.prepare("UPDATE site_orders SET status='needs_decision', decision_reason=? WHERE id=?")
+          .run('موجودی کافی نیست؛ کسری باید با تصمیم مدیر حل شود', o.id);
+        throw new Error('موجودی کافی برای این سفارش نیست؛ در صف «نیازمند تصمیم» ماند تا مدیر تصمیم بگیرد');
+      }
+      let customerId = o.customer_id as number | null;
+      if (!customerId && o.customer_phone) {
+        const cust = this.one('SELECT id FROM customers WHERE mobile=? OR phone=? ORDER BY id LIMIT 1', o.customer_phone, o.customer_phone);
+        customerId = cust?.id ?? null;
+      }
+      if (!customerId) {
+        customerId = this.run(`INSERT INTO customers(${AccountingService.PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`,
+          ...this.partyValues({ name: o.customer_name || 'مشتری سایت', mobile: o.customer_phone ?? undefined, address: o.customer_address ?? undefined }));
+        this.audit(this.actor(), 'create', 'customer', customerId, 'name', null, o.customer_name || 'مشتری سایت');
+      }
+      const gross = saleLines.reduce((sum, l) => {
+        const p = this.getProduct(l.productId);
+        return sum + this.lineQtyAmount(l, p, l.unitPriceRials).gross;
+      }, 0);
+      const discount = gross + o.shipping_rials - o.total_rials;
+      if (discount < 0) throw new Error('مبلغ سفارش سایت با جمع ردیف‌ها نمی‌خواند؛ نیازمند بررسی مدیر است');
+      const docId = this.postSaleInner({
+        customerId, dateIso: opts.dateIso, lines: saleLines,
+        discountAmountRials: discount, shippingRials: o.shipping_rials,
+        note: `سفارش سایت ${o.site_order_id}`,
+      }, { siteOrderId: o.site_order_id, gatewayPaidRials: o.total_rials });
+      this.db.prepare("UPDATE site_orders SET status='converted', document_id=?, customer_id=?, converted_at=?, decision_reason=NULL WHERE id=?")
+        .run(docId, customerId, new Date().toISOString(), o.id);
+      this.audit(this.actor(), 'convert', 'site_order', o.id, 'document_id', null, docId);
+      return docId;
+    }); } catch (e: any) {
+      // علامت «نیازمند تصمیم» بعد از برگشت تراکنش ثبت می‌شود تا پاک نشود.
+      if (String(e?.message ?? '').includes('موجودی کافی برای این سفارش نیست'))
+        this.db.prepare("UPDATE site_orders SET status='needs_decision', decision_reason=? WHERE site_order_id=? AND status IN ('pending','needs_decision')")
+          .run('موجودی کافی نیست؛ کسری باید با تصمیم مدیر حل شود', String(siteOrderId));
+      throw e;
+    }
+  }
+  dismissSiteOrder(siteOrderId: string, reason?: string): void {
+    this.requireManager('change_settings');
+    const o = this.one('SELECT * FROM site_orders WHERE site_order_id=?', String(siteOrderId));
+    if (!o) throw new Error('سفارش سایت پیدا نشد');
+    if (o.status === 'converted') throw new Error('سفارش تبدیل‌شده رد نمی‌شود؛ سند برگشتی ثبت کنید');
+    this.tx(() => {
+      this.db.prepare("UPDATE site_orders SET status='dismissed', decision_reason=? WHERE id=?")
+        .run(reason?.trim() || 'با تصمیم مدیر رد شد', o.id);
+      this.audit(this.actor(), 'dismiss', 'site_order', o.id, 'status', o.status, 'dismissed');
+    });
+  }
+
   private unitFactor(unitId?: number): { factor: number; unit: any | null } {
     if (!unitId) return { factor: 1, unit: null };
     const u = this.one('SELECT * FROM units WHERE id=? AND active=1', unitId);
@@ -255,8 +665,9 @@ export class AccountingService {
   }
 
   // ---------- sale ----------
-  postSale(input: SaleInput): number {
-    return this.tx(() => {
+  postSale(input: SaleInput): number { return this.tx(() => this.postSaleInner(input)); }
+  /** ثبت فروش داخل تراکنش جاری؛ سفارش سایت با پرداخت درگاه و شناسهٔ سفارش می‌آید. */
+  private postSaleInner(input: SaleInput, internal: { siteOrderId?: string; gatewayPaidRials?: number } = {}): number {
       const date = input.dateIso ?? today();
       if (!input.lines.length) throw new Error('sale needs at least one line');
       const prepared = input.lines.map(l => {
@@ -274,12 +685,15 @@ export class AccountingService {
       const total = gross - discount + shipping;
       if (total < 0) throw new Error('sale total cannot be negative');
       const payments = input.payments ?? [];
-      const paid = payments.reduce((s, p) => s + p.amountRials, 0);
+      const gatewayPaid = internal.gatewayPaidRials ?? 0;
+      const paid = payments.reduce((s, p) => s + p.amountRials, 0) + gatewayPaid;
       const credit = total - paid;
       if (credit < 0) throw new Error('payments exceed sale total');
       if (credit > 0 && !input.customerId) throw new Error('credit sale requires a customer');
       const docId = this.insertDocument('sale', date, input.customerId ? 'customer' : null, input.customerId ?? null,
         { gross, discountPercentBp: input.discountPercentBp ?? 0, discountAmount: amountDisc, shipping, total }, null, input.note);
+      if (internal.siteOrderId)
+        this.db.prepare('UPDATE documents SET site_order_id=? WHERE id=?').run(internal.siteOrderId, docId);
       let cogs = 0;
       prepared.forEach((x, i) => {
         const stock = this.stockOf(x.p.id);
@@ -292,16 +706,23 @@ export class AccountingService {
           x.p.id, docId, lineId, -x.qty, stock.avgCostScaled, -cost, 'sale');
       });
       this.recordPayments(docId, input.customerId ? 'customer' : null, input.customerId ?? null, date, payments);
+      if (gatewayPaid > 0) {
+        // پرداخت آنلاین سایت: پول هنوز در بانک نیست؛ مطالبات از درگاه (۱۰۵۰) است و فاکتور تسویه‌شده حساب می‌شود.
+        const pid = this.run(`INSERT INTO payments(document_id,party_type,party_id,method,amount_rials,bank_account_id,date_iso,note,created_by,created_at)
+          VALUES (?,NULL,NULL,'card_to_card',?,NULL,?,?,?,?)`,
+          docId, gatewayPaid, date, `پرداخت آنلاین سایت ${internal.siteOrderId ?? ''}`.trim(), this.actor(), new Date().toISOString());
+        this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, docId, gatewayPaid);
+      }
       const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: '4020', debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
+      if (gatewayPaid > 0) jl.push({ account: '1050', debit: gatewayPaid });
       if (credit > 0) jl.push({ account: '1030', tafziliType: 'customer', tafziliId: input.customerId, debit: credit });
       if (discount > 0) jl.push({ account: '4020', debit: discount });
       jl.push({ account: '4010', credit: gross });
       if (shipping > 0) jl.push({ account: '4030', credit: shipping });
       jl.push({ account: '5010', debit: cogs }, { account: '1040', credit: cogs });
-      this.journal(docId, date, 'فروش', jl);
+      this.journal(docId, date, internal.siteOrderId ? 'فروش سایت' : 'فروش', jl);
       this.queueStockSync(prepared.map(x => x.p.id), docId);
       return docId;
-    });
   }
 
   // ---------- purchase ----------
@@ -430,7 +851,8 @@ export class AccountingService {
           .run(s.new_store_price_rials, s.new_site_price_rials, s.product_id);
         this.audit(userId, 'update', 'product', s.product_id, 'store_price_rials', s.old_store_price_rials, s.new_store_price_rials);
         this.audit(userId, 'update', 'product', s.product_id, 'site_price_rials', s.old_site_price_rials, s.new_site_price_rials);
-        this.queueSyncEvent('price_changed', 'product', s.product_id, { productId: s.product_id, sitePriceRials: s.new_site_price_rials });
+        const prod = this.getProduct(s.product_id);
+        this.queueSyncEvent('price_changed', 'product', s.product_id, { productId: s.product_id, barcode: prod.barcode, unit: prod.unit, sitePriceRials: s.new_site_price_rials, previousSitePriceRials: s.old_site_price_rials, approved: true });
       }
       this.db.prepare('UPDATE price_suggestions SET status=?, decided_by=?, decided_at=? WHERE id=?')
         .run(approve ? 'approved' : 'rejected', userId, new Date().toISOString(), id);
@@ -535,6 +957,7 @@ export class AccountingService {
       this.audit(this.actor(), 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');
       if (reason?.trim()) this.audit(this.actor(), 'void', 'document', orig.id, 'void_reason', null, reason.trim());
       this.queueSyncEvent('document_reversed', 'document', orig.id, { documentId: orig.id, reversalId: docId });
+      this.queueStockSync(this.all('SELECT DISTINCT product_id FROM document_lines WHERE document_id=?', orig.id).map((r: any) => r.product_id), docId);
       return docId;
     });
   }
@@ -1043,7 +1466,8 @@ export class AccountingService {
       .filter(i => (i.due_date_iso ?? i.date_iso) <= until);
     const cheques = this.chequeAlerts(days, asOfIso);
     const suggestions = this.listPriceSuggestions('pending');
-    return { reminderDays: days, invoices, cheques, priceSuggestions: suggestions,
+    const siteOrders = this.listSiteOrders().filter((o: any) => ['pending', 'needs_decision'].includes(o.effectiveStatus));
+    return { reminderDays: days, invoices, cheques, priceSuggestions: suggestions, siteOrders,
       overdueInvoices: invoices.filter(i => i.overdue), overdueCheques: cheques.filter((c: any) => c.due_date_iso < asOfIso) };
   }
 
@@ -1104,6 +1528,11 @@ export class AccountingService {
           safety_stock: input.safetyStock ?? 0, price_alert_threshold_bp: input.priceAlertThresholdBp ?? null },
         ['name', 'barcode', 'unit', 'store_price_rials', 'site_price_rials', 'min_stock', 'tax_id', 'vat_rate_bp',
           'category', 'purchase_price_rials', 'preferred_supplier_id', 'safety_stock', 'price_alert_threshold_bp']);
+      // تغییر دستی قیمت سایت توسط مدیر = تغییر تأییدشده؛ فقط همین رویداد قیمت به سایت می‌فرستد.
+      if (before.sitePriceRials !== input.sitePriceRials)
+        this.queueSyncEvent('price_changed', 'product', id, { productId: id, barcode: input.barcode ?? before.barcode,
+          unit: input.unit, sitePriceRials: input.sitePriceRials, previousSitePriceRials: before.sitePriceRials, approved: true });
+      if ((before.safetyStock ?? 0) !== (input.safetyStock ?? 0)) this.queueStockSync([id], null);
     });
     return this.getProduct(id);
   }
@@ -1649,6 +2078,8 @@ export class AccountingService {
       supplierDebtRials: balances.reduce((a, b) => a + Math.max(0, b.balanceRials), 0),
       supplierDebtors: balances.filter(b => b.balanceRials > 0).slice(0, 5),
       lowStock: this.lowStock(),
+      siteOrders: this.listSiteOrders().filter((o: any) => ['pending', 'needs_decision'].includes(o.effectiveStatus)).slice(0, 10),
+      sync: this.getSyncSettings(),
       lastDocuments: this.documentsList({ limit: 10 }),
     };
   }

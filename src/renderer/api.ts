@@ -6,7 +6,7 @@ export { asArray };
 const LIST_METHODS = new Set([
   'listProducts', 'listCustomers', 'listSuppliers', 'listBankAccounts', 'listCheques', 'chequeAlerts', 'lowStock',
   'salesSeries', 'listUsers', 'listPayments', 'journalList', 'listDocuments', 'bestSellers', 'trialBalance',
-  'listSettings', 'listAuditLog', 'listSyncEvents', 'listDrafts', 'listProductBarcodes', 'listSupplierProducts',
+  'listSettings', 'listAuditLog', 'listSyncEvents', 'listSiteOrders', 'listDrafts', 'listProductBarcodes', 'listSupplierProducts',
   'findProducts', 'listUnits', 'listProductUnits', 'listPriceSuggestions', 'unallocatedPayments', 'unsettledInvoices',
   'agingReport', 'listBanks', 'listChequeBooks', 'listChequeLeaves', 'chequeEvents', 'chequeMonthlyCommitments',
   'purchaseReport', 'priceHistory', 'reorderSuggestions', 'discrepancyReport', 'documentsList',

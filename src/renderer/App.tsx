@@ -11,6 +11,7 @@ import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
 import { AllocationCard, ChequesFullPage, RemindersCard, SettingsExtra } from './pages/Modules';
+import { SiteOrdersPanel, SiteSyncSettings } from './pages/SiteSync';
 import { toShamsi } from '../shared/format';
 import { APP_VERSION, versionLabel } from './buildInfo';
 import { normalizeStoreData } from '../shared/reportRows';
@@ -27,6 +28,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
       { label: 'فاکتور فروش جدید', page: 'sale' },
       { label: 'لیست فاکتورهای فروش', page: 'sale-invoices' },
+      { label: 'سفارش‌های سایت', page: 'site-orders', tone: 'info' },
       { label: 'برگشت از فروش', page: 'sales-return', tone: 'return' },
       { label: 'مشتریان', page: 'parties', intent: 'customers' },
       { label: 'دریافت‌ها', page: 'payments', intent: 'receipts', tone: 'info' },
@@ -96,6 +98,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'پشتیبان رمزشده', page: 'settings', intent: 'backup' },
       { label: 'یادآوری سررسید چک', page: 'settings', intent: 'reminder', tone: 'warn' },
       { label: 'بررسی به‌روزرسانی', page: 'settings', intent: 'update' },
+      { label: 'همگام‌سازی سایت', page: 'settings', intent: 'site-sync', tone: 'info' },
       { label: 'امنیت و وضعیت برنامه', page: 'settings', intent: 'security' },
     ] },
   ] },
@@ -103,7 +106,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'reports': 'گزارشات', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
+  'reports': 'گزارشات', 'site-orders': 'سفارش‌های سایت', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
 };
 
 export default function App() {
@@ -128,6 +131,13 @@ export default function App() {
   const [setupSkipped, setSetupSkipped] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
   const [scanSound, setScanSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
+  const [syncStatus, setSyncStatus] = useState<any>(null);
+  useEffect(() => {
+    const load = () => api().getSyncStatus().then(setSyncStatus).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [data]);
   const toastId = useRef(0);
   const updateState = useUpdateState();
 
@@ -329,7 +339,10 @@ export default function App() {
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
           <h2 className={page === 'sales-return' || page === 'purchase-return' ? 'title-return' : ''}>{TITLES[page]}</h2>
           <span className="spacer" />
-          <span className="offline-dot" title="حالت آفلاین — همگام‌سازی سایت هنوز فعال نیست" aria-label="حالت آفلاین" />
+          <button type="button" className={`offline-dot sync-dot sync-${syncStatus?.state ?? 'disabled'}`}
+            title={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}${syncStatus?.pendingCount ? ` — ${faNum(syncStatus.pendingCount)} رویداد در صف` : ''}${syncStatus?.lastSyncAt ? ` — آخرین: ${toShamsi(String(syncStatus.lastSyncAt).slice(0, 10))}` : ''}${syncStatus?.lastError ? ` — ${syncStatus.lastError}` : ''}`}
+            aria-label={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}`}
+            onClick={() => goIntent('settings', 'site-sync')} />
           <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
           <button className="icon-btn" aria-label="تم تیره/روشن" title={theme === 'dark' ? 'تم روشن' : 'تم تیره'} onClick={toggleTheme}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
@@ -356,7 +369,8 @@ export default function App() {
           <ErrorBoundary key={page + (intent?.type ?? '')}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
-          ) : page === 'dashboard' ? <><RemindersCard s={store} /><Dashboard s={store} /><DashboardCards s={store} /></>
+          ) : page === 'dashboard' ? <><RemindersCard s={store} /><SiteOrdersPanel s={store} compact /><Dashboard s={store} /><DashboardCards s={store} /></>
+            : page === 'site-orders' ? <SiteOrdersPanel s={store} />
             : page === 'sale' ? <SalePage s={store} onDoc={d => setConfirmDocId(d.id)} />
             : page === 'purchase' ? <PurchasePage s={store} />
             : page === 'purchase-invoices' ? <PurchaseInvoicesPage s={store} />
@@ -370,7 +384,7 @@ export default function App() {
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
-            : <><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
+            : <><SiteSyncSettings s={store} /><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
           </ErrorBoundary>
         </main>
       </div>

@@ -563,7 +563,7 @@ export function SettingsExtra({ s }: { s: Store }) {
         </div>
       </Card>
       <Card title="صف همگام‌سازی سایت و لاگ تغییرات" icon="swap">
-        <p className="muted">رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد. اتصال واقعی به API سایت فاز جداست.</p>
+        <p className="muted">رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد. تنظیم اتصال در کارت «همگام‌سازی با سایت» بالای همین صفحه است.</p>
         <DataTable rows={sync.slice(0, 15)} emptyText="رویدادی در صف نیست" cols={[
           { key: 'type', title: 'رویداد', render: (e: any) => e.event_type },
           { key: 'entity', title: 'موجودیت', render: (e: any) => `${e.entity_type} ${e.entity_id ?? ''}` },

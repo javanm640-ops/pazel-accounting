@@ -170,6 +170,30 @@ function migrate(db: Db): void {
   addMissingColumns(db, 'products', {
     preferred_supplier_id: 'INTEGER', safety_stock: 'INTEGER NOT NULL DEFAULT 0', price_alert_threshold_bp: 'INTEGER',
   });
+  // ---- فاز ۳: همگام‌سازی سایت — سفارش‌های دریافتی و ستون‌های تلاش دوباره ----
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS site_orders (
+    id INTEGER PRIMARY KEY, site_order_id TEXT NOT NULL UNIQUE, site_event_id TEXT,
+    site_seq INTEGER, site_version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','needs_decision','converted','cancelled','dismissed')),
+    order_status TEXT, payment_status TEXT, customer_name TEXT, customer_phone TEXT, customer_address TEXT,
+    customer_id INTEGER REFERENCES customers(id), document_id INTEGER REFERENCES documents(id),
+    total_rials INTEGER NOT NULL DEFAULT 0, shipping_rials INTEGER NOT NULL DEFAULT 0, discount_rials INTEGER NOT NULL DEFAULT 0,
+    payload_json TEXT NOT NULL DEFAULT '{}', note TEXT, decision_reason TEXT,
+    site_created_at TEXT, site_updated_at TEXT,
+    received_at TEXT NOT NULL DEFAULT (datetime('now')), converted_at TEXT);
+  CREATE INDEX IF NOT EXISTS idx_site_orders_status ON site_orders(status, site_seq);
+  CREATE TABLE IF NOT EXISTS site_order_lines (
+    id INTEGER PRIMARY KEY, site_order_id INTEGER NOT NULL REFERENCES site_orders(id),
+    site_line_id TEXT NOT NULL, product_id INTEGER REFERENCES products(id),
+    site_product_id TEXT, barcode TEXT, name TEXT, qty INTEGER NOT NULL CHECK(qty > 0),
+    unit_price_rials INTEGER NOT NULL DEFAULT 0, total_rials INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(site_order_id, site_line_id));
+  `);
+  addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
+  addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)
+    WHERE site_order_id IS NOT NULL;`);
   addMissingColumns(db, 'bank_accounts', { bank_id: 'INTEGER', branch_name: 'TEXT', branch_code: 'TEXT', iban: 'TEXT', account_holder: 'TEXT' });
   addMissingColumns(db, 'payments', { cheque_id: 'INTEGER', status: "TEXT NOT NULL DEFAULT 'posted'", created_by: 'INTEGER', created_at: 'TEXT' });
   addMissingColumns(db, 'cheques', {
@@ -223,6 +247,9 @@ function seedReference(db: Db): void {
   const settings: [string, string][] = [
     ['schema_version', '2'], ['price_alert_threshold_bp', '500'], ['cheque_reminder_days', '3'],
     ['safety_stock_default', '2'], ['vat_default_bp', '0'],
+    // همگام‌سازی سایت: پیش‌فرض غیرفعال؛ کلید API فقط وقتی کاربر وارد کند ساخته می‌شود.
+    ['sync_enabled', '0'], ['sync_base_url', ''], ['sync_cursor', '0'],
+    ['sync_last_at', ''], ['sync_last_status', ''], ['sync_last_error', ''], ['sync_last_error_kind', ''],
   ];
   const insS = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)');
   for (const [k, v] of settings) insS.run(k, v);

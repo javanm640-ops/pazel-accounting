@@ -1,0 +1,35 @@
+// قرارداد و قواعد مشترک همگام‌سازی سایت (فاز ۳).
+// جزئیات کامل قرارداد سرور: docs/site-sync-contract.md
+export type SyncState = 'disabled' | 'offline' | 'syncing' | 'uptodate' | 'error';
+export const SYNC_STATE_FA: Record<SyncState, string> = {
+  disabled: 'غیرفعال', offline: 'آفلاین', syncing: 'در حال همگام‌سازی', uptodate: 'به‌روز', error: 'خطا',
+};
+/** موجودی قابل فروش سایت: موجودی فیزیکی منهای موجودی اطمینان؛ هرگز منفی نیست. */
+export const sellableQty = (stockQty: number, safetyStock: number): number =>
+  Math.max(0, Math.trunc(stockQty) - Math.max(0, Math.trunc(safetyStock)));
+/** نمایش ماسک‌شدهٔ کلید API؛ خود کلید هرگز به رابط برنمی‌گردد. */
+export const maskApiKey = (key: string | null | undefined): string => {
+  const k = String(key ?? '');
+  if (!k) return '';
+  return k.length <= 4 ? '••••' : '••••••••' + k.slice(-4);
+};
+/** تأخیر تلاش دوباره: نمایی با سقف ۵ دقیقه (۱، ۲، ۴، ۸… ثانیه). */
+export const backoffMs = (attempt: number, baseMs = 1000): number =>
+  Math.min(5 * 60 * 1000, baseMs * 2 ** Math.max(0, Math.min(20, attempt - 1)));
+/**
+ * نشانی پایهٔ API سایت. HTTPS الزامی است؛ HTTP فقط برای localhost
+ * (تست و سرور آزمایشی محلی) پذیرفته می‌شود تا کلید روی شبکهٔ باز نرود.
+ */
+export function normalizeBaseUrl(raw: string): string {
+  const s = String(raw ?? '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  let u: URL;
+  try { u = new URL(s); } catch { throw new Error('نشانی API سایت معتبر نیست؛ مثل https://pazelsalamati.ir'); }
+  const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))
+    throw new Error('نشانی API سایت باید HTTPS باشد (HTTP فقط برای localhost مجاز است)');
+  if (u.username || u.password) throw new Error('نام کاربری و رمز را داخل نشانی نگذارید؛ کلید API جدا وارد می‌شود');
+  return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+export const SYNC_API_KEY_SETTING = 'sync_api_key';
+export const isSecretSetting = (key: string): boolean => key === SYNC_API_KEY_SETTING;

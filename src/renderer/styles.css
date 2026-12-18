@@ -565,3 +565,12 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .cheque-cal-day .dsum{font-size:.78em;line-height:1.5}
 .filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
 .recent-purchases{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+
+/* نشانگر وضعیت همگام‌سازی سایت: غیرفعال/آفلاین/در حال/به‌روز/خطا */
+.sync-dot{border:0;padding:0;cursor:pointer}
+.sync-dot.sync-disabled{background:#9aa7b1;box-shadow:0 0 0 3px rgba(154,167,177,.25)}
+.sync-dot.sync-offline{background:#d9a420;box-shadow:0 0 0 3px rgba(217,164,32,.25)}
+.sync-dot.sync-syncing{background:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.25);animation:sync-pulse 1.1s ease-in-out infinite}
+.sync-dot.sync-uptodate{background:#0a9d6e;box-shadow:0 0 0 3px rgba(10,157,110,.25)}
+.sync-dot.sync-error{background:#d64541;box-shadow:0 0 0 3px rgba(214,69,65,.25)}
+@keyframes sync-pulse{50%{transform:scale(1.35)}}

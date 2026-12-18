@@ -15,6 +15,7 @@ function registerIpc(): void {
     'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
     'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
     'getSetting','setSetting','listSettings','listAuditLog','listSyncEvents','markSyncEvent','siteStockExport',
+    'getSyncSettings','getSyncStatus','saveSyncSettings','testSyncConnection','syncNow','listSiteOrders','convertSiteOrder','dismissSiteOrder',
     'createDraft','updateDraft','deleteDraft','finalizeDraft','voidDocument','listDrafts',
     'addProductBarcode','removeProductBarcode','listProductBarcodes','setSupplierProduct','listSupplierProducts',
     'findProducts','listUnits','createUnit','setProductUnits','listProductUnits','supplierHistory','customerHistory',
@@ -137,6 +138,11 @@ app.whenReady().then(() => {
   // بررسی به‌روزرسانی در شروع، بدون مزاحمت برای کار فروشگاه؛
   // دانلود در پس‌زمینه است و نصب فقط با تأیید کاربر انجام می‌شود.
   setTimeout(() => { void checkForUpdates(); }, 8000);
+  // همگام‌سازی خودکار سایت (فقط اگر در تنظیمات فعال باشد): کمی بعد از شروع و بعد هر دقیقه.
+  // خطا صف را نگه می‌دارد و در نشانگر وضعیت دیده می‌شود؛ کار فروشگاه هیچ‌وقت منتظر شبکه نمی‌ماند.
+  const autoSync = () => { void service.syncNow({ auto: true }).catch(() => { /* وضعیت در تنظیمات دیده می‌شود */ }); };
+  setTimeout(autoSync, 15000);
+  setInterval(autoSync, 60000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
