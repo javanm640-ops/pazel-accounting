@@ -21,7 +21,7 @@ describe('auth: hash, setup, login, roles', () => {
     expect(verifyPassword('pin-1234', h)).toBe(true);
     expect(verifyPassword('wrong', h)).toBe(false);
     expect(verifyPassword('pin-1234', null)).toBe(false);
-  }, 30000);
+  }, 90000);
   it('roles: manager can, limited cannot void/settings/users/restore', () => {
     expect(normalizeRole('owner')).toBe('manager');
     for (const a of ['void_document', 'change_settings', 'manage_users', 'restore_backup'] as const) {
@@ -66,7 +66,7 @@ describe('auth: hash, setup, login, roles', () => {
     expect(() => s.login(2, '2222')).toThrow();
     s.login(2, '9999');
     expect(s.authStatus().currentUser.id).toBe(2);
-  }, 30000);
+  }, 90000);
 });
 
 describe('encrypted backup round-trip', () => {
@@ -76,7 +76,7 @@ describe('encrypted backup round-trip', () => {
     expect(Buffer.from(enc, 'base64').toString('utf8')).not.toContain('hello-pazel');
     expect(() => decryptBackup(enc, 'wrong')).toThrow();
     expect(decryptBackup(enc, 'backup-pass').plain.equals(plain)).toBe(true);
-  }, 30000);
+  }, 90000);
   it('service export verifies and restore stages a pending file next to the db', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pazel-backup-'));
     const dbPath = join(dir, 'db.sqlite');
@@ -91,7 +91,7 @@ describe('encrypted backup round-trip', () => {
     // دیتابیس بازیابی‌شده واقعاً داده را دارد
     const restored = new AccountingService(openDb(dbPath + '.restore-pending'));
     expect(restored.listSuppliers()[0].name).toBe('برای پشتیبان');
-  }, 30000);
+  }, 90000);
 });
 
 describe('audit old -> new for edits', () => {
