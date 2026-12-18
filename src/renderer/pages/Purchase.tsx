@@ -23,6 +23,8 @@ interface PLine {
   qty: number; qtyText: string; // مقدار در واحد انتخابی (عدد/کیلو/بسته)
   priceRials: number; priceText: string;
   unitId?: number; receivedText: string; receivedOpen?: boolean; discountRials: number; vatRateBp: number;
+  // کالای تازه‌ای که همین‌جا و بی‌صدا داخل ردیف ساخته شده؛ قیمت‌های فروشش در بخش بازشدهٔ ردیف تنظیم می‌شود.
+  isNew?: boolean; storePriceText?: string; sitePriceText?: string;
 }
 let keySeq = 0;
 const newKey = () => 'r' + (++keySeq) + '-' + Date.now().toString(36);
@@ -112,7 +114,6 @@ export function PurchasePage({ s }: { s: Store }) {
   const [warnings, setWarnings] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
   const [supplierForm, setSupplierForm] = useState(false);
-  const [productForm, setProductForm] = useState<null | { rowKey: string; name: string; barcode: string }>(null);
   const [confirmDiff, setConfirmDiff] = useState(false);
   const [summary, setSummary] = useState<any>(null);
   const [labelItems, setLabelItems] = useState<any[] | null>(null);
@@ -122,8 +123,8 @@ export function PurchasePage({ s }: { s: Store }) {
   const [past, setPast] = useState<PLine[][]>([]);
   const [future, setFuture] = useState<PLine[][]>([]);
   const [created, setCreated] = useState<Record<number, Product>>({});
-  const refs = useRef<Record<string, { search?: HTMLInputElement | null; qty?: HTMLInputElement | null; price?: HTMLInputElement | null }>>({});
-  const focusReq = useRef<{ key: string; field: 'search' | 'qty' | 'price' } | null>(null);
+  const refs = useRef<Record<string, { search?: HTMLInputElement | null; qty?: HTMLInputElement | null; price?: HTMLInputElement | null; store?: HTMLInputElement | null; site?: HTMLInputElement | null }>>({});
+  const focusReq = useRef<{ key: string; field: 'search' | 'qty' | 'price' | 'store' | 'site' } | null>(null);
   const focusSnapshot = useRef<PLine[] | null>(null);
   const submittedRef = useRef(false);
 
@@ -192,13 +193,13 @@ export function PurchasePage({ s }: { s: Store }) {
   // ----- فوکوس برنامه‌ریزی‌شده بعد از رندر -----
   useEffect(() => {
     const req = focusReq.current;
-    if (!req || productForm || supplierForm) return; // تا پنجره بسته نشده فوکوس را نگه دار
+    if (!req || supplierForm) return; // تا پنجره بسته نشده فوکوس را نگه دار
     const el = refs.current[req.key]?.[req.field];
     if (el) {
       el.focus(); el.select();
       if (document.activeElement === el) focusReq.current = null;
     }
-  }, [lines, productForm, supplierForm]);
+  }, [lines, supplierForm]);
   useEffect(() => { // فوکوس اولیه روی جستجوی ردیف اول
     const first = lines[0];
     if (first) { const el = refs.current[first.key]?.search; el?.focus(); }
@@ -284,7 +285,7 @@ export function PurchasePage({ s }: { s: Store }) {
   function patchLine(key: string, patch: Partial<PLine>) {
     setLines(ls => withTrailing(ls.map(l => l.key === key ? { ...l, ...patch } : l)));
   }
-  function focusField(key: string, field: 'search' | 'qty' | 'price') {
+  function focusField(key: string, field: 'search' | 'qty' | 'price' | 'store' | 'site') {
     focusReq.current = { key, field };
     // بعد از رندر بعدی (مثلاً بسته شدن پنجرهٔ ساخت کالا) فوکوس را بنشان؛
     // اگر همان لحظه نشد، اثر بالا با تغییر lines/productForm دوباره تلاش می‌کند.
@@ -324,17 +325,60 @@ export function PurchasePage({ s }: { s: Store }) {
     patchLine(rowKey, {
       productId: p.id, query: p.name, unitId: def.unitId,
       priceRials: def.priceRials, priceText: fmtInput(def.priceRials),
-      vatRateBp: p.vatRateBp ?? 0,
+      vatRateBp: p.vatRateBp ?? 0, isNew: false,
+      storePriceText: fmtInput(p.storePriceRials), sitePriceText: fmtInput(p.sitePriceRials),
       qty: 1, qtyText: '۱',
     });
     setHighlight(0);
     focusField(rowKey, 'qty');
     void scanned;
   }
-  function openQuickCreate(rowKey: string, query: string) {
-    if (!query.trim()) return;
-    beep('unknown');
-    setProductForm({ rowKey, ...quickCreatePrefill(query) });
+  // کالای ناشناس در فاکتور خرید یعنی کالای جدید؛ سیستم خودش می‌فهمد و بی‌هیچ پیام و پنجره‌ای
+  // همان‌جا داخل ردیف می‌سازدش. قیمت فروش حضوری و سایت در بخش بازشدهٔ همان ردیف تنظیم می‌شود.
+  async function createInlineProduct(rowKey: string, query: string) {
+    const pre = quickCreatePrefill(query);
+    if (!pre.name && !pre.barcode) return;
+    // محافظ تکراری نامحسوس: نام دقیقِ موجود یعنی همان کالا، نه کالای دوم.
+    if (pre.name) {
+      const norm = (x: string) => x.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ');
+      const dup = products.find(x => norm(x.name) === norm(pre.name));
+      if (dup) { pickProduct(rowKey, dup, false); return; }
+    }
+    try {
+      const created = await api().createProduct({
+        name: pre.name || pre.barcode, barcode: pre.barcode || null, unit: 'count',
+        purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2,
+        preferredSupplierId: supplierId || null,
+      });
+      setCreated(c => ({ ...c, [created.id]: created }));
+      beep('ok');
+      patchLine(rowKey, {
+        productId: created.id, query: created.name, isNew: true,
+        qty: 1, qtyText: '۱', priceRials: 0, priceText: '', vatRateBp: 0,
+        storePriceText: '', sitePriceText: '',
+      });
+      setHighlight(0);
+      focusField(rowKey, 'qty');
+    } catch (e: any) {
+      s.toast(e?.message ?? 'ساخت کالا ممکن نشد', 'err');
+    }
+  }
+  // ذخیرهٔ قیمت‌های فروش کالای تازه (و نام/واحد) روی خود کالا، بی‌صدا.
+  async function saveNewProductFields(l: PLine, patch: Partial<PLine> & { name?: string; unit?: string }) {
+    const p = byId(l.productId); if (!p) return;
+    const store = parseTomanToRials(patch.storePriceText ?? l.storePriceText ?? '');
+    const site = parseTomanToRials(patch.sitePriceText ?? l.sitePriceText ?? '');
+    try {
+      const updated = await api().updateProduct(p.id, {
+        name: (patch.name ?? p.name).trim() || p.name, barcode: p.barcode,
+        unit: patch.unit ?? p.unit, storePriceRials: store, sitePriceRials: site,
+        minStock: p.minStock, taxId: p.taxId, vatRateBp: p.vatRateBp, category: p.category,
+        purchasePriceRials: l.priceRials || p.purchasePriceRials,
+        preferredSupplierId: p.preferredSupplierId ?? (supplierId || null),
+        safetyStock: p.safetyStock, priceAlertThresholdBp: p.priceAlertThresholdBp,
+      });
+      setCreated(c => ({ ...c, [updated.id]: updated }));
+    } catch (e: any) { s.toast(e?.message ?? 'ذخیرهٔ قیمت کالا ممکن نشد', 'err'); }
   }
   function onSearchKey(l: PLine, e: React.KeyboardEvent) {
     if (e.nativeEvent.isComposing) return; // تایپ در حال ترکیب را Enter حساب نکن
@@ -350,7 +394,7 @@ export function PurchasePage({ s }: { s: Store }) {
     e.preventDefault();
     const res = resolveSearchEnter(searchable, l.query, highlight, e.shiftKey);
     if (res.action === 'pick') pickProduct(l.key, res.product, true);
-    else if (res.action === 'create') openQuickCreate(l.key, l.query); // کالای جدید: ساخت سریع همان‌جا
+    else if (res.action === 'create') void createInlineProduct(l.key, l.query); // کالای جدید: بی‌صدا داخل همان ردیف ساخته می‌شود
   }
   function applyShorthand(l: PLine, text: string): boolean {
     const sh = parseQtyPriceShorthand(text);
@@ -534,6 +578,7 @@ export function PurchasePage({ s }: { s: Store }) {
     }
     const err = validate();
     if (err) { s.toast(err, 'err'); return; }
+    for (const l of filled.filter(x => x.isNew)) await saveNewProductFields(l, {});
     if (rec.entered && !rec.matched) { setConfirmDiff(true); return; }
     await doSubmit();
   }
@@ -616,7 +661,7 @@ export function PurchasePage({ s }: { s: Store }) {
 
   // ----- میان‌برهای صفحه -----
   function onPageKey(e: React.KeyboardEvent) {
-    if (productForm || supplierForm || labelItems || payAfter || confirmDiff) return; // میان‌بر صفحه داخل پنجره‌ها کار نمی‌کند
+    if (supplierForm || labelItems || payAfter || confirmDiff) return; // میان‌بر صفحه داخل پنجره‌ها کار نمی‌کند
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
@@ -810,9 +855,10 @@ export function PurchasePage({ s }: { s: Store }) {
             const prev = p ? defaultFor(p).prevRials : 0;
             const chg = priceChange(prev, l.priceRials);
             const costPerSale = p ? (l.unitId ? l.priceRials / unitFactor(l) : l.priceRials) : 0;
-            const margin = p ? marginPct(p.storePriceRials, costPerSale) : 0;
+            const margin = p ? marginPct(l.isNew ? parseTomanToRials(l.storePriceText ?? '') || p.storePriceRials : p.storePriceRials, costPerSale) : 0;
             const discrepancy = !!p && l.receivedText.trim() !== '' && receivedBase(l) !== qtyBase(l);
             return (
+              <>
               <tr key={l.key} className={activeRow === l.key ? 'row-active' : ''}>
                 <td style={{ position: 'relative' }}>
                   <input ref={el => { (refs.current[l.key] ??= {}).search = el; }} className="input product-search"
@@ -829,7 +875,7 @@ export function PurchasePage({ s }: { s: Store }) {
                     {l.priceRials > 0 && <span className="narrow-only"> — حاشیه {faPct(margin)}
                       {chg.direction === 'up' ? `، گران‌تر ${faPct(chg.pct)}` : chg.direction === 'down' ? `، ارزان‌تر ${faPct(Math.abs(chg.pct))}` : ''}</span>}
                   </div>}
-                  {activeRow === l.key && !l.productId && l.query.trim() && (
+                  {activeRow === l.key && !l.productId && l.query.trim() && matches.length > 0 && (
                     <div className="suggest-box">
                       {matches.map((m, mi) => (
                         <button key={m.id} className={`suggest-item ${mi === highlight ? 'hl' : ''}`}
@@ -837,13 +883,6 @@ export function PurchasePage({ s }: { s: Store }) {
                           <span>{m.name} <span className="muted">({formatQty(m.stockQty, m.unit)})</span></span>
                           <strong>{defaultFor(m).priceRials ? faMoney(defaultFor(m).priceRials) : 'بدون سابقه'}</strong>
                         </button>))}
-                      <button className={`suggest-item create ${highlight === matches.length ? 'hl' : ''}`}
-                        onMouseDown={e => { e.preventDefault(); openQuickCreate(l.key, l.query); }}>
-                        <span>{matches.length === 0
-                          ? 'کالای جدید است؛ Enter را بزن تا همین‌جا ساخته شود'
-                          : `+ ساخت کالای جدید «${l.query.trim()}» همین‌جا`}</span>
-                        <span className="kbd">{matches.length === 0 ? 'Enter' : 'Shift+Enter'}</span>
-                      </button>
                     </div>)}
                 </td>
                 <td><div className="qty-cell">
@@ -883,7 +922,8 @@ export function PurchasePage({ s }: { s: Store }) {
                     if (e.key !== 'Enter') return;
                     e.preventDefault();
                     applyShorthand(l, l.priceText);
-                    nextRowAfter(l.key); // Enter در آخرین فیلد یعنی ردیف بعد
+                    if (l.isNew) focusField(l.key, 'store'); // کالای تازه: قیمت فروش حضوری و سایت همین ردیف
+                    else nextRowAfter(l.key); // Enter در آخرین فیلد یعنی ردیف بعد
                   }} /></td>
                 <td className="col-change">{p && l.priceRials > 0 ? (
                   <span className="change-cell">
@@ -915,7 +955,35 @@ export function PurchasePage({ s }: { s: Store }) {
                 <td className="num-cell amount-cell"><strong>{faMoney(lineAmount(l))}</strong></td>
                 <td><button className="icon-btn" aria-label="حذف ردیف (Ctrl+Del)" title="حذف ردیف (Ctrl+Del)" onClick={() => deleteRow(l.key)}>
                   <Icon name="trash" size={16} /></button></td>
-              </tr>);
+              </tr>
+              {l.isNew && p && (
+                <tr key={l.key + '-new'} className="new-product-row">
+                  <td colSpan={8}>
+                    <div className="new-product-fields">
+                      <Field label="نام کالا"><input className="input" value={l.query}
+                        onChange={e => patchLine(l.key, { query: e.target.value })}
+                        onBlur={() => void saveNewProductFields(l, { name: l.query })} /></Field>
+                      <Field label="واحد"><select className="input" value={p.unit}
+                        onChange={e => void saveNewProductFields(l, { unit: e.target.value })}>
+                        <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
+                      <Field label="قیمت فروش حضوری (تومان)">
+                        <input ref={el => { (refs.current[l.key] ??= {}).store = el; }} className="input num"
+                          inputMode="decimal" placeholder="اختیاری" value={l.storePriceText ?? ''}
+                          onFocus={() => setActiveRow(l.key)}
+                          onChange={e => { const r = parseTomanToRials(e.target.value); patchLine(l.key, { storePriceText: e.target.value.trim() === '' ? '' : fmtInput(r) }); }}
+                          onBlur={() => void saveNewProductFields(l, {})}
+                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void saveNewProductFields(l, {}); focusField(l.key, 'site'); } }} /></Field>
+                      <Field label="قیمت فروش سایت (تومان)">
+                        <input ref={el => { (refs.current[l.key] ??= {}).site = el; }} className="input num"
+                          inputMode="decimal" placeholder="اختیاری" value={l.sitePriceText ?? ''}
+                          onFocus={() => setActiveRow(l.key)}
+                          onChange={e => { const r = parseTomanToRials(e.target.value); patchLine(l.key, { sitePriceText: e.target.value.trim() === '' ? '' : fmtInput(r) }); }}
+                          onBlur={() => void saveNewProductFields(l, {})}
+                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void saveNewProductFields(l, {}); nextRowAfter(l.key); } }} /></Field>
+                    </div>
+                  </td>
+                </tr>)}
+              </>);
           })}</tbody>
         </table></div>
         {warnings.map(w => <p key={w.productId} style={{ marginTop: 8 }}><Badge kind="bad">
@@ -1037,30 +1105,6 @@ export function PurchasePage({ s }: { s: Store }) {
       {zoom && <Modal wide title="تصویر فاکتور" onClose={() => setZoom(null)}>
         <img src={zoom} alt="تصویر فاکتور" className="attach-zoom" />
       </Modal>}
-      {productForm && <QuickProductForm s={s} prefill={productForm}
-        onClose={() => { setProductForm(null); focusField(productForm.rowKey, 'search'); }}
-        onSaved={(p, price) => {
-          setCreated(c => ({ ...c, [p.id]: p }));
-          const rowKey = productForm.rowKey;
-          const existing = lines.find(l => l.productId === p.id && l.key !== rowKey);
-          if (existing) { // همین کالا در ردیف دیگری هست: مقدارش یکی زیاد، ردیف جاری خالی
-            const qty = existing.qty + 1;
-            patchLine(existing.key, { qty, qtyText: qty.toLocaleString('fa-IR', { maximumFractionDigits: 3 }) });
-            patchLine(rowKey, { query: '' });
-            setProductForm(null);
-            focusField(existing.key, 'qty');
-            return;
-          }
-          const cur = lines.find(l => l.key === rowKey);
-          const qty = cur && cur.qty > 0 ? cur.qty : 1;
-          patchLine(rowKey, {
-            productId: p.id, query: p.name, qty,
-            qtyText: qty.toLocaleString('fa-IR', { maximumFractionDigits: 3 }),
-            priceRials: price, priceText: fmtInput(price), vatRateBp: p.vatRateBp ?? 0,
-          });
-          setProductForm(null);
-          focusField(rowKey, 'qty'); // برگشت به همان ردیف، فوکوس روی مقدار
-        }} />}
       {confirmDiff && <Confirm
         text={`جمع برنامه ${faMoney(total)} با فاکتور کاغذی ${faMoney(rec.paperRials)} اختلاف دارد (${faMoney(Math.abs(rec.diffRials))}). با همین اختلاف ثبت نهایی شود؟`}
         onClose={() => setConfirmDiff(false)} onYes={() => void doSubmit()} />}
@@ -1094,65 +1138,6 @@ export function PurchasePage({ s }: { s: Store }) {
           </div>
         </Modal>)}
     </div>
-  );
-}
-
-// ساخت سریع کالا از داخل ردیف: نام، واحد، قیمت خرید، قیمت فروش؛ بعد به همان ردیف برمی‌گردد.
-function QuickProductForm({ s, prefill, onClose, onSaved }: {
-  s: Store; prefill: { rowKey: string; name: string; barcode: string };
-  onClose: () => void; onSaved: (p: Product, purchasePrice: number) => void;
-}) {
-  const [f, setF] = useState({
-    name: prefill.name, barcode: prefill.barcode, unit: 'count',
-    purchasePriceRials: 0, storePriceRials: 0,
-  });
-  const formRef = useRef<HTMLDivElement>(null);
-  const set = (k: string, v: any) => setF(prev => ({ ...prev, [k]: v }));
-  async function save() {
-    if (!f.name.trim()) return;
-    const created = await s.act(() => api().createProduct({
-      name: f.name.trim(), barcode: f.barcode.trim() || null, unit: f.unit,
-      purchasePriceRials: f.purchasePriceRials,
-      storePriceRials: f.storePriceRials, sitePriceRials: f.storePriceRials, minStock: 2,
-    }), 'کالا ثبت شد و به همان ردیف برگشت');
-    if (created) onSaved(created, f.purchasePriceRials);
-  }
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const els = Array.from(formRef.current?.querySelectorAll<HTMLElement>('input, select') ?? []);
-    const idx = els.indexOf(e.target as HTMLElement);
-    if (idx >= 0 && idx < els.length - 1) els[idx + 1].focus();
-    else void save();
-  }
-  return (
-    <Modal title="کالای جدید — ساخت سریع داخل فاکتور خرید" onClose={onClose}>
-      <div ref={formRef} onKeyDown={onKeyDown} style={{ display: 'grid', gap: 12 }}>
-        <p className="muted" style={{ margin: 0 }}>
-          این کالا قبلاً در سیستم نبود؛ همین‌جا ساخته می‌شود و به همان ردیف فاکتور برمی‌گردد.
-          {prefill.barcode ? ' بارکدی که اسکن کردی از قبل پر شده؛ فقط نامش را بنویس.' : ' نامی که تایپ کردی از قبل پر شده است.'}
-        </p>
-        <Field label="نام کالا *"><input className="input" autoFocus value={f.name}
-          onChange={e => set('name', e.target.value)} placeholder="نام کالا" /></Field>
-        <div className="row">
-          <Field label="واحد"><select className="input" value={f.unit} onChange={e => set('unit', e.target.value)}>
-            <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
-          <Field label="بارکد"><input className="input num" value={f.barcode}
-            onChange={e => set('barcode', e.target.value)} placeholder="بارکد روی کالا" /></Field>
-        </div>
-        <div className="row">
-          <Field label="قیمت خرید (تومان)"><MoneyInput value={f.purchasePriceRials}
-            onChange={v => set('purchasePriceRials', v)} /></Field>
-          <Field label="قیمت فروش فروشگاه (تومان)"><MoneyInput value={f.storePriceRials}
-            onChange={v => set('storePriceRials', v)} /></Field>
-        </div>
-        <div className="row end">
-          <span className="muted" style={{ marginInlineEnd: 'auto' }}>Enter یعنی فیلد بعدی؛ آخرش کالا به همان ردیف برمی‌گردد.</span>
-          <button className="btn ghost" onClick={onClose}>انصراف</button>
-          <button className="btn primary" disabled={!f.name.trim()} onClick={() => void save()}>ثبت کالا و برگشت به ردیف</button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

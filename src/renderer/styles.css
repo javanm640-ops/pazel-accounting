@@ -574,3 +574,6 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .sync-dot.sync-uptodate{background:#0a9d6e;box-shadow:0 0 0 3px rgba(10,157,110,.25)}
 .sync-dot.sync-error{background:#d64541;box-shadow:0 0 0 3px rgba(214,69,65,.25)}
 @keyframes sync-pulse{50%{transform:scale(1.35)}}
+.new-product-row td{background:rgba(16,169,130,.07);border-top:none}
+.new-product-fields{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;align-items:end}
+@media (max-width:900px){.new-product-fields{grid-template-columns:1fr 1fr}}
