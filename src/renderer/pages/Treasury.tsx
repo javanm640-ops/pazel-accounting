@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
+import { versionLabel } from '../buildInfo';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
@@ -247,12 +248,12 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
           ورود با رمز، سطوح دسترسی ریز و تاریخچهٔ فعالیت کاربران در فاز بعد اضافه می‌شود؛ فعلاً هر دو صاحب کار دسترسی کامل دارند.</p>
       </Card>
       <Card title="امنیت و وضعیت برنامه" icon="shield">
-        <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{version}</strong></div>
+        <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>
         <div className="summary-line"><span>حالت کار</span><strong>آفلاین‌اول روی همین کامپیوتر</strong></div>
         <div className="summary-line"><span>همگام‌سازی سایت</span><strong>صف رویداد آماده؛ اتصال واقعی فاز بعد</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
         <div className="summary-line"><span>بکاپ رمزشده</span><strong>در فاز بعد</strong></div>
-        <div style={{ marginTop: 14 }}><UpdateCard state={updateState} /></div>
+        <div style={{ marginTop: 14 }}><UpdateCard state={updateState} currentVersion={version} /></div>
         <p className="muted" style={{ marginTop: 12 }}>
           میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور،
           {' '}<span className="kbd">Ctrl+K</span> جست‌وجوی سراسری، <span className="kbd">Esc</span> بستن پنجره‌ها.</p>

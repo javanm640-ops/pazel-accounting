@@ -9,7 +9,7 @@ import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
 import { AllocationCard, ChequesFullPage, RemindersCard, ReportsExtra, SettingsExtra } from './pages/Modules';
 import { toShamsi } from '../shared/format';
-import pkg from '../../package.json';
+import { APP_VERSION, versionLabel } from './buildInfo';
 import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 
@@ -220,7 +220,7 @@ export default function App() {
           </div>
         ))}
         </nav>
-        <div className="side-foot">نسخهٔ {pkg.version}<br />آفلاین‌اول — داده روی همین کامپیوتر</div>
+        <div className="side-foot">{versionLabel()}<br />آفلاین‌اول — داده روی همین کامپیوتر</div>
       </aside>
 
       <div className="main">
@@ -259,7 +259,7 @@ export default function App() {
         </header>
 
 
-        <UpdateBanner state={updateState} />
+        <UpdateBanner state={updateState} currentVersion={APP_VERSION} />
         <main className="content" key={page}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
@@ -275,7 +275,7 @@ export default function App() {
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <><Reports s={store} /><ReportsExtra s={store} /></>
-            : <><SettingsPage s={store} version={pkg.version} updateState={updateState} /><SettingsExtra s={store} /></>}
+            : <><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
         </main>
       </div>
 
