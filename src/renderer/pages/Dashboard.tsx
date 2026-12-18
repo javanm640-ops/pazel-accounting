@@ -63,16 +63,6 @@ export function Dashboard({ s }: { s: Store }) {
             ]} />
         </Card>
       </div>
-      <Card title="دسترسی سریع" icon="dashboard">
-        <div className="quick">
-          <button onClick={() => s.go('sale')}><Icon name="cart" size={26} />فاکتور فروش<span className="kbd">F2</span></button>
-          <button onClick={() => s.go('purchase')}><Icon name="buy" size={26} />فاکتور خرید</button>
-          <button onClick={() => s.go('products')}><Icon name="box" size={26} />کالاها و انبار</button>
-          <button onClick={() => s.go('cheques')}><Icon name="cheque" size={26} />چک‌ها</button>
-          <button onClick={() => s.go('reports')}><Icon name="chart" size={26} />گزارش‌ها</button>
-        </div>
-        <p className="muted" style={{ marginTop: 14 }}>سفارش‌های اینترنتی جدید پس از فعال شدن همگام‌سازی سایت اینجا نمایش داده می‌شوند.</p>
-      </Card>
     </div>
   );
 }
