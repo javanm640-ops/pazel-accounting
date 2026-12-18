@@ -198,6 +198,22 @@ export default function App() {
       </aside>
 
       <div className="main">
+        <nav className="glass shortcut-strip" aria-label="میان‌برهای برنامه">
+          {([
+            ['sale', 'فروش جدید', 'cart', 'F2'],
+            ['purchase', 'خرید جدید', 'buy', 'F3'],
+            ['new-product', 'کالا جدید', 'box', 'F4'],
+            ['new-customer', 'مشتری جدید', 'users', 'F5'],
+            ['receipt', 'دریافت', 'cash', 'F6'],
+            ['payment', 'پرداخت', 'wallet', 'F7'],
+            ['cheques', 'چک‌ها', 'cheque', 'F8'],
+            ['reports', 'گزارش‌ها', 'chart', 'F10'],
+            ['update', 'بررسی به‌روزرسانی', 'refresh', 'F12'],
+          ] as const).map(([type, label, icon, key]) => (
+            <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
+              <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
+            </button>))}
+        </nav>
         <header className="glass topbar">
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
           <h2>{TITLES[page]}</h2>
@@ -217,22 +233,6 @@ export default function App() {
         </header>
 
 
-        <nav className="glass shortcut-strip" aria-label="میان‌برهای برنامه">
-          {([
-            ['sale', 'فروش جدید', 'cart', 'F2'],
-            ['purchase', 'خرید جدید', 'buy', 'F3'],
-            ['new-product', 'کالا جدید', 'box', 'F4'],
-            ['new-customer', 'مشتری جدید', 'users', 'F5'],
-            ['receipt', 'دریافت', 'cash', 'F6'],
-            ['payment', 'پرداخت', 'wallet', 'F7'],
-            ['cheques', 'چک‌ها', 'cheque', 'F8'],
-            ['reports', 'گزارش‌ها', 'chart', 'F10'],
-            ['update', 'بررسی به‌روزرسانی', 'refresh', 'F12'],
-          ] as const).map(([type, label, icon, key]) => (
-            <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
-              <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
-            </button>))}
-        </nav>
         <UpdateBanner state={updateState} />
         <main className="content" key={page}>
           {loading || !store ? (
