@@ -38,7 +38,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const matches = useMemo(() => {
     const q = query.trim();
     if (!q) return [];
-    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q))).slice(0, 8);
+    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q))).slice(0, 8);
   }, [query, s.products]);
 
   function addProduct(p: Product) {
@@ -51,7 +51,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   }
   function onSearchKey(e: React.KeyboardEvent) {
     if (e.key !== 'Enter') return;
-    const exact = s.products.find(p => p.barcode && p.barcode === query.trim());
+    const exact = s.products.find(p => (p.barcode && p.barcode === query.trim()) || (p.barcodes ?? []).includes(query.trim()));
     if (exact) addProduct(exact);
     else if (matches.length === 1) addProduct(matches[0]);
   }
@@ -242,15 +242,33 @@ function QuickProductForm({ s, prefill, categories, onClose, onSaved }: {
   );
 }
 
+function DataTableMini({ doc }: { doc: any }) {
+  return <div className="table-wrap"><table className="table">
+    <thead><tr><th>کالا</th><th>دریافتی</th><th>مبلغ</th></tr></thead>
+    <tbody>{(doc.lines ?? []).map((l: any) => <tr key={l.id}><td>{l.product_name}</td>
+      <td>{formatQty(l.received_qty ?? l.qty, l.unit)}</td><td>{faMoney(l.net_rials)}</td></tr>)}</tbody>
+  </table><p><strong>جمع سند: {faMoney(doc.total_rials)}</strong>{doc.vat_rials ? ` — مالیات: ${faMoney(doc.vat_rials)}` : ''}</p></div>;
+}
+
 export function PurchasePage({ s }: { s: Store }) {
   const [supplierId, setSupplierId] = useState(0);
-  const [lines, setLines] = useState<{ productId: number; qty: number; unitPrice: number }[]>([]);
+  const [lines, setLines] = useState<{ productId: number; qty: number; unitPrice: number; receivedQty?: number; discount?: number; supplierCode?: string }[]>([]);
   const [freight, setFreight] = useState(0);
   const [paid, setPaid] = useState(0);
   const [method, setMethod] = useState('card_to_card');
-  const [cheque, setCheque] = useState({ number: '', amount: 0, due: '', bankId: 1 });
+  const [cheque, setCheque] = useState({ number: '', amount: 0, due: '', bankId: 1, sayad: '' });
   const [useCheque, setUseCheque] = useState(false);
   const [query, setQuery] = useState('');
+  const [header, setHeader] = useState({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', dueDate: '', discount: 0, attachment: '' });
+  const [warnings, setWarnings] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const [lastPurchase, setLastPurchase] = useState<any>(null);
+  useEffect(() => { api().listDrafts().then(setDrafts).catch(() => {}); }, [s.documents]);
+  useEffect(() => {
+    if (!lines.length) { setWarnings([]); return; }
+    api().checkPurchasePrices(lines.map(l => ({ productId: l.productId, qty: l.qty, unitPriceRials: l.unitPrice })))
+      .then((w: any[]) => setWarnings(w.filter(x => x.warn))).catch(() => setWarnings([]));
+  }, [lines]);
   const [supplierForm, setSupplierForm] = useState(false);
   const [productForm, setProductForm] = useState<null | { name: string; barcode: string }>(null);
   const [focusLine, setFocusLine] = useState<number | null>(null);
@@ -265,15 +283,15 @@ export function PurchasePage({ s }: { s: Store }) {
   }, [focusLine, lines]);
 
   const byId = (id: number) => s.products.find(p => p.id === id)!;
-  const gross = lines.reduce((a, l) => a + lineAmountRials(l.qty, l.unitPrice, byId(l.productId).unit), 0);
-  const total = gross + freight;
+  const gross = lines.reduce((a, l) => a + lineAmountRials(l.receivedQty ?? l.qty, l.unitPrice, byId(l.productId).unit) - (l.discount ?? 0), 0);
+  const total = gross - header.discount + freight;
   const credit = total - paid - (useCheque ? cheque.amount : 0);
   const supplier = s.suppliers.find(x => x.id === supplierId);
   const categories = useMemo(() => Array.from(new Set(s.products.map(p => p.category).filter(Boolean) as string[])), [s.products]);
   const matches = useMemo(() => {
     const q = query.trim();
     if (!q) return [];
-    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q))).slice(0, 8);
+    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q))).slice(0, 8);
   }, [query, s.products]);
 
   function defaultPrice(p: Product) {
@@ -300,7 +318,7 @@ export function PurchasePage({ s }: { s: Store }) {
   }
   function onSearchKey(e: React.KeyboardEvent) {
     if (e.key !== 'Enter') return;
-    const exact = s.products.find(p => p.barcode && p.barcode === query.trim());
+    const exact = s.products.find(p => (p.barcode && p.barcode === query.trim()) || (p.barcodes ?? []).includes(query.trim()));
     if (exact) addLine(exact, defaultPrice(exact));
     else if (matches.length === 1) addLine(matches[0], defaultPrice(matches[0]));
     else if (query.trim()) openProductForm(); // کالای تازه: همان‌جا تعریفش کن
@@ -331,6 +349,30 @@ export function PurchasePage({ s }: { s: Store }) {
           {supplier.contact_name ? ` — رابط: ${supplier.contact_name}` : ''}
           {` — شرایط پرداخت: ${supplier.payment_terms === 'credit' ? 'نسیه' : supplier.payment_terms === 'cheque' ? 'چک' : 'نقدی'}${supplier.payment_term_days ? ` (${supplier.payment_term_days} روزه)` : ''}`}
         </p>}
+        <div className="row" style={{ marginTop: 12 }}>
+          <Field label="شماره فاکتور تأمین‌کننده"><input className="input num" value={header.supplierInvoiceNo}
+            onChange={e => setHeader({ ...header, supplierInvoiceNo: e.target.value })} placeholder="یکتا برای هر تأمین‌کننده" /></Field>
+          <Field label="تاریخ فاکتور"><input className="input" type="date" value={header.invoiceDate}
+            onChange={e => setHeader({ ...header, invoiceDate: e.target.value })} /></Field>
+          <Field label="تاریخ دریافت کالا"><input className="input" type="date" value={header.receivedDate}
+            onChange={e => setHeader({ ...header, receivedDate: e.target.value })} /></Field>
+          <Field label="سررسید پرداخت"><input className="input" type="date" value={header.dueDate}
+            onChange={e => setHeader({ ...header, dueDate: e.target.value })} /></Field>
+        </div>
+        <div className="row" style={{ marginTop: 10 }}>
+          <Field label="تخفیف کلی خرید (تومان)"><MoneyInput value={header.discount}
+            onChange={v => setHeader({ ...header, discount: v })} /></Field>
+          <Field label="تصویر فاکتور (پیوست)"><input className="input" type="file" accept="image/*,.pdf"
+            onChange={e => setHeader({ ...header, attachment: (e.target.files?.[0] as any)?.path ?? e.target.files?.[0]?.name ?? '' })} /></Field>
+          {header.attachment && <span className="chip">{header.attachment}</span>}
+        </div>
+        {drafts.length > 0 && <div className="alert-strip" style={{ marginTop: 12 }}>
+          <Icon name="alert" size={17} /><span>{drafts.length} پیش‌نویس ثبت‌نشده دارید.</span>
+          {drafts.slice(0, 3).map(d => <span key={d.id} className="row">
+            <button className="btn ghost" onClick={() => void s.act(() => api().finalizeDraft(d.id), 'پیش‌نویس نهایی شد')}>نهایی کردن پیش‌نویس {d.doc_number}</button>
+            <button className="btn ghost danger" onClick={() => void s.act(() => api().deleteDraft(d.id), 'پیش‌نویس حذف شد')}>حذف</button>
+          </span>)}
+        </div>}
         <div className="row" style={{ marginTop: 14 }}>
           <div className="search-box" style={{ flex: 1 }}>
             <Icon name="barcode" size={18} />
@@ -353,7 +395,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <p className="muted" style={{ marginTop: 10 }}>این کالا در سیستم نیست؛ Enter بزنید تا همان‌جا تعریفش کنید.</p>)}
         {lines.length === 0 ? <Empty text="کالایی به فاکتور خرید اضافه نشده است؛ بارکد بزنید یا کالای جدید بسازید" /> : (
           <div className="table-wrap" style={{ marginTop: 14 }}><table className="table">
-            <thead><tr><th>کالا</th><th>مقدار</th><th>قیمت خرید واحد/کیلو (تومان)</th><th>مبلغ</th><th></th></tr></thead>
+            <thead><tr><th>کالا</th><th>مقدار فاکتور</th><th>دریافتی واقعی</th><th>قیمت خرید واحد/کیلو (تومان)</th><th>تخفیف ردیف</th><th>مبلغ</th><th></th></tr></thead>
             <tbody>{lines.map((l, i) => {
               const p = byId(l.productId);
               return <tr key={l.productId}><td>{p.name}
@@ -365,12 +407,18 @@ export function PurchasePage({ s }: { s: Store }) {
                       ? { ...x, qty: Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); priceRefs.current[i]?.focus(); priceRefs.current[i]?.select(); } }} />
                   <span className="muted">{p.unit === 'weight' ? 'کیلو' : 'عدد'}</span></div></td>
+                <td><input className="input num" style={{ width: 84 }} placeholder="همان مقدار"
+                  value={l.receivedQty === undefined ? '' : String(p.unit === 'weight' ? l.receivedQty / 1000 : l.receivedQty)}
+                  onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, receivedQty: e.target.value === '' ? undefined : Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))} /></td>
                 <td style={{ minWidth: 170 }}>
                   <input ref={el => { priceRefs.current[i] = el; }} className="input num" inputMode="numeric"
                     value={fmtInput(l.unitPrice)} placeholder="قیمت خرید (تومان)"
                     onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitPrice: parseTomanToRials(e.target.value) } : x))}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchRef.current?.focus(); } }} /></td>
-                <td className="num-cell"><strong>{faMoney(lineAmountRials(l.qty, l.unitPrice, p.unit))}</strong></td>
+                <td style={{ minWidth: 120 }}><MoneyInput value={l.discount ?? 0}
+                  onChange={v => setLines(ls => ls.map((x, j) => j === i ? { ...x, discount: v } : x))} /></td>
+                <td className="num-cell"><strong>{faMoney(lineAmountRials(l.receivedQty ?? l.qty, l.unitPrice, p.unit) - (l.discount ?? 0))}</strong>
+                  {l.receivedQty !== undefined && l.receivedQty !== l.qty && <div><Badge kind="bad">مغایرت دریافتی</Badge></div>}</td>
                 <td><button className="icon-btn" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}><Icon name="trash" size={16} /></button></td>
               </tr>;
             })}</tbody></table></div>)}
@@ -384,7 +432,11 @@ export function PurchasePage({ s }: { s: Store }) {
         </p>
       </Card>
       <Card title="پرداخت خرید" icon="wallet">
-        <div className="summary-line"><span>جمع اقلام</span><strong>{faMoney(gross)}</strong></div>
+{warnings.map(w => <p key={w.productId} style={{ marginBottom: 8 }}><Badge kind="bad">
+          هشدار افزایش قیمت {w.name}: {(w.riseBp / 100).toFixed(1)}٪ — حاشیه سود فروشگاه {(w.storeMarginBp / 100).toFixed(1)}٪
+        </Badge></p>)}
+        <div className="summary-line"><span>جمع اقلام پس از تخفیف ردیف</span><strong>{faMoney(gross)}</strong></div>
+        <div className="summary-line"><span>تخفیف کلی</span><strong>{faMoney(header.discount)}</strong></div>
         <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(freight)}</strong></div>
         <div className="total-bar" style={{ margin: '14px 0' }}><span>مبلغ کل خرید</span><span>{faMoney(total)}</span></div>
         <Field label="روش پرداخت">
@@ -401,20 +453,43 @@ export function PurchasePage({ s }: { s: Store }) {
           <Field label="شماره چک"><input className="input num" value={cheque.number} onChange={e => setCheque({ ...cheque, number: e.target.value })} /></Field>
           <Field label="مبلغ چک (تومان)"><MoneyInput value={cheque.amount} onChange={v => setCheque({ ...cheque, amount: v })} /></Field>
           <Field label="تاریخ سررسید"><input className="input" type="date" value={cheque.due} onChange={e => setCheque({ ...cheque, due: e.target.value })} /></Field>
+          <Field label="شناسه صیادی (۱۶ رقم)"><input className="input num" value={cheque.sayad} onChange={e => setCheque({ ...cheque, sayad: e.target.value })} /></Field>
         </div>}
         {credit > 0 && <p style={{ marginTop: 12 }}><Badge kind="warn">مانده بدهی به تأمین‌کننده: {faMoney(credit)}</Badge></p>}
         {credit < 0 && <p style={{ marginTop: 12 }}><Badge kind="bad">پرداخت و چک از مبلغ خرید بیشتر است</Badge></p>}
         <button className="btn primary big" style={{ marginTop: 16 }}
           disabled={!supplierId || !lines.length || credit < 0 || lines.some(l => l.unitPrice <= 0 || l.qty <= 0)}
           onClick={async () => {
-            const id = await s.act(() => api().postPurchase({
+            const payload = {
               supplierId, freightRials: freight,
-              lines: lines.map(l => ({ productId: l.productId, qty: l.qty, unitPriceRials: l.unitPrice })),
+              supplierInvoiceNo: header.supplierInvoiceNo.trim() || undefined,
+              invoiceDateIso: header.invoiceDate || undefined, receivedDateIso: header.receivedDate || undefined,
+              dueDateIso: header.dueDate || undefined, discountAmountRials: header.discount,
+              attachmentPath: header.attachment || undefined,
+              lines: lines.map(l => ({ productId: l.productId, qty: l.qty, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
               payments: paid > 0 ? [{ method, amountRials: paid }] : [],
-              cheque: useCheque ? { bankAccountId: cheque.bankId, chequeNumber: cheque.number, dueDateIso: cheque.due, amountRials: cheque.amount } : undefined,
-            }), 'فاکتور خرید ثبت شد');
-            if (id) { setLines([]); setFreight(0); setPaid(0); setUseCheque(false); searchRef.current?.focus(); }
+              cheque: useCheque ? { bankAccountId: cheque.bankId, chequeNumber: cheque.number, dueDateIso: cheque.due, amountRials: cheque.amount, sayadId: cheque.sayad || undefined } : undefined,
+            };
+            const id = await s.act(() => api().postPurchase(payload), 'فاکتور خرید ثبت شد');
+            if (id) {
+              setLastPurchase(await api().getDocument(id));
+              setLines([]); setFreight(0); setPaid(0); setUseCheque(false);
+              setHeader({ supplierInvoiceNo: '', invoiceDate: '', receivedDate: '', dueDate: '', discount: 0, attachment: '' });
+              searchRef.current?.focus();
+            }
           }}><Icon name="check" size={20} />ثبت خرید</button>
+        <button className="btn big" style={{ marginTop: 10 }} disabled={!supplierId || !lines.length}
+          onClick={() => void s.act(() => api().createDraft('purchase', {
+            supplierId, freightRials: freight, supplierInvoiceNo: header.supplierInvoiceNo.trim() || undefined,
+            discountAmountRials: header.discount,
+            lines: lines.map(l => ({ productId: l.productId, qty: l.qty, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
+          }), 'پیش‌نویس ذخیره شد؛ اثر موجودی و حساب ندارد')}>
+          ذخیره پیش‌نویس</button>
+        {lastPurchase && <div style={{ marginTop: 14 }}>
+          <h4>رسید دریافت کالا — سند {lastPurchase.doc_number}</h4>
+          <DataTableMini doc={lastPurchase} />
+          <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ رسید دریافت</button>
+        </div>}
       </Card>
       {supplierForm && <PartyForm s={s} kind="supplier" onClose={() => setSupplierForm(false)}
         onSaved={id => { setSupplierId(id); setTimeout(() => searchRef.current?.focus(), 50); }} />}

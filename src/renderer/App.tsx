@@ -5,7 +5,8 @@ import { Dashboard, Reports } from './pages/Dashboard';
 import { PurchasePage, ReceiptPreview, SalePage } from './pages/Sale';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
-import { ChequesPage, LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
+import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
+import { ChequesFullPage, RemindersCard, ReportsExtra, SettingsExtra } from './pages/Modules';
 import { toShamsi } from '../shared/format';
 import pkg from '../../package.json';
 import logo from './logo.png';
@@ -161,7 +162,7 @@ export default function App() {
   const store: Store | null = data ? { ...data, refresh, toast, act, go: setPage } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
   const searchResults = gq.trim() && data
-    ? data.products.filter((p: any) => p.name.includes(gq.trim()) || (p.barcode ?? '').includes(gq.trim())).slice(0, 8)
+    ? data.products.filter((p: any) => p.name.includes(gq.trim()) || (p.barcode ?? '').includes(gq.trim()) || (p.barcodes ?? []).some((b: string) => b.includes(gq.trim()))).slice(0, 8)
     : [];
 
   return (
@@ -251,7 +252,7 @@ export default function App() {
         <main className="content" key={page}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
-          ) : page === 'dashboard' ? <Dashboard s={store} />
+          ) : page === 'dashboard' ? <><RemindersCard s={store} /><Dashboard s={store} /></>
             : page === 'sale' ? <SalePage s={store} onDoc={d => { setLastDoc(d); setShowPrint(true); }} />
             : page === 'purchase' ? <PurchasePage s={store} />
             : page === 'sales-return' ? <ReturnPage s={store} kind="sale" />
@@ -260,10 +261,10 @@ export default function App() {
             : page === 'warehouse' ? <ProductsPage s={store} warehouseOnly intent={intent} />
             : page === 'parties' ? <PartiesPage s={store} intent={intent} />
             : page === 'payments' ? <PaymentsPage s={store} intent={intent} />
-            : page === 'cheques' ? <ChequesPage s={store} intent={intent} />
+            : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
-            : page === 'reports' ? <Reports s={store} />
-            : <SettingsPage s={store} version={pkg.version} updateState={updateState} />}
+            : page === 'reports' ? <><Reports s={store} /><ReportsExtra s={store} /></>
+            : <><SettingsPage s={store} version={pkg.version} updateState={updateState} /><SettingsExtra s={store} /></>}
         </main>
       </div>
 

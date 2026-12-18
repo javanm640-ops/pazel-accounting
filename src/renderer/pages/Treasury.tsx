@@ -138,7 +138,7 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
           <div className="row">
             <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
             <Field label="روش"><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>
-              <option value="cash">نقدی</option><option value="card_reader">کارتخوان</option><option value="card_to_card">کارت‌به‌کارت</option>
+              <option value="cash">نقدی</option><option value="card_reader">کارتخوان</option><option value="card_to_card">کارت‌به‌کارت</option><option value="offset">تهاتر / تخفیف تسویه</option>
             </select></Field>
           </div>
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
@@ -249,7 +249,7 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
       <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{version}</strong></div>
         <div className="summary-line"><span>حالت کار</span><strong>آفلاین‌اول روی همین کامپیوتر</strong></div>
-        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>هنوز فعال نشده (فاز بعد)</strong></div>
+        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>صف رویداد آماده؛ اتصال واقعی فاز بعد</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
         <div className="summary-line"><span>بکاپ رمزشده</span><strong>در فاز بعد</strong></div>
         <div style={{ marginTop: 14 }}><UpdateCard state={updateState} /></div>

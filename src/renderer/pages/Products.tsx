@@ -5,13 +5,16 @@ import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
 import { PartyForm } from './PartyForm';
 
-const emptyForm = { name: '', barcode: '', unit: 'count', category: '', purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2 };
+const emptyForm = { name: '', barcode: '', barcodes: '', unit: 'count', category: '', purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2, vatPercent: 0, taxId: '', preferredSupplierId: 0, safetyStock: 0 };
 
 function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onClose: () => void }) {
   const [f, setF] = useState(initial ? {
     name: initial.name, barcode: initial.barcode ?? '', unit: initial.unit,
     category: initial.category ?? '', purchasePriceRials: initial.purchasePriceRials ?? 0,
     storePriceRials: initial.storePriceRials, sitePriceRials: initial.sitePriceRials, minStock: initial.minStock,
+    barcodes: (initial.barcodes ?? []).filter(b => b !== initial.barcode).join('، '),
+    vatPercent: (initial.vatRateBp ?? 0) / 100, taxId: initial.taxId ?? '',
+    preferredSupplierId: initial.preferredSupplierId ?? 0, safetyStock: initial.safetyStock ?? 0,
   } : emptyForm);
   return (
     <Modal title={initial ? 'ویرایش کالا' : 'افزودن کالا'} onClose={onClose}>
@@ -32,10 +35,29 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
           <Field label="حداقل موجودی هشدار"><input className="input num" type="number" value={f.minStock}
             onChange={e => setF({ ...f, minStock: +e.target.value })} /></Field>
         </div>
+        <div className="row">
+          <Field label="بارکدهای دیگر (با ویرگول جدا کنید)"><input className="input num" value={f.barcodes}
+            onChange={e => setF({ ...f, barcodes: e.target.value })} placeholder="بارکد دوم، سوم…" /></Field>
+          <Field label="نرخ مالیات بر ارزش افزوده (درصد؛ صفر یعنی معاف)"><input className="input num" type="number" value={f.vatPercent}
+            onChange={e => setF({ ...f, vatPercent: +e.target.value })} /></Field>
+          <Field label="شناسه مالیاتی کالا (مودیان)"><input className="input num" value={f.taxId}
+            onChange={e => setF({ ...f, taxId: e.target.value })} /></Field>
+        </div>
+        <div className="row">
+          <Field label="تأمین‌کننده ترجیحی"><select className="input" value={f.preferredSupplierId}
+            onChange={e => setF({ ...f, preferredSupplierId: +e.target.value })}>
+            <option value={0}>ندارد</option>{s.suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="موجودی اطمینان سایت (واحد پایه)"><input className="input num" type="number" value={f.safetyStock}
+            onChange={e => setF({ ...f, safetyStock: +e.target.value })} /></Field>
+        </div>
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>انصراف</button>
           <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
-            const payload = { ...f, barcode: f.barcode || null, category: f.category.trim() || null };
+            const { barcodes, vatPercent, preferredSupplierId, ...rest } = f;
+            const payload = { ...rest, barcode: f.barcode || null, category: f.category.trim() || null,
+              barcodes: barcodes.split(/[،,]/).map(x => x.trim()).filter(Boolean),
+              vatRateBp: Math.round(vatPercent * 100), taxId: f.taxId.trim() || null,
+              preferredSupplierId: preferredSupplierId || null };
             const ok = await s.act(() => initial ? api().updateProduct(initial.id, payload) : api().createProduct(payload),
               initial ? 'کالا ویرایش شد' : 'کالا ثبت شد');
             if (ok !== undefined) onClose();
@@ -54,7 +76,7 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
   useEffect(() => { if (intent?.type === 'new-product') setForm({}); else if (intent?.type === 'low-stock') setFilter('low'); else if (intent?.type === 'all-stock') setFilter('all'); }, [intent]);
   const rows = useMemo(() => s.products.filter(p =>
     (filter === 'all' || (filter === 'low' ? isLow(p) : p.unit === filter)) &&
-    (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()))), [s.products, q, filter]);
+    (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()) || (p.barcodes ?? []).some(b => b.includes(q.trim())))), [s.products, q, filter]);
   return (
     <Card title={warehouseOnly ? 'مدیریت موجودی و انبار' : 'مدیریت کالا و انبار'} icon="warehouse"
       action={<div className="row">
@@ -65,7 +87,7 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={17} />افزودن کالا</button>
       </div>}>
       <div className="row" style={{ marginBottom: 14 }}>
-        <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو در کالاها با نام یا بارکد…" />
+        <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا هر بارکد…" />
         <div className="tabs">
           {([['all', 'همه'], ['low', 'کم‌موجودی'], ['weight', 'وزنی'], ['count', 'عددی']] as const).map(([k, l]) =>
             <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}
