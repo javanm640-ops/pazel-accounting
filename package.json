@@ -5,12 +5,12 @@
   },
   "description": "Offline-first accounting and inventory for Pazel Salamati (Electron + React + TypeScript + SQLite)",
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^24.19.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^3.2.7"
@@ -58,7 +58,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false,
+      "signExecutable": false,
       "artifactName": "PazelAccounting-Setup-${version}.${ext}"
     },
     "nsis": {
@@ -73,5 +73,8 @@
       ],
       "deleteAppDataOnUninstall": false
     }
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

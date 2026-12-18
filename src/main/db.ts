@@ -1,4 +1,4 @@
-// SQLite via Node's built-in node:sqlite (Node 22.5+ / Electron 33+). No native addon to rebuild for Windows.
+// SQLite via Node's built-in node:sqlite (Node 24 / Electron 40+ (bundled Node 24)). No native addon to rebuild for Windows.
 import { DatabaseSync } from 'node:sqlite';
 
 export type Db = DatabaseSync;

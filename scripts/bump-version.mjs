@@ -31,7 +31,8 @@ console.log(`نسخه: ${next}`);
 try {
   const root = new URL('..', import.meta.url).pathname;
   execSync('git rev-parse --is-inside-work-tree', { cwd: root, stdio: 'pipe' });
-  execSync('git add package.json CHANGELOG.md', { cwd: root });
+  execSync('npm install --package-lock-only --ignore-scripts', { cwd: root, stdio: 'pipe' });
+  execSync('git add package.json package-lock.json CHANGELOG.md', { cwd: root });
   execSync(`git commit -m "release: v${next}"`, { cwd: root });
   execSync(`git tag -a v${next} -m "نسخهٔ ${next}"`, { cwd: root });
   console.log(`کامیت و تگ v${next} ساخته شد. برای انتشار: git push && git push --tags`);
