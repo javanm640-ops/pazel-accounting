@@ -115,7 +115,7 @@ export function PartyForm({ s, kind, initial, onClose, onSaved }: {
           <Field label="مهلت پرداخت (روز)"><input className="input num" inputMode="numeric"
             value={f.paymentTermDays || ''} placeholder="۰"
             onChange={e => set('paymentTermDays', Math.max(0, Math.round(parseNum(e.target.value))))} /></Field>
-          <Field label={isSupplier ? 'سقف اعتبار خرید (ریال)' : 'سقف اعتبار نسیه (ریال)'}>
+          <Field label={isSupplier ? 'سقف اعتبار خرید (تومان)' : 'سقف اعتبار نسیه (تومان)'}>
             <MoneyInput value={f.creditLimitRials} onChange={v => set('creditLimitRials', v)} /></Field>
         </div>
         <Field label="توضیحات"><textarea className="input" rows={2} value={f.notes}

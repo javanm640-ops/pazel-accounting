@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, downloadCsv, faMoney, faNum, isLow, type Party, type Product, type Store } from '../api';
+import { api, downloadCsv, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
@@ -24,11 +24,11 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
         </div>
         <div className="row">
           <Field label="دسته‌بندی"><input className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })} /></Field>
-          <Field label="قیمت خرید پیش‌فرض (ریال)"><MoneyInput value={f.purchasePriceRials} onChange={v => setF({ ...f, purchasePriceRials: v })} /></Field>
+          <Field label="قیمت خرید پیش‌فرض (تومان)"><MoneyInput value={f.purchasePriceRials} onChange={v => setF({ ...f, purchasePriceRials: v })} /></Field>
         </div>
         <div className="row">
-          <Field label="قیمت فروشگاه (ریال)"><MoneyInput value={f.storePriceRials} onChange={v => setF({ ...f, storePriceRials: v })} /></Field>
-          <Field label="قیمت سایت (ریال)"><MoneyInput value={f.sitePriceRials} onChange={v => setF({ ...f, sitePriceRials: v })} /></Field>
+          <Field label="قیمت فروشگاه (تومان)"><MoneyInput value={f.storePriceRials} onChange={v => setF({ ...f, storePriceRials: v })} /></Field>
+          <Field label="قیمت سایت (تومان)"><MoneyInput value={f.sitePriceRials} onChange={v => setF({ ...f, sitePriceRials: v })} /></Field>
           <Field label="حداقل موجودی هشدار"><input className="input num" type="number" value={f.minStock}
             onChange={e => setF({ ...f, minStock: +e.target.value })} /></Field>
         </div>
@@ -59,8 +59,8 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
     <Card title={warehouseOnly ? 'مدیریت موجودی و انبار' : 'مدیریت کالا و انبار'} icon="warehouse"
       action={<div className="row">
         <button className="btn ghost" onClick={() => downloadCsv('pazel-products.csv', [
-          ['نام', 'بارکد', 'واحد', 'موجودی', 'قیمت فروشگاه', 'قیمت سایت', 'ارزش موجودی'],
-          ...rows.map(p => [p.name, p.barcode ?? '', p.unit === 'weight' ? 'وزنی' : 'عددی', p.stockQty, p.storePriceRials, p.sitePriceRials, p.stockValueRials])])}>
+          ['نام', 'بارکد', 'واحد', 'موجودی', 'قیمت فروشگاه (تومان)', 'قیمت سایت (تومان)', 'ارزش موجودی (تومان)'],
+          ...rows.map(p => [p.name, p.barcode ?? '', p.unit === 'weight' ? 'وزنی' : 'عددی', p.stockQty, rialsToToman(p.storePriceRials), rialsToToman(p.sitePriceRials), rialsToToman(p.stockValueRials)])])}>
           <Icon name="download" size={16} />خروجی اکسل</button>
         <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={17} />افزودن کالا</button>
       </div>}>
@@ -144,8 +144,8 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
           {statement.party.phone && <span className="chip">تلفن: {statement.party.phone}</span>}
           <span style={{ flex: 1 }} />
           <button className="btn" onClick={() => downloadCsv('statement.csv', [
-            ['تاریخ', 'شرح', 'بدهکار', 'بستانکار', 'مانده'],
-            ...statement.rows.map(r => [toShamsi(r.date_iso), r.description, r.debit_rials, r.credit_rials, r.balance])])}>
+            ['تاریخ', 'شرح', 'بدهکار (تومان)', 'بستانکار (تومان)', 'مانده (تومان)'],
+            ...statement.rows.map(r => [toShamsi(r.date_iso), r.description, rialsToToman(r.debit_rials), rialsToToman(r.credit_rials), rialsToToman(r.balance)])])}>
             <Icon name="download" size={16} />اکسل</button>
           <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ صورت‌حساب</button>
         </div>

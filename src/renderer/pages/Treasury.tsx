@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, todayIso, type Store } from '../api';
+import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
@@ -59,7 +59,7 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
             {s.banks.filter(b => b.kind === 'bank').map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <div className="row">
             <Field label="شماره چک"><input className="input num" value={f.number} onChange={e => setF({ ...f, number: e.target.value })} /></Field>
-            <Field label="مبلغ (ریال)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
+            <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
             <Field label="سررسید"><input className="input" type="date" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></Field>
           </div>
           <div className="row end"><button className="btn ghost" onClick={() => setForm(false)}>انصراف</button>
@@ -136,7 +136,7 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
                 {(form === 'receipt' ? s.customers : s.suppliers).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select></Field>}
           <div className="row">
-            <Field label="مبلغ (ریال)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
+            <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
             <Field label="روش"><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>
               <option value="cash">نقدی</option><option value="card_reader">کارتخوان</option><option value="card_to_card">کارت‌به‌کارت</option>
             </select></Field>
@@ -173,8 +173,8 @@ export function LedgerPage({ s }: { s: Store }) {
     <div>
       <Card title="دفتر کل و معین" icon="book" action={<div className="row">
         <button className="btn ghost" onClick={() => downloadCsv('pazel-ledger.csv', [
-          ['تاریخ', 'شماره سند', 'شرح', 'حساب', 'بدهکار', 'بستانکار'],
-          ...rows.map(j => [toShamsi(j.date_iso), j.doc_number ?? '', j.description, j.account_name, j.debit_rials, j.credit_rials])])}>
+          ['تاریخ', 'شماره سند', 'شرح', 'حساب', 'بدهکار (تومان)', 'بستانکار (تومان)'],
+          ...rows.map(j => [toShamsi(j.date_iso), j.doc_number ?? '', j.description, j.account_name, rialsToToman(j.debit_rials), rialsToToman(j.credit_rials)])])}>
           <Icon name="download" size={16} />خروجی اکسل</button>
         <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ</button>
       </div>}>

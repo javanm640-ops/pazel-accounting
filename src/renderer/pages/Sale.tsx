@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
+import { api, faMoney, faNum, fmtInput, parseNum, parseTomanToRials, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
 import { PartyForm } from './PartyForm';
@@ -90,7 +90,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             </div>)}
           {lines.length === 0 ? <Empty text="کالایی به فاکتور اضافه نشده است؛ بارکد بزنید یا جست‌وجو کنید" /> : (
             <div className="table-wrap"><table className="table">
-              <thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>قیمت واحد</th><th>مبلغ کل</th><th></th></tr></thead>
+              <thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>قیمت واحد (تومان)</th><th>مبلغ کل</th><th></th></tr></thead>
               <tbody>{lines.map((l, i) => {
                 const p = byId(l.productId);
                 return <tr key={l.productId}>
@@ -121,8 +121,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <Field label="تخفیف درصدی ٪">
               <input className="input num" inputMode="decimal" value={discPct || ''} placeholder="۰"
                 onChange={e => setDiscPct(parseNum(e.target.value))} /></Field>
-            <Field label="تخفیف مبلغی (ریال)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>
-            <Field label="کرایه حمل (ریال)"><MoneyInput value={shipping} onChange={setShipping} /></Field>
+            <Field label="تخفیف مبلغی (تومان)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>
+            <Field label="کرایه حمل (تومان)"><MoneyInput value={shipping} onChange={setShipping} /></Field>
           </div>
         </Card>
       </div>
@@ -145,12 +145,12 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
           {combined ? (
             <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
               {(['cash', 'card_reader', 'card_to_card'] as const).map(m => (
-                <Field key={m} label={PAY.find(x => x.key === m)!.label + ' (ریال)'}>
+                <Field key={m} label={PAY.find(x => x.key === m)!.label + ' (تومان)'}>
                   <MoneyInput value={parts[m]} onChange={v => setParts({ ...parts, [m]: v })} /></Field>))}
             </div>
           ) : method !== 'credit' && (
             <div style={{ marginTop: 12 }}>
-              <Field label="مبلغ دریافتی (ریال) — کمتر از مبلغ کل یعنی نسیه">
+              <Field label="مبلغ دریافتی (تومان) — کمتر از مبلغ کل یعنی نسیه">
                 <MoneyInput value={paid ?? total} onChange={setPaid} /></Field>
             </div>)}
           {credit > 0 && <p style={{ marginTop: 12 }}><Badge kind="warn">مانده نسیه: {faMoney(credit)}</Badge>
@@ -223,11 +223,11 @@ function QuickProductForm({ s, prefill, categories, onClose, onSaved }: {
             <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
         </div>
         <div className="row">
-          <Field label="قیمت خرید (ریال)"><MoneyInput value={f.purchasePriceRials}
+          <Field label="قیمت خرید (تومان)"><MoneyInput value={f.purchasePriceRials}
             onChange={v => set('purchasePriceRials', v)} /></Field>
-          <Field label="قیمت فروش فروشگاه (ریال)"><MoneyInput value={f.storePriceRials}
+          <Field label="قیمت فروش فروشگاه (تومان)"><MoneyInput value={f.storePriceRials}
             onChange={v => set('storePriceRials', v)} /></Field>
-          <Field label="قیمت فروش سایت (ریال)"><MoneyInput value={f.sitePriceRials}
+          <Field label="قیمت فروش سایت (تومان)"><MoneyInput value={f.sitePriceRials}
             onChange={v => set('sitePriceRials', v)} placeholder="خالی = قیمت فروشگاه" /></Field>
           <Field label="حداقل موجودی هشدار"><input className="input num" inputMode="numeric" value={f.minStock}
             onChange={e => set('minStock', Math.max(0, Math.round(parseNum(e.target.value))))} /></Field>
@@ -353,7 +353,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <p className="muted" style={{ marginTop: 10 }}>این کالا در سیستم نیست؛ Enter بزنید تا همان‌جا تعریفش کنید.</p>)}
         {lines.length === 0 ? <Empty text="کالایی به فاکتور خرید اضافه نشده است؛ بارکد بزنید یا کالای جدید بسازید" /> : (
           <div className="table-wrap" style={{ marginTop: 14 }}><table className="table">
-            <thead><tr><th>کالا</th><th>مقدار</th><th>قیمت خرید واحد/کیلو</th><th>مبلغ</th><th></th></tr></thead>
+            <thead><tr><th>کالا</th><th>مقدار</th><th>قیمت خرید واحد/کیلو (تومان)</th><th>مبلغ</th><th></th></tr></thead>
             <tbody>{lines.map((l, i) => {
               const p = byId(l.productId);
               return <tr key={l.productId}><td>{p.name}
@@ -367,15 +367,15 @@ export function PurchasePage({ s }: { s: Store }) {
                   <span className="muted">{p.unit === 'weight' ? 'کیلو' : 'عدد'}</span></div></td>
                 <td style={{ minWidth: 170 }}>
                   <input ref={el => { priceRefs.current[i] = el; }} className="input num" inputMode="numeric"
-                    value={l.unitPrice ? faNum(l.unitPrice) : ''} placeholder="قیمت خرید"
-                    onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitPrice: Math.round(parseNum(e.target.value)) } : x))}
+                    value={fmtInput(l.unitPrice)} placeholder="قیمت خرید (تومان)"
+                    onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitPrice: parseTomanToRials(e.target.value) } : x))}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchRef.current?.focus(); } }} /></td>
                 <td className="num-cell"><strong>{faMoney(lineAmountRials(l.qty, l.unitPrice, p.unit))}</strong></td>
                 <td><button className="icon-btn" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}><Icon name="trash" size={16} /></button></td>
               </tr>;
             })}</tbody></table></div>)}
         <div className="row" style={{ marginTop: 14 }}>
-          <Field label="کرایه حمل خرید (ریال) — به نسبت ارزش ردیف‌ها سرشکن می‌شود">
+          <Field label="کرایه حمل خرید (تومان) — به نسبت ارزش ردیف‌ها سرشکن می‌شود">
             <MoneyInput value={freight} onChange={setFreight} /></Field>
         </div>
         <p className="muted" style={{ marginTop: 10 }}>
@@ -391,7 +391,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <select className="input" value={method} onChange={e => setMethod(e.target.value)}>
             <option value="cash">نقدی</option><option value="card_reader">کارتخوان</option><option value="card_to_card">کارت‌به‌کارت</option>
           </select></Field>
-        <div style={{ marginTop: 10 }}><Field label="مبلغ پرداختی (ریال)"><MoneyInput value={paid} onChange={setPaid} /></Field></div>
+        <div style={{ marginTop: 10 }}><Field label="مبلغ پرداختی (تومان)"><MoneyInput value={paid} onChange={setPaid} /></Field></div>
         <label className="row" style={{ marginTop: 12, alignItems: 'center', cursor: 'pointer' }}>
           <input type="checkbox" checked={useCheque} onChange={e => setUseCheque(e.target.checked)} />بخشی با چک پرداختی
         </label>
@@ -399,7 +399,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <Field label="بانک"><select className="input" value={cheque.bankId} onChange={e => setCheque({ ...cheque, bankId: +e.target.value })}>
             {s.banks.filter(b => b.kind === 'bank').map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="شماره چک"><input className="input num" value={cheque.number} onChange={e => setCheque({ ...cheque, number: e.target.value })} /></Field>
-          <Field label="مبلغ چک (ریال)"><MoneyInput value={cheque.amount} onChange={v => setCheque({ ...cheque, amount: v })} /></Field>
+          <Field label="مبلغ چک (تومان)"><MoneyInput value={cheque.amount} onChange={v => setCheque({ ...cheque, amount: v })} /></Field>
           <Field label="تاریخ سررسید"><input className="input" type="date" value={cheque.due} onChange={e => setCheque({ ...cheque, due: e.target.value })} /></Field>
         </div>}
         {credit > 0 && <p style={{ marginTop: 12 }}><Badge kind="warn">مانده بدهی به تأمین‌کننده: {faMoney(credit)}</Badge></p>}

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { fmtInput, parseNum } from './api';
+import { fmtInput, parseTomanToRials } from './api';
 
 const paths: Record<string, string> = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -53,9 +53,10 @@ export const Empty = ({ text = 'داده‌ای ثبت نشده است' }: { tex
 
 export const Badge = ({ kind, children }: any) => <span className={`badge ${kind ?? ''}`}>{children}</span>;
 
-export function MoneyInput({ value, onChange, placeholder, autoFocus }: { value: number; onChange: (v: number) => void; placeholder?: string; autoFocus?: boolean }) {
-  return <input className="input num" inputMode="numeric" autoFocus={autoFocus} placeholder={placeholder}
-    value={fmtInput(value)} onChange={e => onChange(Math.round(parseNum(e.target.value)))} />;
+/** value و onChange همیشه ریال صحیح‌اند؛ کاربر تومان می‌بیند و تومان وارد می‌کند. */
+export function MoneyInput({ value, onChange, placeholder, autoFocus }: { value: number; onChange: (rials: number) => void; placeholder?: string; autoFocus?: boolean }) {
+  return <input className="input num" inputMode="decimal" autoFocus={autoFocus} placeholder={placeholder ?? 'تومان'}
+    value={fmtInput(value)} onChange={e => onChange(parseTomanToRials(e.target.value))} />;
 }
 export function Field({ label, children }: any) {
   return <label className="field"><span>{label}</span>{children}</label>;

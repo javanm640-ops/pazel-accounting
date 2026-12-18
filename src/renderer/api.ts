@@ -20,13 +20,17 @@ export interface Store {
 }
 
 export const faNum = (v: number) => Math.round(v).toLocaleString('fa-IR');
-export const faMoney = (v: number) => faNum(v) + ' ریال';
+import { formatToman, formatTomanInput, parseTomanToRials, rialsToToman } from '../shared/format';
+/** ورودی: ریال ذخیره‌شده؛ خروجی نمایشی: تومان. */
+export const faMoney = (rials: number) => formatToman(rials);
+export { parseTomanToRials, rialsToToman };
 export const parseNum = (s: string): number => {
   const en = String(s).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
   const n = Number(en.replace(/[^0-9.\-]/g, ''));
   return Number.isFinite(n) ? n : 0;
 };
-export const fmtInput = (v: number) => v ? faNum(v) : '';
+/** ورودی: ریال ذخیره‌شده؛ متن کادر: تومان. */
+export const fmtInput = (rials: number) => formatTomanInput(rials);
 export const todayIso = () => new Date().toISOString().slice(0, 10);
 export const isLow = (p: Product) => p.stockQty <= (p.unit === 'weight' ? p.minStock * 1000 : p.minStock);
 export const METHOD_FA: Record<string, string> = { cash: 'نقدی', card_reader: 'کارتخوان', card_to_card: 'کارت‌به‌کارت', cheque: 'چک', credit: 'نسیه' };

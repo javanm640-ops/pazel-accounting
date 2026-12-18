@@ -1,7 +1,8 @@
-import { faNum } from './api';
+import { faNum, faMoney} from './api';
 import { Empty } from './ui';
 
-const short = (v: number) => v >= 1e9 ? faNum(v / 1e9) + ' میلیارد' : v >= 1e6 ? faNum(Math.round(v / 1e6)) + ' م' : faNum(v);
+// محور نمودار: ورودی ریال است، برچسب تومان (کوتاه‌شده).
+const short = (rials: number) => { const v = rials / 10; return v >= 1e9 ? faNum(v / 1e9) + ' میلیارد' : v >= 1e6 ? faNum(Math.round(v / 1e6)) + ' م' : faNum(v); };
 
 export function LineChart({ points, labels, color = '#087F65' }: { points: number[]; labels: string[]; color?: string }) {
   if (!points.some(p => p > 0)) return <Empty text="هنوز فروشی ثبت نشده است" />;
@@ -18,7 +19,7 @@ export function LineChart({ points, labels, color = '#087F65' }: { points: numbe
         <text x={pad - 6} y={y(max * f / 1.15) + 4} className="axis" textAnchor="end">{short(max * f / 1.15)}</text></g>)}
       <path d={area} fill={color} opacity="0.14" />
       <path d={line} fill="none" stroke={color} strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
-      {points.map((p, i) => p > 0 && <circle key={i} cx={x(i)} cy={y(p)} r="3.4" fill="#fff" stroke={color} strokeWidth="2"><title>{labels[i]}: {faNum(p)} ریال</title></circle>)}
+      {points.map((p, i) => p > 0 && <circle key={i} cx={x(i)} cy={y(p)} r="3.4" fill="#fff" stroke={color} strokeWidth="2"><title>{labels[i]}: {faMoney(p)}</title></circle>)}
       {labels.map((l, i) => (i % Math.ceil(labels.length / 7) === 0 || i === labels.length - 1) &&
         <text key={i} x={x(i)} y={h - 6} className="axis" textAnchor="middle">{l}</text>)}
     </svg>
@@ -40,7 +41,7 @@ export function BarChart({ groups, labels }: { groups: { name: string; color: st
           {groups.map((g, gi) => {
             const bh = (g.values[i] / max) * (h - 58);
             return <rect key={gi} x={pad + i * slot + slot / 2 - (bw * groups.length) / 2 + gi * bw} y={h - 28 - bh}
-              width={bw - 2} height={Math.max(0, bh)} rx="3" fill={g.color}><title>{g.name} {l}: {faNum(g.values[i])} ریال</title></rect>;
+              width={bw - 2} height={Math.max(0, bh)} rx="3" fill={g.color}><title>{g.name} {l}: {faMoney(g.values[i])}</title></rect>;
           })}
           <text x={pad + i * slot + slot / 2} y={h - 8} className="axis" textAnchor="middle">{l}</text>
         </g>)}
@@ -68,7 +69,7 @@ export function Donut({ parts }: { parts: { name: string; value: number; color: 
         <text x="80" y="76" textAnchor="middle" className="donut-big">{faNum(Math.round((parts[0].value / total) * 100))}٪</text>
         <text x="80" y="96" textAnchor="middle" className="axis">{parts[0].name}</text>
       </svg>
-      <div className="legend col">{parts.map(p => <span key={p.name}><i style={{ background: p.color }} />{p.name}: {faNum(p.value)} ریال</span>)}</div>
+      <div className="legend col">{parts.map(p => <span key={p.name}><i style={{ background: p.color }} />{p.name}: {faMoney(p.value)}</span>)}</div>
     </div>
   );
 }

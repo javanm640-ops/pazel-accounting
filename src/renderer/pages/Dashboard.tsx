@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, downloadCsv, faMoney, faNum, isLow, todayIso, type Store } from '../api';
+import { api, downloadCsv, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -99,8 +99,8 @@ export function Reports({ s }: { s: Store }) {
         <span className="chip">{toShamsi(from)} تا {toShamsi(todayIso())}</span>
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={() => downloadCsv('pazel-sales-report.csv', [
-          ['تاریخ', 'فروش (ریال)', 'بهای تمام‌شده (ریال)', 'تعداد فاکتور'],
-          ...series.map(d => [toShamsi(d.dateIso), d.totalRials, d.cogsRials, d.count])])}>
+          ['تاریخ', 'فروش (تومان)', 'بهای تمام‌شده (تومان)', 'تعداد فاکتور'],
+          ...series.map(d => [toShamsi(d.dateIso), rialsToToman(d.totalRials), rialsToToman(d.cogsRials), d.count])])}>
           <Icon name="download" size={17} />خروجی اکسل</button>
         <button className="btn" onClick={() => window.print()}><Icon name="print" size={17} />چاپ / PDF</button>
       </div>
@@ -127,8 +127,8 @@ export function Reports({ s }: { s: Store }) {
       </div>
       <Card title="پرفروش‌ترین کالاهای دوره" icon="trend"
         action={<button className="btn ghost" onClick={() => downloadCsv('pazel-best-sellers.csv', [
-          ['کالا', 'مقدار', 'فروش خالص (ریال)', 'بهای تمام‌شده (ریال)'],
-          ...best.map(b => [b.name, b.qty, b.netRials, b.costRials])])}><Icon name="download" size={16} />اکسل</button>}>
+          ['کالا', 'مقدار', 'فروش خالص (تومان)', 'بهای تمام‌شده (تومان)'],
+          ...best.map(b => [b.name, b.qty, rialsToToman(b.netRials), rialsToToman(b.costRials)])])}><Icon name="download" size={16} />اکسل</button>}>
         <DataTable rows={best} emptyText="در این دوره فروشی ثبت نشده است" cols={[
           { key: 'name', title: 'کالا', render: b => b.name, sortVal: b => b.name },
           { key: 'qty', title: 'مقدار فروش', render: b => formatQty(b.qty, b.unit), sortVal: b => b.qty },

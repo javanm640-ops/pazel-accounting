@@ -202,7 +202,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
                 {s.banks.filter(b => b.kind === 'bank').map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select></Field></div>)}
           <div style={{ marginTop: 10 }}>
-            <Field label={isSale ? 'مبلغ بازپرداختی (ریال)' : 'مبلغ دریافتی از تأمین‌کننده (ریال)'}>
+            <Field label={isSale ? 'مبلغ بازپرداختی (تومان)' : 'مبلغ دریافتی از تأمین‌کننده (تومان)'}>
               <MoneyInput value={paidAmount} onChange={setPaid} /></Field>
           </div>
           {remainder > 0 && (
