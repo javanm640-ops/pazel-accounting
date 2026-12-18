@@ -17,16 +17,27 @@ const today = () => new Date().toISOString().slice(0, 10);
 export class AccountingService {
   private currentUserId: number | null = null;
   private syncing = false;
-  constructor(private db: Db, private dbPath?: string) {}
-  /** کاربر جاری نشست؛ تا وقتی رمزی تنظیم نشده حالت باز (توسعه/مهاجرت) و کاربر ۱ ثبت می‌شود. */
+  constructor(private db: Db, private dbPath?: string) {
+    // پیش‌فرض: بدون صفحهٔ راه‌اندازی و بدون رمز؛ کاربر ۱ (مدیر کامل) کاربر جاری است
+    // تا وقتی خود مدیر در تنظیمات رمز بگذارد و الزام ورود را روشن کند.
+    if (!this.loginRequired()) this.currentUserId = 1;
+  }
+  /** کاربر جاری نشست؛ لاگ و سندها با همین کاربر ثبت می‌شوند. */
   actor(): number { return this.currentUserId ?? 1; }
+  /** آیا برای دست‌کم یک کاربر رمز گذاشته شده؟ */
   authEnabled(): boolean {
     return !!this.one("SELECT id FROM users WHERE password_hash IS NOT NULL AND password_hash<>'' LIMIT 1");
   }
+  /** الزام ورود فقط وقتی مدیر در تنظیمات روشن کرده و رمزی هم وجود دارد. */
+  loginRequired(): boolean {
+    try {
+      const r = this.one("SELECT value FROM settings WHERE key='login_required'");
+      return r?.value === '1' && this.authEnabled();
+    } catch { return false; }
+  }
   private requireManager(action: GuardedAction): void {
-    if (!this.authEnabled()) return; // هنوز رمزی تنظیم نشده؛ دادهٔ موجود قفل نمی‌شود
-    if (!this.currentUserId) throw new Error('اول وارد برنامه شوید');
-    const u = this.one('SELECT role FROM users WHERE id=?', this.currentUserId);
+    if (this.loginRequired() && !this.currentUserId) throw new Error('اول وارد برنامه شوید');
+    const u = this.one('SELECT role FROM users WHERE id=?', this.actor());
     if (!canDo(u?.role, action)) throw new Error('کاربر محدود اجازهٔ این کار را ندارد؛ با مدیر کامل وارد شوید');
   }
 
@@ -1544,7 +1555,55 @@ export class AccountingService {
   authStatus() {
     const users = this.listUsers();
     const current = this.currentUserId ? users.find(u => u.id === this.currentUserId) ?? null : null;
-    return { setupRequired: !this.authEnabled(), authEnabled: this.authEnabled(), users, currentUser: current };
+    const loginRequired = this.loginRequired();
+    return {
+      setupRequired: false, // صفحهٔ راه‌اندازی اجباری حذف شده؛ پیش‌فرض‌ها خودکار فعال‌اند
+      authEnabled: this.authEnabled(),
+      loginRequired,
+      loginRequiredSetting: this.rawSetting('login_required', '0') === '1',
+      defaultsNotice: this.rawSetting('default_users_notice_seen', '0') !== '1' && !this.authEnabled(),
+      users, currentUser: current,
+    };
+  }
+  /** انتخاب کاربر جاری وقتی ورود با رمز الزامی نیست؛ لاگ با همین کاربر ثبت می‌شود. */
+  selectUser(userId: number): any {
+    if (this.loginRequired()) throw new Error('ورود با رمز فعال است؛ برای تعویض کاربر اول خارج شوید');
+    const u = this.one('SELECT * FROM users WHERE id=? AND active=1', userId);
+    if (!u) throw new Error('کاربر فعال نیست');
+    this.currentUserId = u.id;
+    this.audit(u.id, 'select_user', 'user', u.id, 'name', null, u.name);
+    return this.authStatus();
+  }
+  /** روشن/خاموش کردن الزام ورود با رمز؛ فقط مدیر کامل، از تنظیمات. */
+  setLoginRequired(enabled: boolean): any {
+    this.requireManager('change_settings');
+    if (enabled && !this.authEnabled())
+      throw new Error('اول در تنظیمات برای دست‌کم یک کاربر رمز بگذارید، بعد الزام ورود را روشن کنید');
+    const old = this.rawSetting('login_required', '0');
+    this.writeSetting('login_required', enabled ? '1' : '0');
+    this.audit(this.actor(), 'update', 'settings', null, 'login_required', old, enabled ? '1' : '0');
+    if (!enabled && !this.currentUserId) this.currentUserId = 1;
+    return this.authStatus();
+  }
+  dismissDefaultUsersNotice(): any {
+    this.writeSetting('default_users_notice_seen', '1');
+    return this.authStatus();
+  }
+  /** حذف رمز یک کاربر؛ مدیر کامل برای هر کاربر، هر کاربر برای خودش با رمز فعلی. */
+  removePassword(userId: number, currentPassword = ''): any {
+    const u = this.one('SELECT * FROM users WHERE id=?', userId);
+    if (!u) throw new Error('کاربر وجود ندارد');
+    const isSelf = this.actor() === userId;
+    if (!isSelf) this.requireManager('manage_users');
+    else if (u.password_hash && this.loginRequired() && !verifyPassword(String(currentPassword ?? ''), u.password_hash))
+      throw new Error('رمز فعلی اشتباه است');
+    if (!this.authEnabled()) return this.authStatus();
+    const others = this.one("SELECT id FROM users WHERE id<>? AND password_hash IS NOT NULL AND password_hash<>'' LIMIT 1", userId);
+    if (!others && this.rawSetting('login_required', '0') === '1')
+      throw new Error('الزام ورود روشن است؛ اول آن را در تنظیمات خاموش کنید یا برای کاربر دیگر رمز بگذارید');
+    this.db.prepare('UPDATE users SET password_hash=NULL WHERE id=?').run(userId);
+    this.audit(this.actor(), 'remove_password', 'user', userId, 'password', '***', null);
+    return this.authStatus();
   }
   /** راه‌اندازی اول: رمز هر دو کاربر. تا وقتی این انجام نشده برنامه باز است و داده قفل نمی‌شود. */
   setupUsers(input: { id: number; name: string; password: string; role?: Role }[]): any {
@@ -1577,16 +1636,16 @@ export class AccountingService {
   }
   logout(): any {
     if (this.currentUserId) this.audit(this.currentUserId, 'logout', 'user', this.currentUserId);
-    this.currentUserId = null;
+    this.currentUserId = this.loginRequired() ? null : 1;
     return this.authStatus();
   }
   changePassword(userId: number, currentPassword: string, newPassword: string): void {
     if (!newPassword || newPassword.length < 4) throw new Error('رمز تازه دست‌کم ۴ نویسه باشد');
     const u = this.one('SELECT * FROM users WHERE id=?', userId);
     if (!u) throw new Error('کاربر وجود ندارد');
-    const isSelf = this.currentUserId === userId;
-    if (this.authEnabled() && !isSelf) this.requireManager('manage_users');
-    if (u.password_hash && isSelf && !verifyPassword(String(currentPassword ?? ''), u.password_hash))
+    const isSelf = this.actor() === userId;
+    if (!isSelf) this.requireManager('manage_users');
+    if (u.password_hash && isSelf && this.loginRequired() && !verifyPassword(String(currentPassword ?? ''), u.password_hash))
       throw new Error('رمز فعلی اشتباه است');
     this.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(newPassword), userId);
     this.audit(this.actor(), 'change_password', 'user', userId, 'password', '***', '***');
@@ -1599,6 +1658,9 @@ export class AccountingService {
       role: normalizeRole(input.role ?? before.role),
       active: input.active === undefined ? before.active : input.active ? 1 : 0 };
     if (id === this.currentUserId && !after.active) throw new Error('کاربر جاری را نمی‌شود غیرفعال کرد');
+    const managers = this.all("SELECT id FROM users WHERE active=1 AND role<>'limited'");
+    if (managers.length <= 1 && managers[0]?.id === id && (after.role === 'limited' || !after.active))
+      throw new Error('دست‌کم یک مدیر کامل فعال لازم است');
     this.tx(() => {
       this.db.prepare('UPDATE users SET name=?, role=?, active=? WHERE id=?').run(after.name, after.role, after.active, id);
       this.auditDiff('user', id, { ...before, role: normalizeRole(before.role) }, after, ['name', 'role', 'active']);

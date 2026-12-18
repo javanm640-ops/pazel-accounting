@@ -128,7 +128,6 @@ export default function App() {
   const [searchData, setSearchData] = useState<any>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [auth, setAuth] = useState<any>(null);
-  const [setupSkipped, setSetupSkipped] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
   const [scanSound, setScanSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
   const [syncStatus, setSyncStatus] = useState<any>(null);
@@ -158,7 +157,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api().authStatus().then(setAuth).catch(() => setAuth({ setupRequired: false, authEnabled: false, users: [], currentUser: null }));
+    api().authStatus().then(setAuth).catch(() => setAuth({ setupRequired: false, authEnabled: false, loginRequired: false, users: [], currentUser: null }));
     refresh().catch((e: any) => toast(e.message, 'err')).finally(() => setLoading(false));
   }, [refresh, toast]);
   const doLogout = useCallback(async () => {
@@ -249,7 +248,7 @@ export default function App() {
     setPage(pg);
     if (intentType) setIntent({ type: intentType, nonce: Date.now() });
   }, []);
-  const store: Store | null = data ? { ...data, currentUser: auth?.currentUser ?? null, logout: doLogout, refresh, toast, act, go: setPage, goIntent,
+  const store: Store | null = data ? { ...data, currentUser: auth?.currentUser ?? null, auth, refreshAuth: async () => setAuth(await api().authStatus()), logout: doLogout, refresh, toast, act, go: setPage, goIntent,
     showConfirm: (docId: number) => setConfirmDocId(docId) } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
   useEffect(() => {
@@ -260,11 +259,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [gq, globalSearch]);
 
-  if (auth && auth.setupRequired && !setupSkipped) return (
-    <AuthSetup users={auth.users} version={versionLabel()}
-      onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }}
-      onSkip={() => setSetupSkipped(true)} toast={toast} />);
-  if (auth && auth.authEnabled && !auth.currentUser) return (
+  if (auth && auth.loginRequired && !auth.currentUser) return (
     <AuthLogin users={auth.users} version={versionLabel()}
       onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} toast={toast} />);
 
@@ -357,14 +352,26 @@ export default function App() {
           <div className="user-chip">
             <div className="avatar">{(auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'ک').slice(0, 1)}</div>
             <div><div style={{ fontWeight: 700, fontSize: 13 }}>{auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'کاربر'}</div>
-              <div className="muted">{auth?.currentUser ? ROLE_FA[auth.currentUser.role as 'manager' | 'limited'] ?? 'صاحب کار' : 'بدون رمز (حالت باز)'}</div></div>
-            {auth?.authEnabled && auth?.currentUser &&
+              <div className="muted">{auth?.currentUser ? ROLE_FA[auth.currentUser.role as 'manager' | 'limited'] ?? 'صاحب کار' : 'کاربر پیش‌فرض'}</div></div>
+            {!auth?.loginRequired && (auth?.users?.length ?? 0) > 1 &&
+              <select className="input user-switch" aria-label="کاربر جاری" value={auth?.currentUser?.id ?? 1}
+                onChange={async e => { try { setAuth(await api().selectUser(+e.target.value)); await refresh(); } catch (err: any) { toast(err.message, 'err'); } }}>
+                {(auth.users as any[]).filter((u: any) => u.active).map((u: any) =>
+                  <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>}
+            {auth?.loginRequired && auth?.currentUser &&
               <button className="btn ghost" title="قفل و خروج" onClick={() => void doLogout()}>قفل / خروج</button>}
           </div>
         </header>
 
 
         <UpdateBanner state={updateState} currentVersion={APP_VERSION} />
+        {auth?.defaultsNotice && (
+          <div className="alert-strip defaults-notice">
+            <span>کاربران پیش‌فرض فعال‌اند: «کاربر ۱» و «کاربر ۲» هر دو مدیر کامل و بدون رمز.
+              هر وقت خواستید از <button type="button" className="link-btn" onClick={() => setPage('settings')}>تنظیمات ← کاربران و دسترسی</button> نام، نقش و رمز را عوض کنید.</span>
+            <button className="btn ghost" onClick={async () => setAuth(await api().dismissDefaultUsersNotice())}>متوجه شدم</button>
+          </div>)}
         <main className="content" key={page}>
           <ErrorBoundary key={page + (intent?.type ?? '')}>
           {loading || !store ? (
@@ -482,50 +489,6 @@ export default function App() {
       </div>
     </div>
   );
-}
-
-/* راه‌اندازی اول: رمز هر دو صاحب کار. رد کردن ممکن است تا دادهٔ موجود قفل نشود؛
-   تا وقتی رمز تنظیم نشده، هر بار باز شدن برنامه این صفحه را نشان می‌دهد. */
-function AuthSetup({ users, version, onDone, onSkip, toast }: any) {
-  const [rows, setRows] = useState(() => (users?.length ? users : [{ id: 1, name: 'کاربر ۱' }, { id: 2, name: 'کاربر ۲' }])
-    .map((u: any) => ({ id: u.id, name: u.name, password: '', confirm: '', role: 'manager' })));
-  const [busy, setBusy] = useState(false);
-  const valid = rows.every((r: any) => r.name.trim() && r.password.length >= 4 && r.password === r.confirm);
-  return (
-    <div className="auth-wrap">
-      <div className="glass auth-card">
-        <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
-        <h2>تنظیم رمز دو صاحب کار</h2>
-        <p className="muted">برای هر دو کاربر نام و رمز یا پین (دست‌کم ۴ نویسه) بگذارید. رمز فقط به‌صورت هش‌شده ذخیره می‌شود.
-          مدیر کامل همه‌چیز را می‌تواند؛ کاربر محدود نمی‌تواند سند باطل کند، تنظیمات را عوض کند یا کاربران را مدیریت کند.</p>
-        {rows.map((r: any, i: number) => (
-          <div key={r.id} className="auth-user">
-            <strong>کاربر {faNum(i + 1)}</strong>
-            <input className="input" placeholder="نام" value={r.name}
-              onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, name: e.target.value } : x))} />
-            <div className="row">
-              <input className="input" type="password" placeholder="رمز یا پین" value={r.password} autoComplete="new-password"
-                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, password: e.target.value } : x))} />
-              <input className="input" type="password" placeholder="تکرار رمز" value={r.confirm} autoComplete="new-password"
-                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, confirm: e.target.value } : x))} />
-              <select className="input" value={r.role} aria-label="سطح دسترسی"
-                onChange={e => setRows(rows.map((x: any) => x.id === r.id ? { ...x, role: e.target.value } : x))}>
-                <option value="manager">مدیر کامل</option><option value="limited">کاربر محدود</option>
-              </select>
-            </div>
-            {r.confirm && r.password !== r.confirm && <span className="auth-err">رمز و تکرارش یکی نیست</span>}
-          </div>))}
-        <button className="btn primary big" disabled={!valid || busy} onClick={async () => {
-          setBusy(true);
-          try { onDone(await api().setupUsers(rows.map(({ confirm, ...r }: any) => r))); toast('رمزها تنظیم شد؛ خوش آمدید'); }
-          catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); }
-        }}>تنظیم رمز و ورود</button>
-        <button className="btn ghost" onClick={onSkip}>فعلاً بدون رمز ادامه بده (حالت توسعه)</button>
-        <p className="muted auth-note">بازیابی رمز فراموش‌شده: مدیر کامل دیگر می‌تواند از تنظیمات رمز را عوض کند؛
-          اگر هر دو رمز فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید — رمز جایی به‌صورت خوانا ذخیره نمی‌شود.</p>
-        <div className="muted">{version}</div>
-      </div>
-    </div>);
 }
 
 function AuthLogin({ users, version, onDone, toast }: any) {

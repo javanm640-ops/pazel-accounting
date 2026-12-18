@@ -19,7 +19,7 @@ const methods = [
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
-  'authStatus','setupUsers','login','logout','changePassword','updateUser','updateBank','updateChequeFields',
+  'authStatus','setupUsers','login','logout','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
   'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
 ] as const;

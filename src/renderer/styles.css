@@ -577,3 +577,11 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .new-product-row td{background:rgba(16,169,130,.07);border-top:none}
 .new-product-fields{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;align-items:end}
 @media (max-width:900px){.new-product-fields{grid-template-columns:1fr 1fr}}
+/* مدیریت کاربران و دسترسی */
+.perm-box{border:1px solid var(--border,rgba(0,0,0,.08));border-radius:12px;padding:10px 14px;margin:10px 0;line-height:2;background:rgba(8,127,101,.06)}
+.user-admin{border:1px solid var(--border,rgba(0,0,0,.08));border-radius:14px;padding:12px 14px;margin:10px 0}
+.login-toggle{border-top:1px dashed var(--border,rgba(0,0,0,.15));margin-top:14px;padding-top:12px}
+.login-toggle label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.link-btn{background:none;border:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0}
+.user-switch{width:auto;max-width:170px;padding:6px 8px}
+.defaults-notice{justify-content:space-between}

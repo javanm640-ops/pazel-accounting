@@ -29,9 +29,11 @@ describe('auth: hash, setup, login, roles', () => {
       expect(canDo('limited', a)).toBe(false);
     }
   });
-  it('first run: setup required but existing data stays open until passwords set', () => {
+  it('first run: no forced setup, defaults open; login only after enabling in settings', () => {
     const sup = s.createSupplier({ name: 'تأمین‌کننده قدیمی' });
-    expect(s.authStatus().setupRequired).toBe(true);
+    expect(s.authStatus().setupRequired).toBe(false);
+    expect(s.authStatus().loginRequired).toBe(false);
+    expect(s.authStatus().currentUser.id).toBe(1);
     expect(s.listSuppliers()).toHaveLength(1); // قفل نمی‌شود
     const st = s.setupUsers([
       { id: 1, name: 'مدیر یک', password: '1111', role: 'manager' },
@@ -41,6 +43,10 @@ describe('auth: hash, setup, login, roles', () => {
     expect(s.authStatus().setupRequired).toBe(false);
     expect(s.listUsers().every((u: any) => u.has_password)).toBe(true);
     expect(() => s.setupUsers([{ id: 1, name: 'x', password: '3333' }])).toThrow();
+    // رمز هست ولی الزام ورود خاموش است: صفحهٔ ورود نمی‌آید
+    expect(s.authStatus().loginRequired).toBe(false);
+    s.setLoginRequired(true);
+    expect(s.authStatus().loginRequired).toBe(true);
     s.logout();
     expect(s.authStatus().currentUser).toBeNull();
     expect(() => s.login(2, 'wrong')).toThrow('رمز اشتباه');
@@ -170,7 +176,9 @@ describe('phase2 UI guards', () => {
       'فاکتور فروش جدید', 'تقویم سررسید چک', 'پشتیبان رمزشده', 'کاربران و رمز عبور'])
       expect(app, label).toContain(label);
     expect(app).toContain('openGroup === item.key && item.subs.map');
-    expect(app).toContain('AuthSetup');
+    expect(app).not.toContain('AuthSetup');
+    expect(app).not.toContain('تنظیم رمز دو صاحب کار');
+    expect(app).toContain('defaultsNotice');
     expect(app).toContain('AuthLogin');
     expect(app).toContain('قفل / خروج');
   });

@@ -243,8 +243,7 @@ export function LedgerPage({ s }: { s: Store }) {
 
 export function SettingsPage({ s, version, updateState }: { s: Store; version: string; updateState: UpdateState | null }) {
   const [users, setUsers] = useState<any[]>(s.users);
-  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
-  const [resetPw, setResetPw] = useState({ userId: 0, next: '' });
+  const [userPw, setUserPw] = useState<Record<number, { next: string; confirm: string }>>({});
   const [backupPw, setBackupPw] = useState('');
   const [restorePw, setRestorePw] = useState('');
   const [restoreFile, setRestoreFile] = useState<{ path: string; data: string } | null>(null);
@@ -254,65 +253,97 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
   useEffect(() => { reloadUsers(); }, [s.users]);
   return (
     <div className="grid two">
-      <Card title="کاربران و رمز عبور" icon="users">
-        <DataTable rows={users} emptyText="کاربری ثبت نشده است" cols={[
-          { key: 'name', title: 'نام', render: (u: any) => isManager
-            ? <input className="input" defaultValue={u.name} aria-label="نام کاربر"
-                onBlur={e => { if (e.target.value.trim() && e.target.value !== u.name)
-                  void s.act(() => api().updateUser(u.id, { name: e.target.value.trim() }), 'نام کاربر ذخیره شد').then(reloadUsers); }} />
-            : <strong>{u.name}</strong> },
-          { key: 'role', title: 'سطح دسترسی', render: (u: any) => isManager
-            ? <select className="input" value={u.role} aria-label="سطح دسترسی"
-                onChange={e => void s.act(() => api().updateUser(u.id, { role: e.target.value }), 'سطح دسترسی ذخیره شد').then(reloadUsers)}>
-                <option value="manager">مدیر کامل</option><option value="limited">کاربر محدود</option></select>
-            : ROLE_FA[u.role as 'manager' | 'limited'] ?? u.role },
-          { key: 'pw', title: 'رمز', render: (u: any) => u.has_password ? <Badge kind="ok">تنظیم شده</Badge> : <Badge kind="warn">تنظیم نشده</Badge> },
-          { key: 'active', title: 'وضعیت', render: (u: any) => u.active ? <Badge kind="ok">فعال</Badge> : <Badge>غیرفعال</Badge> },
-        ]} />
+      <Card title="کاربران و دسترسی" icon="users">
+        <p className="muted" style={{ marginTop: 0 }}>
+          پیش‌فرض برنامه: «کاربر ۱» و «کاربر ۲» هر دو <strong>مدیر کامل</strong> و بدون رمزند و ورود اجباری نیست.
+          نام، نقش و رمز هر کاربر را همین‌جا عوض کنید؛ تغییرها فقط با مدیر کامل ممکن است.
+        </p>
+        <div className="perm-box">
+          <strong>مدیر کامل:</strong> همهٔ کارها، از جمله ابطال سند، تغییر تنظیمات، مدیریت کاربران و بازیابی پشتیبان.<br />
+          <strong>کاربر محدود:</strong> کار روزانه (فروش، خرید، دریافت، پرداخت، چک و گزارش) آزاد است؛
+          ابطال و برگشت سند، تغییر تنظیمات، مدیریت کاربران و بازیابی پشتیبان ممنوع است.
+        </div>
+        {users.map((u: any) => (
+          <div key={u.id} className="user-admin">
+            <div className="row" style={{ alignItems: 'end' }}>
+              <Field label={`نام کاربر ${faNum(u.id)}${s.currentUser?.id === u.id ? ' (کاربر جاری)' : ''}`}>
+                <input className="input" defaultValue={u.name} aria-label="نام کاربر" disabled={!isManager}
+                  onBlur={e => { if (e.target.value.trim() && e.target.value !== u.name)
+                    void s.act(() => api().updateUser(u.id, { name: e.target.value.trim() }), 'نام کاربر ذخیره شد')
+                      .then(async () => { reloadUsers(); await s.refreshAuth?.(); }); }} />
+              </Field>
+              <Field label="نقش و دسترسی">
+                <select className="input" value={u.role} aria-label="سطح دسترسی" disabled={!isManager}
+                  onChange={e => void s.act(() => api().updateUser(u.id, { role: e.target.value }), 'نقش کاربر ذخیره شد')
+                    .then(async () => { reloadUsers(); await s.refreshAuth?.(); })}>
+                  <option value="manager">مدیر کامل</option><option value="limited">کاربر محدود</option>
+                </select>
+              </Field>
+              <div className="field" style={{ flex: '0 0 auto' }}><span>وضعیت</span>
+                <button className="btn ghost" disabled={!isManager || s.currentUser?.id === u.id}
+                  title={s.currentUser?.id === u.id ? 'کاربر جاری را نمی‌شود غیرفعال کرد' : ''}
+                  onClick={() => void s.act(() => api().updateUser(u.id, { active: !u.active }),
+                    u.active ? 'کاربر غیرفعال شد' : 'کاربر فعال شد').then(reloadUsers)}>
+                  {u.active ? 'فعال — غیرفعال کن' : 'غیرفعال — فعال کن'}
+                </button></div>
+              <div className="field" style={{ flex: '0 0 auto' }}><span>رمز</span>
+                {u.has_password ? <Badge kind="ok">رمز دارد</Badge> : <Badge kind="warn">بدون رمز</Badge>}
+              </div>
+            </div>
+            {isManager && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <Field label={u.has_password ? 'رمز یا پین تازه (دست‌کم ۴ نویسه)' : 'گذاشتن رمز یا پین (دست‌کم ۴ نویسه)'}>
+                  <input className="input" type="password" autoComplete="new-password"
+                    value={userPw[u.id]?.next ?? ''}
+                    onChange={e => setUserPw({ ...userPw, [u.id]: { next: e.target.value, confirm: userPw[u.id]?.confirm ?? '' } })} />
+                </Field>
+                <Field label="تکرار رمز">
+                  <input className="input" type="password" autoComplete="new-password"
+                    value={userPw[u.id]?.confirm ?? ''}
+                    onChange={e => setUserPw({ ...userPw, [u.id]: { next: userPw[u.id]?.next ?? '', confirm: e.target.value } })} />
+                </Field>
+                <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+                  <button className="btn primary"
+                    disabled={(userPw[u.id]?.next ?? '').length < 4 || userPw[u.id]?.next !== userPw[u.id]?.confirm}
+                    onClick={async () => {
+                      await s.act(() => api().changePassword(u.id, '', userPw[u.id].next), `رمز ${u.name} ذخیره شد`);
+                      setUserPw({ ...userPw, [u.id]: { next: '', confirm: '' } });
+                      reloadUsers(); await s.refreshAuth?.();
+                    }}>ذخیرهٔ رمز</button></div>
+                {u.has_password && <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+                  <button className="btn danger" onClick={async () => {
+                    await s.act(() => api().removePassword(u.id, ''), `رمز ${u.name} حذف شد`);
+                    reloadUsers(); await s.refreshAuth?.();
+                  }}>حذف رمز</button></div>}
+              </div>)}
+          </div>))}
+        <div className="login-toggle">
+          <label>
+            <input type="checkbox" checked={!!s.auth?.loginRequiredSetting} disabled={!isManager}
+              onChange={async e => {
+                await s.act(() => api().setLoginRequired(e.target.checked),
+                  e.target.checked ? 'الزام ورود با رمز روشن شد' : 'الزام ورود با رمز خاموش شد');
+                await s.refreshAuth?.();
+              }} />
+            <strong>الزام ورود با رمز</strong>
+          </label>
+          <p className="muted" style={{ margin: '6px 0 0' }}>
+            خاموش (پیش‌فرض): برنامه بدون رمز باز می‌شود و کاربر جاری از نوار بالا انتخاب می‌شود.
+            روشن: صفحهٔ ورود فقط وقتی می‌آید که دست‌کم یک کاربر رمز داشته باشد.
+            {!users.some((u: any) => u.has_password) && ' برای روشن کردنش اول برای یک کاربر رمز بگذارید.'}
+          </p>
+          {s.auth?.loginRequired && s.currentUser &&
+            <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => void s.logout?.()}>قفل و خروج</button>}
+        </div>
         <p className="muted" style={{ marginTop: 12 }}>
-          کاربر جاری: <strong>{s.currentUser?.name ?? 'بدون رمز (حالت باز)'}</strong>
+          کاربر جاری: <strong>{s.currentUser?.name ?? 'کاربر ۱'}</strong>
           {s.currentUser ? ` — ${ROLE_FA[s.currentUser.role as 'manager' | 'limited']}` : ''}.
-          کاربر محدود نمی‌تواند سند باطل یا برگشتی کند، تنظیمات را عوض کند، کاربران را مدیریت کند یا پشتیبان بازیابی کند.
-          هر تغییر با نام کاربر جاری در لاگ تغییرات ثبت می‌شود.</p>
-        {s.currentUser && <>
-          <h4 style={{ margin: '14px 0 8px' }}>تغییر رمز من</h4>
-          <div className="row">
-            <Field label="رمز فعلی"><input className="input" type="password" value={pw.current} autoComplete="current-password"
-              onChange={e => setPw({ ...pw, current: e.target.value })} /></Field>
-            <Field label="رمز تازه"><input className="input" type="password" value={pw.next} autoComplete="new-password"
-              onChange={e => setPw({ ...pw, next: e.target.value })} /></Field>
-            <Field label="تکرار رمز تازه"><input className="input" type="password" value={pw.confirm} autoComplete="new-password"
-              onChange={e => setPw({ ...pw, confirm: e.target.value })} /></Field>
-          </div>
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn primary" disabled={pw.next.length < 4 || pw.next !== pw.confirm}
-              onClick={async () => {
-                await s.act(() => api().changePassword(s.currentUser.id, pw.current, pw.next), 'رمز عوض شد');
-                setPw({ current: '', next: '', confirm: '' });
-              }}>تغییر رمز</button>
-            <button className="btn ghost" onClick={() => void s.logout?.()}>قفل و خروج</button>
-          </div>
-        </>}
-        {isManager && s.currentUser && <>
-          <h4 style={{ margin: '14px 0 8px' }}>گذاشتن رمز تازه برای کاربر دیگر (بازیابی رمز فراموش‌شده)</h4>
-          <div className="row">
-            <Field label="کاربر"><select className="input" value={resetPw.userId}
-              onChange={e => setResetPw({ ...resetPw, userId: +e.target.value })}>
-              <option value={0}>انتخاب کاربر</option>
-              {users.filter((u: any) => u.id !== s.currentUser.id).map((u: any) =>
-                <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
-            <Field label="رمز تازه"><input className="input" type="password" value={resetPw.next} autoComplete="new-password"
-              onChange={e => setResetPw({ ...resetPw, next: e.target.value })} /></Field>
-            <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
-              <button className="btn" disabled={!resetPw.userId || resetPw.next.length < 4}
-                onClick={async () => {
-                  await s.act(() => api().changePassword(resetPw.userId, '', resetPw.next), 'رمز تازه برای کاربر گذاشته شد');
-                  setResetPw({ userId: 0, next: '' }); reloadUsers();
-                }}>ثبت رمز تازه</button></div>
-          </div>
-        </>}
-        <p className="muted" style={{ marginTop: 12 }}>بازیابی رمز فراموش‌شده: مدیر کامل دیگر می‌تواند از همین صفحه برای کاربر رمز تازه بگذارد
-          (تغییر رمز با ورود مدیر کامل)؛ اگر هر دو رمز فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید.</p>
+          هر سند و تغییر با نام همین کاربر در لاگ تغییرات ثبت می‌شود. رمز فقط هش‌شده ذخیره می‌شود و خوانا نیست.
+        </p>
+        <p className="muted" style={{ marginTop: 8 }}>
+          بازیابی رمز فراموش‌شده: مدیر کامل دیگر از همین صفحه برای کاربر رمز تازه می‌گذارد یا رمزش را حذف می‌کند؛
+          اگر رمز هر دو مدیر فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید.
+        </p>
       </Card>
       <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
       <Card title="پشتیبان رمزشده" icon="shield">

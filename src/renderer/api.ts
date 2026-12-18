@@ -32,7 +32,7 @@ export interface Cheque { id: number; bank_account_id: number; cheque_number: st
 export interface Store {
   products: Product[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
   alerts: Cheque[]; lowStock: Product[]; stats: any; series: any[]; users: any[]; payments: any[]; journal: any[]; documents: any[];
-  currentUser?: any; logout?: () => Promise<void>;
+  currentUser?: any; auth?: any; refreshAuth?: () => Promise<void>; logout?: () => Promise<void>;
   refresh: () => Promise<void>; toast: (msg: string, kind?: 'ok' | 'err') => void;
   act: (fn: () => Promise<any>, ok: string) => Promise<any>; go: (page: string) => void;
   goIntent?: (page: string, intent?: string) => void; showConfirm?: (docId: number) => void;
