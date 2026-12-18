@@ -5,7 +5,7 @@ const methods = [
   'listBankAccounts', 'postSale', 'postPurchase', 'postSalesReturn', 'postPurchaseReturn', 'reverseDocument',
   'issueCheque', 'payCheque', 'listCheques', 'chequeAlerts', 'recordExpense', 'recordPartyPayment',
   'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
-    'updateProduct', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
+    'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
 ] as const;
 
 const api: Record<string, (...args: any[]) => Promise<any>> = {};

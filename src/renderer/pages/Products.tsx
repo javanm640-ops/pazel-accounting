@@ -3,12 +3,14 @@ import { api, downloadCsv, faMoney, faNum, isLow, type Party, type Product, type
 import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
+import { PartyForm } from './PartyForm';
 
-const emptyForm = { name: '', barcode: '', unit: 'count', storePriceRials: 0, sitePriceRials: 0, minStock: 2 };
+const emptyForm = { name: '', barcode: '', unit: 'count', category: '', purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2 };
 
 function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onClose: () => void }) {
   const [f, setF] = useState(initial ? {
     name: initial.name, barcode: initial.barcode ?? '', unit: initial.unit,
+    category: initial.category ?? '', purchasePriceRials: initial.purchasePriceRials ?? 0,
     storePriceRials: initial.storePriceRials, sitePriceRials: initial.sitePriceRials, minStock: initial.minStock,
   } : emptyForm);
   return (
@@ -21,6 +23,10 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
             <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
         </div>
         <div className="row">
+          <Field label="دسته‌بندی"><input className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })} /></Field>
+          <Field label="قیمت خرید پیش‌فرض (ریال)"><MoneyInput value={f.purchasePriceRials} onChange={v => setF({ ...f, purchasePriceRials: v })} /></Field>
+        </div>
+        <div className="row">
           <Field label="قیمت فروشگاه (ریال)"><MoneyInput value={f.storePriceRials} onChange={v => setF({ ...f, storePriceRials: v })} /></Field>
           <Field label="قیمت سایت (ریال)"><MoneyInput value={f.sitePriceRials} onChange={v => setF({ ...f, sitePriceRials: v })} /></Field>
           <Field label="حداقل موجودی هشدار"><input className="input num" type="number" value={f.minStock}
@@ -29,7 +35,7 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>انصراف</button>
           <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
-            const payload = { ...f, barcode: f.barcode || null };
+            const payload = { ...f, barcode: f.barcode || null, category: f.category.trim() || null };
             const ok = await s.act(() => initial ? api().updateProduct(initial.id, payload) : api().createProduct(payload),
               initial ? 'کالا ویرایش شد' : 'کالا ثبت شد');
             if (ok !== undefined) onClose();
@@ -99,18 +105,17 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
 export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
   const [tab, setTab] = useState<'customer' | 'supplier'>('customer');
   const [q, setQ] = useState('');
-  const [form, setForm] = useState(false);
-  const [name, setName] = useState(''); const [phone, setPhone] = useState('');
+  const [form, setForm] = useState<null | { party?: Party }>(null);
   const [statement, setStatement] = useState<{ party: Party; rows: any[]; balance: number } | null>(null);
-  useEffect(() => { if (intent?.type === 'new-customer') { setTab('customer'); setForm(true); } else if (intent?.type === 'customers') setTab('customer'); else if (intent?.type === 'suppliers') setTab('supplier'); }, [intent]);
-  const list = (tab === 'customer' ? s.customers : s.suppliers).filter(p => !q.trim() || p.name.includes(q.trim()) || (p.phone ?? '').includes(q.trim()));
+  useEffect(() => { if (intent?.type === 'new-customer') { setTab('customer'); setForm({}); } else if (intent?.type === 'customers') setTab('customer'); else if (intent?.type === 'suppliers') setTab('supplier'); }, [intent]);
+  const list = (tab === 'customer' ? s.customers : s.suppliers).filter(p => !q.trim() || p.name.includes(q.trim()) || (p.phone ?? '').includes(q.trim()) || (p.mobile ?? '').includes(q.trim()) || (p.city ?? '').includes(q.trim()));
   async function openStatement(p: Party) {
     const [rows, balance] = await Promise.all([api().partyStatement(tab, p.id), api().partyBalance(tab, p.id)]);
     setStatement({ party: p, rows, balance });
   }
   return (
     <Card title="مشتریان و تأمین‌کنندگان" icon="users"
-      action={<button className="btn primary" onClick={() => setForm(true)}><Icon name="plus" size={17} />
+      action={<button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={17} />
         {tab === 'customer' ? 'مشتری جدید' : 'تأمین‌کننده جدید'}</button>}>
       <div className="row" style={{ marginBottom: 14 }}>
         <div className="tabs">
@@ -120,24 +125,19 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
         <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا تلفن…" />
       </div>
       <DataTable rows={list} emptyText={tab === 'customer' ? 'مشتری ثبت نشده است' : 'تأمین‌کننده‌ای ثبت نشده است'} cols={[
-        { key: 'name', title: 'نام', sortVal: p => p.name, render: p => <strong>{p.name}</strong> },
-        { key: 'phone', title: 'تلفن', render: p => p.phone ?? '—' },
-        { key: 'addr', title: 'نشانی', render: p => p.address ?? '—' },
-        { key: 'ops', title: 'گردش حساب', render: p => <button className="btn ghost" onClick={() => void openStatement(p)}>
-          <Icon name="book" size={16} />صورت‌حساب</button> },
+        { key: 'name', title: 'نام', sortVal: p => p.name, render: p => <div><strong>{p.name}</strong>
+          <div className="muted">{p.party_type === 'company' ? 'حقوقی' : 'حقیقی'}{p.active === 0 ? ' — غیرفعال' : ''}
+          {p.contact_name ? ` — رابط: ${p.contact_name}` : ''}</div></div> },
+        { key: 'phone', title: 'موبایل / تلفن', render: p => p.mobile ?? p.phone ?? '—' },
+        { key: 'addr', title: 'شهر و نشانی', render: p => [p.city, p.address].filter(Boolean).join(' — ') || '—' },
+        { key: 'terms', title: 'شرایط پرداخت', render: p => (p.payment_terms === 'credit' ? 'نسیه' : p.payment_terms === 'cheque' ? 'چک' : 'نقدی')
+          + (p.payment_term_days ? ` ${faNum(p.payment_term_days)} روزه` : '') },
+        { key: 'ops', title: 'عملیات', render: p => <div className="row" style={{ flexWrap: 'nowrap' }}>
+          <button className="btn ghost" onClick={() => void openStatement(p)}><Icon name="book" size={16} />صورت‌حساب</button>
+          <button className="icon-btn" title="ویرایش اطلاعات کامل" onClick={() => setForm({ party: p })}><Icon name="edit" size={16} /></button>
+        </div> },
       ]} />
-      {form && <Modal title={tab === 'customer' ? 'مشتری جدید' : 'تأمین‌کننده جدید'} onClose={() => setForm(false)}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <Field label="نام"><input className="input" autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
-          <Field label="تلفن"><input className="input num" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
-          <div className="row end"><button className="btn ghost" onClick={() => setForm(false)}>انصراف</button>
-            <button className="btn primary" disabled={!name.trim()} onClick={async () => {
-              await s.act(() => tab === 'customer' ? api().createCustomer({ name, phone }) : api().createSupplier({ name, phone }),
-                tab === 'customer' ? 'مشتری ثبت شد' : 'تأمین‌کننده ثبت شد');
-              setName(''); setPhone(''); setForm(false);
-            }}>ثبت</button></div>
-        </div>
-      </Modal>}
+      {form && <PartyForm s={s} kind={tab} initial={form.party} onClose={() => setForm(null)} />}
       {statement && <Modal wide title={`گردش حساب ${statement.party.name}`} onClose={() => setStatement(null)}>
         <div className="row" style={{ marginBottom: 12 }}>
           <span className="chip">{tab === 'customer' ? 'مانده بدهی مشتری' : 'مانده بدهی ما'}: <strong>{faMoney(statement.balance)}</strong></span>

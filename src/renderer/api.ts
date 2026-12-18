@@ -1,8 +1,15 @@
 declare global { interface Window { api?: Record<string, (...args: any[]) => Promise<any>> } }
 export const api = () => { if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود'); return window.api; };
 
-export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
-export interface Party { id: number; name: string; phone: string | null; address: string | null; national_id: string | null; economic_code: string | null; credit_limit_rials: number; }
+export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
+export interface Party {
+  id: number; name: string; party_type: 'individual' | 'company'; phone: string | null; mobile: string | null;
+  email: string | null; contact_name: string | null; address: string | null; city: string | null;
+  postal_code: string | null; national_id: string | null; economic_code: string | null;
+  registration_number: string | null; iban: string | null; account_number: string | null;
+  payment_terms: 'cash' | 'credit' | 'cheque'; payment_term_days: number;
+  credit_limit_rials: number; notes: string | null; active: number;
+}
 export interface BankAccount { id: number; name: string; kind: 'bank' | 'cash'; account_number: string | null; }
 export interface Cheque { id: number; bank_account_id: number; cheque_number: string; amount_rials: number; due_date_iso: string; payee_type: string | null; payee_id: number | null; document_id: number | null; status: string; }
 export interface Store {

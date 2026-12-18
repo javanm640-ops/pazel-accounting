@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
+import { PartyForm } from './PartyForm';
 
 interface Line { productId: number; qty: number; }
 const PAY = [
@@ -170,6 +171,77 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   );
 }
 
+// ثبت سریع کالای جدید از داخل فاکتور خرید؛ بعد از ثبت، خودش ردیف فاکتور می‌شود.
+function QuickProductForm({ s, prefill, categories, onClose, onSaved }: {
+  s: Store; prefill: { name: string; barcode: string }; categories: string[];
+  onClose: () => void; onSaved: (p: Product, purchasePrice: number) => void;
+}) {
+  const [f, setF] = useState({
+    name: prefill.name, barcode: prefill.barcode, unit: 'count', category: '',
+    purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2,
+  });
+  const formRef = useRef<HTMLDivElement>(null);
+  const set = (k: string, v: any) => setF(prev => ({ ...prev, [k]: v }));
+  function autoBarcode() {
+    // بارکد داخلی فروشگاه: ۲ + زمان؛ یکتا و قابل چاپ روی لیبل
+    set('barcode', '2' + String(Date.now()).slice(-12));
+  }
+  async function save() {
+    if (!f.name.trim()) return;
+    const created = await s.act(() => api().createProduct({
+      name: f.name.trim(), barcode: f.barcode.trim() || null, unit: f.unit,
+      category: f.category.trim() || null, purchasePriceRials: f.purchasePriceRials,
+      storePriceRials: f.storePriceRials, sitePriceRials: f.sitePriceRials || f.storePriceRials,
+      minStock: f.minStock,
+    }), 'کالا ثبت شد و به فاکتور اضافه شد');
+    if (created) { onSaved(created, f.purchasePriceRials); onClose(); }
+  }
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const els = Array.from(formRef.current?.querySelectorAll<HTMLElement>('input, select') ?? []);
+    const idx = els.indexOf(e.target as HTMLElement);
+    if (idx >= 0 && idx < els.length - 1) els[idx + 1].focus();
+    else void save();
+  }
+  return (
+    <Modal wide title="کالای جدید — ثبت سریع داخل فاکتور خرید" onClose={onClose}>
+      <div ref={formRef} onKeyDown={onKeyDown} style={{ display: 'grid', gap: 12 }}>
+        <div className="row">
+          <Field label="نام کالا *"><input className="input" autoFocus value={f.name}
+            onChange={e => set('name', e.target.value)} placeholder="نام کالا" /></Field>
+          <Field label="دسته‌بندی"><input className="input" list="pazel-categories" value={f.category}
+            onChange={e => set('category', e.target.value)} placeholder="مثل عسل، کره مغزیجات…" />
+            <datalist id="pazel-categories">{categories.map(c => <option key={c} value={c} />)}</datalist></Field>
+        </div>
+        <div className="row">
+          <Field label="بارکد (اسکن یا دستی)"><input className="input num" value={f.barcode}
+            onChange={e => set('barcode', e.target.value)} placeholder="بارکد روی کالا" /></Field>
+          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+            <button className="btn ghost" onClick={autoBarcode}>ساخت بارکد داخلی</button></div>
+          <Field label="واحد"><select className="input" value={f.unit} onChange={e => set('unit', e.target.value)}>
+            <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
+        </div>
+        <div className="row">
+          <Field label="قیمت خرید (ریال)"><MoneyInput value={f.purchasePriceRials}
+            onChange={v => set('purchasePriceRials', v)} /></Field>
+          <Field label="قیمت فروش فروشگاه (ریال)"><MoneyInput value={f.storePriceRials}
+            onChange={v => set('storePriceRials', v)} /></Field>
+          <Field label="قیمت فروش سایت (ریال)"><MoneyInput value={f.sitePriceRials}
+            onChange={v => set('sitePriceRials', v)} placeholder="خالی = قیمت فروشگاه" /></Field>
+          <Field label="حداقل موجودی هشدار"><input className="input num" inputMode="numeric" value={f.minStock}
+            onChange={e => set('minStock', Math.max(0, Math.round(parseNum(e.target.value))))} /></Field>
+        </div>
+        <div className="row end">
+          <span className="muted" style={{ marginInlineEnd: 'auto' }}>Enter یعنی فیلد بعدی؛ بعد از ثبت، کالا ردیف فاکتور می‌شود.</span>
+          <button className="btn ghost" onClick={onClose}>انصراف</button>
+          <button className="btn primary" disabled={!f.name.trim()} onClick={() => void save()}>ثبت کالا و افزودن به فاکتور</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function PurchasePage({ s }: { s: Store }) {
   const [supplierId, setSupplierId] = useState(0);
   const [lines, setLines] = useState<{ productId: number; qty: number; unitPrice: number }[]>([]);
@@ -178,42 +250,126 @@ export function PurchasePage({ s }: { s: Store }) {
   const [method, setMethod] = useState('card_to_card');
   const [cheque, setCheque] = useState({ number: '', amount: 0, due: '', bankId: 1 });
   const [useCheque, setUseCheque] = useState(false);
+  const [query, setQuery] = useState('');
+  const [supplierForm, setSupplierForm] = useState(false);
+  const [productForm, setProductForm] = useState<null | { name: string; barcode: string }>(null);
+  const [focusLine, setFocusLine] = useState<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const qtyRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const priceRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  useEffect(() => { searchRef.current?.focus(); }, []);
+  useEffect(() => {
+    if (focusLine === null) return;
+    const el = qtyRefs.current[focusLine];
+    if (el) { el.focus(); el.select(); setFocusLine(null); }
+  }, [focusLine, lines]);
+
   const byId = (id: number) => s.products.find(p => p.id === id)!;
   const gross = lines.reduce((a, l) => a + lineAmountRials(l.qty, l.unitPrice, byId(l.productId).unit), 0);
   const total = gross + freight;
   const credit = total - paid - (useCheque ? cheque.amount : 0);
+  const supplier = s.suppliers.find(x => x.id === supplierId);
+  const categories = useMemo(() => Array.from(new Set(s.products.map(p => p.category).filter(Boolean) as string[])), [s.products]);
+  const matches = useMemo(() => {
+    const q = query.trim();
+    if (!q) return [];
+    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q))).slice(0, 8);
+  }, [query, s.products]);
+
+  function defaultPrice(p: Product) {
+    if (p.purchasePriceRials > 0) return p.purchasePriceRials;
+    // میانگین بهای خرید فعلی، اگر سابقه خرید دارد
+    return p.avgCostScaled ? Math.round(p.avgCostScaled / 10000 * (p.unit === 'weight' ? 1000 : 1)) : 0;
+  }
+  function addLine(p: Product, unitPrice: number) {
+    setLines(ls => {
+      const ex = ls.findIndex(l => l.productId === p.id);
+      if (ex >= 0) {
+        setFocusLine(ex);
+        return ls.map((l, j) => j === ex ? { ...l, qty: l.qty + (p.unit === 'weight' ? 1000 : 1) } : l);
+      }
+      setFocusLine(ls.length);
+      return [...ls, { productId: p.id, qty: p.unit === 'weight' ? 1000 : 1, unitPrice }];
+    });
+    setQuery('');
+  }
+  function openProductForm() {
+    const q = query.trim();
+    const isBarcode = /^\d{6,}$/.test(q.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))));
+    setProductForm(isBarcode ? { name: '', barcode: q } : { name: q, barcode: '' });
+  }
+  function onSearchKey(e: React.KeyboardEvent) {
+    if (e.key !== 'Enter') return;
+    const exact = s.products.find(p => p.barcode && p.barcode === query.trim());
+    if (exact) addLine(exact, defaultPrice(exact));
+    else if (matches.length === 1) addLine(matches[0], defaultPrice(matches[0]));
+    else if (query.trim()) openProductForm(); // کالای تازه: همان‌جا تعریفش کن
+  }
+  function pickSupplier(id: number) {
+    setSupplierId(id);
+    const sup = s.suppliers.find(x => x.id === id);
+    if (sup?.payment_terms === 'cheque') setUseCheque(true);
+    else if (sup) setUseCheque(false);
+    searchRef.current?.focus();
+  }
   return (
     <div className="grid sale">
       <Card title="فاکتور خرید" icon="buy">
         <div className="row">
           <Field label="تأمین‌کننده">
-            <select className="input" value={supplierId} onChange={e => setSupplierId(+e.target.value)}>
+            <select className="input" value={supplierId} onChange={e => pickSupplier(+e.target.value)}>
               <option value={0}>انتخاب تأمین‌کننده</option>
-              {s.suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {s.suppliers.filter(x => x.active !== 0).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select></Field>
-          <Field label="افزودن کالا">
-            <select className="input" value={0} onChange={e => {
-              const id = +e.target.value; if (!id) return;
-              const p = byId(id);
-              setLines(ls => [...ls, { productId: id, qty: p.unit === 'weight' ? 1000 : 1, unitPrice: 0 }]);
-            }}>
-              <option value={0}>انتخاب کالا…</option>
-              {s.products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></Field>
+          <div className="field" style={{ flex: '0 0 auto' }}><span>&nbsp;</span>
+            <button className="btn" onClick={() => setSupplierForm(true)}>
+              <Icon name="plus" size={16} />تأمین‌کننده جدید</button></div>
         </div>
-        {lines.length === 0 ? <Empty text="کالایی به فاکتور خرید اضافه نشده است" /> : (
+        {supplier && <p className="muted" style={{ marginTop: 8 }}>
+          {supplier.party_type === 'company' ? 'حقوقی' : 'حقیقی'}
+          {supplier.mobile ? ` — موبایل ${supplier.mobile}` : ''}
+          {supplier.contact_name ? ` — رابط: ${supplier.contact_name}` : ''}
+          {` — شرایط پرداخت: ${supplier.payment_terms === 'credit' ? 'نسیه' : supplier.payment_terms === 'cheque' ? 'چک' : 'نقدی'}${supplier.payment_term_days ? ` (${supplier.payment_term_days} روزه)` : ''}`}
+        </p>}
+        <div className="row" style={{ marginTop: 14 }}>
+          <div className="search-box" style={{ flex: 1 }}>
+            <Icon name="barcode" size={18} />
+            <input ref={searchRef} className="input"
+              placeholder="بارکد کالا را اسکن کنید یا نامش را بنویسید… (Enter)"
+              value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onSearchKey} />
+          </div>
+          <button className="btn" onClick={openProductForm}><Icon name="plus" size={16} />کالای جدید</button>
+        </div>
+        {matches.length > 0 && (
+          <div style={{ marginTop: 10, display: 'grid', gap: 6 }}>
+            {matches.map(p => (
+              <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
+                onClick={() => addLine(p, defaultPrice(p))}>
+                <span>{p.name} <span className="muted">(موجودی {formatQty(p.stockQty, p.unit)})</span></span>
+                <strong>{defaultPrice(p) ? faMoney(defaultPrice(p)) : 'بدون سابقه خرید'}</strong>
+              </button>))}
+          </div>)}
+        {query.trim() && matches.length === 0 && (
+          <p className="muted" style={{ marginTop: 10 }}>این کالا در سیستم نیست؛ Enter بزنید تا همان‌جا تعریفش کنید.</p>)}
+        {lines.length === 0 ? <Empty text="کالایی به فاکتور خرید اضافه نشده است؛ بارکد بزنید یا کالای جدید بسازید" /> : (
           <div className="table-wrap" style={{ marginTop: 14 }}><table className="table">
             <thead><tr><th>کالا</th><th>مقدار</th><th>قیمت خرید واحد/کیلو</th><th>مبلغ</th><th></th></tr></thead>
             <tbody>{lines.map((l, i) => {
               const p = byId(l.productId);
-              return <tr key={i}><td>{p.name}</td>
+              return <tr key={l.productId}><td>{p.name}
+                <div className="muted">موجودی فعلی: {formatQty(p.stockQty, p.unit)}</div></td>
                 <td><div className="row" style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
-                  <input className="input num" style={{ width: 96 }} value={p.unit === 'weight' ? String(l.qty / 1000) : String(l.qty)}
+                  <input ref={el => { qtyRefs.current[i] = el; }} className="input num" style={{ width: 96 }}
+                    value={p.unit === 'weight' ? String(l.qty / 1000) : String(l.qty)}
                     onChange={e => setLines(ls => ls.map((x, j) => j === i
-                      ? { ...x, qty: Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))} />
+                      ? { ...x, qty: Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); priceRefs.current[i]?.focus(); priceRefs.current[i]?.select(); } }} />
                   <span className="muted">{p.unit === 'weight' ? 'کیلو' : 'عدد'}</span></div></td>
-                <td style={{ minWidth: 170 }}><MoneyInput value={l.unitPrice}
-                  onChange={v => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitPrice: v } : x))} /></td>
+                <td style={{ minWidth: 170 }}>
+                  <input ref={el => { priceRefs.current[i] = el; }} className="input num" inputMode="numeric"
+                    value={l.unitPrice ? faNum(l.unitPrice) : ''} placeholder="قیمت خرید"
+                    onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitPrice: Math.round(parseNum(e.target.value)) } : x))}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchRef.current?.focus(); } }} /></td>
                 <td className="num-cell"><strong>{faMoney(lineAmountRials(l.qty, l.unitPrice, p.unit))}</strong></td>
                 <td><button className="icon-btn" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}><Icon name="trash" size={16} /></button></td>
               </tr>;
@@ -222,6 +378,10 @@ export function PurchasePage({ s }: { s: Store }) {
           <Field label="کرایه حمل خرید (ریال) — به نسبت ارزش ردیف‌ها سرشکن می‌شود">
             <MoneyInput value={freight} onChange={setFreight} /></Field>
         </div>
+        <p className="muted" style={{ marginTop: 10 }}>
+          روال سریع: تأمین‌کننده را انتخاب یا همان‌جا ثبت کنید، بارکد کالاها را بزنید،
+          کالای تازه با Enter تعریف می‌شود، مقدار و قیمت با Enter جلو می‌روند و آخرش ثبت خرید.
+        </p>
       </Card>
       <Card title="پرداخت خرید" icon="wallet">
         <div className="summary-line"><span>جمع اقلام</span><strong>{faMoney(gross)}</strong></div>
@@ -253,9 +413,14 @@ export function PurchasePage({ s }: { s: Store }) {
               payments: paid > 0 ? [{ method, amountRials: paid }] : [],
               cheque: useCheque ? { bankAccountId: cheque.bankId, chequeNumber: cheque.number, dueDateIso: cheque.due, amountRials: cheque.amount } : undefined,
             }), 'فاکتور خرید ثبت شد');
-            if (id) { setLines([]); setFreight(0); setPaid(0); setUseCheque(false); }
+            if (id) { setLines([]); setFreight(0); setPaid(0); setUseCheque(false); searchRef.current?.focus(); }
           }}><Icon name="check" size={20} />ثبت خرید</button>
       </Card>
+      {supplierForm && <PartyForm s={s} kind="supplier" onClose={() => setSupplierForm(false)}
+        onSaved={id => { setSupplierId(id); setTimeout(() => searchRef.current?.focus(), 50); }} />}
+      {productForm && <QuickProductForm s={s} prefill={productForm} categories={categories}
+        onClose={() => { setProductForm(null); searchRef.current?.focus(); }}
+        onSaved={(p, price) => addLine(p, price)} />}
     </div>
   );
 }

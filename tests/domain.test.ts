@@ -121,3 +121,54 @@ describe('journal + reversal + treasury', () => {
     expect(() => s.createProduct({ name: 'تکراری', barcode: '1', unit: 'count', storePriceRials: 1, sitePriceRials: 1 })).toThrow();
   });
 });
+
+describe('complete party profile + quick purchase master data', () => {
+  it('supplier full fields persist, update, and validate', () => {
+    const id = s.createSupplier({
+      name: 'شرکت پخش نمونه', partyType: 'company', economicCode: '12345678901',
+      nationalId: '12345678901', registrationNumber: '9876', address: 'بلوار وکیل‌آباد، پلاک ۱',
+      city: 'مشهد', postalCode: '9171234567', phone: '05136000000', mobile: '09123456789',
+      email: 'sales@example.ir', contactName: 'آقای نمونه', iban: 'IR' + '1'.repeat(24),
+      accountNumber: '1234567890', paymentTerms: 'credit', paymentTermDays: 30,
+      creditLimitRials: 500000000, notes: 'تحویل روزهای زوج', active: true,
+    });
+    const row = s.listSuppliers().find((x: any) => x.id === id);
+    expect(row).toMatchObject({
+      party_type: 'company', economic_code: '12345678901', registration_number: '9876',
+      city: 'مشهد', postal_code: '9171234567', mobile: '09123456789', contact_name: 'آقای نمونه',
+      payment_terms: 'credit', payment_term_days: 30, credit_limit_rials: 500000000, active: 1,
+    });
+    s.updateSupplier(id, { name: 'شرکت پخش نمونه', partyType: 'company', mobile: '۰۹۱۲۳۴۵۶۷۸۹', paymentTerms: 'cheque', paymentTermDays: 45, active: false });
+    const updated = s.listSuppliers().find((x: any) => x.id === id);
+    expect(updated.mobile).toBe('09123456789'); // Persian digits normalized
+    expect(updated.payment_terms).toBe('cheque');
+    expect(updated.active).toBe(0);
+    expect(() => s.createSupplier({ name: 'بد', mobile: '123' })).toThrow();
+    expect(() => s.createSupplier({ name: 'بد', iban: 'IR123' })).toThrow();
+    expect(() => s.createCustomer({ name: '  ' })).toThrow();
+  });
+  it('product category and default purchase price persist', () => {
+    const p = s.createProduct({ name: 'عسل طبیعی', unit: 'count', category: 'عسل', purchasePriceRials: 3000000, storePriceRials: 4500000, sitePriceRials: 4700000 });
+    expect(p.category).toBe('عسل');
+    expect(p.purchasePriceRials).toBe(3000000);
+    const edited = s.updateProduct(p.id, { name: 'عسل طبیعی', unit: 'count', category: 'عسل و فرآورده', purchasePriceRials: 3200000, storePriceRials: 4500000, sitePriceRials: 4700000 });
+    expect(edited.category).toBe('عسل و فرآورده');
+    expect(edited.purchasePriceRials).toBe(3200000);
+  });
+  it('migration adds new columns to an old database without losing rows', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+    const file = path.join(os.tmpdir(), `pazel-old-${Date.now()}.sqlite`);
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE suppliers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT, address TEXT, national_id TEXT, economic_code TEXT, credit_limit_rials INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO suppliers(name,phone) VALUES ('تأمین‌کننده قدیمی','0513');`);
+    old.close();
+    const svc = new AccountingService(openDb(file));
+    const rows = svc.listSuppliers();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe('تأمین‌کننده قدیمی');
+    expect(rows[0].party_type).toBe('individual');
+    expect(rows[0].active).toBe(1);
+    fs.rmSync(file, { force: true });
+  });
+});

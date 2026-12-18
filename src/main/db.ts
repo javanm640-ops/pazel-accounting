@@ -11,6 +11,18 @@ export function openDb(path: string): Db {
   return db;
 }
 
+const PARTY_COLUMNS: Record<string, string> = {
+  party_type: "TEXT NOT NULL DEFAULT 'individual'", registration_number: 'TEXT', city: 'TEXT',
+  postal_code: 'TEXT', mobile: 'TEXT', email: 'TEXT', contact_name: 'TEXT', iban: 'TEXT',
+  account_number: 'TEXT', payment_terms: "TEXT NOT NULL DEFAULT 'cash'",
+  payment_term_days: 'INTEGER NOT NULL DEFAULT 0', notes: 'TEXT', active: 'INTEGER NOT NULL DEFAULT 1',
+};
+function addMissingColumns(db: Db, table: string, cols: Record<string, string>): void {
+  const existing = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(r => r.name));
+  for (const [name, def] of Object.entries(cols))
+    if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
+}
+
 function migrate(db: Db): void {
   db.exec(`
   CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'owner', active INTEGER NOT NULL DEFAULT 1);
@@ -62,6 +74,9 @@ function migrate(db: Db): void {
     tafzili_type TEXT, tafzili_id INTEGER, debit_rials INTEGER NOT NULL DEFAULT 0, credit_rials INTEGER NOT NULL DEFAULT 0,
     CHECK(debit_rials >= 0 AND credit_rials >= 0 AND NOT (debit_rials > 0 AND credit_rials > 0)));
   `);
+  addMissingColumns(db, 'suppliers', PARTY_COLUMNS);
+  addMissingColumns(db, 'customers', PARTY_COLUMNS);
+  addMissingColumns(db, 'products', { category: 'TEXT', purchase_price_rials: 'INTEGER NOT NULL DEFAULT 0' });
 }
 
 function seedReference(db: Db): void {

@@ -20,19 +20,52 @@ export class AccountingService {
   // ---------- master data ----------
   createProduct(input: ProductInput): Product {
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
-    const id = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp) VALUES (?,?,?,?,?,?,?,?)',
-      input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0);
+    const id = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,purchase_price_rials) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0);
     return this.getProduct(id);
   }
   getProduct(id: number): Product {
     const r = this.one('SELECT * FROM products WHERE id=?', id);
     if (!r) throw new Error('product not found');
     const s = this.stockOf(id);
-    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled };
+    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled };
   }
   listProducts(): Product[] { return this.all('SELECT id FROM products WHERE active=1 ORDER BY name').map(r => this.getProduct(r.id)); }
-  createCustomer(i: PartyInput): number { return this.run('INSERT INTO customers(name,phone,address,national_id,economic_code,credit_limit_rials) VALUES (?,?,?,?,?,?)', i.name, i.phone ?? null, i.address ?? null, i.nationalId ?? null, i.economicCode ?? null, i.creditLimitRials ?? 0); }
-  createSupplier(i: PartyInput): number { return this.run('INSERT INTO suppliers(name,phone,address,national_id,economic_code,credit_limit_rials) VALUES (?,?,?,?,?,?)', i.name, i.phone ?? null, i.address ?? null, i.nationalId ?? null, i.economicCode ?? null, i.creditLimitRials ?? 0); }
+  private partyValues(i: PartyInput): any[] {
+    const fa2en = (v?: string) => (v ?? '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[\s\-]/g, '');
+    const name = (i.name ?? '').trim();
+    if (!name) throw new Error('نام الزامی است');
+    const mobile = fa2en(i.mobile);
+    if (mobile && !/^09\d{9}$/.test(mobile)) throw new Error('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود');
+    const email = (i.email ?? '').trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('ایمیل معتبر نیست');
+    const postal = fa2en(i.postalCode);
+    if (postal && !/^\d{10}$/.test(postal)) throw new Error('کد پستی باید ۱۰ رقم باشد');
+    const national = fa2en(i.nationalId);
+    if (national && !/^\d{10,11}$/.test(national)) throw new Error('کد ملی ۱۰ رقم و شناسه ملی ۱۱ رقم است');
+    const economic = fa2en(i.economicCode);
+    if (economic && !/^\d{10,14}$/.test(economic)) throw new Error('کد اقتصادی معتبر نیست');
+    const iban = fa2en(i.iban).toUpperCase();
+    if (iban && !/^IR\d{24}$/.test(iban)) throw new Error('شبا باید با IR و ۲۴ رقم باشد');
+    const clean = (v?: string) => { const s = (v ?? '').trim(); return s || null; };
+    return [name, i.partyType === 'company' ? 'company' : 'individual', clean(i.phone), mobile || null, email || null,
+      clean(i.contactName), clean(i.address), clean(i.city), postal || null, national || null, economic || null,
+      clean(i.registrationNumber), iban || null, clean(i.accountNumber),
+      ['cash', 'credit', 'cheque'].includes(i.paymentTerms ?? '') ? i.paymentTerms : 'cash',
+      Math.max(0, Math.round(i.paymentTermDays ?? 0)), Math.max(0, Math.round(i.creditLimitRials ?? 0)),
+      clean(i.notes), i.active === false ? 0 : 1];
+  }
+  private static PARTY_COLS = 'name,party_type,phone,mobile,email,contact_name,address,city,postal_code,national_id,economic_code,registration_number,iban,account_number,payment_terms,payment_term_days,credit_limit_rials,notes,active';
+  createCustomer(i: PartyInput): number { return this.run(`INSERT INTO customers(${AccountingService.PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`, ...this.partyValues(i)); }
+  createSupplier(i: PartyInput): number { return this.run(`INSERT INTO suppliers(${AccountingService.PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`, ...this.partyValues(i)); }
+  updateCustomer(id: number, i: PartyInput): number {
+    this.db.prepare(`UPDATE customers SET ${AccountingService.PARTY_COLS.split(',').map(c => c + '=?').join(',')} WHERE id=?`).run(...this.partyValues(i), id);
+    return id;
+  }
+  updateSupplier(id: number, i: PartyInput): number {
+    this.db.prepare(`UPDATE suppliers SET ${AccountingService.PARTY_COLS.split(',').map(c => c + '=?').join(',')} WHERE id=?`).run(...this.partyValues(i), id);
+    return id;
+  }
   listCustomers() { return this.all('SELECT * FROM customers ORDER BY name'); }
   listSuppliers() { return this.all('SELECT * FROM suppliers ORDER BY name'); }
   listBankAccounts() { return this.all('SELECT * FROM bank_accounts WHERE active=1 ORDER BY id'); }
@@ -366,8 +399,8 @@ export class AccountingService {
   // ---------- read APIs for dashboard / reports / statements (no logic change) ----------
   updateProduct(id: number, input: ProductInput): Product {
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
-    this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=? WHERE id=?')
-      .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, id);
+    this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=?,category=?,purchase_price_rials=? WHERE id=?')
+      .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0, id);
     return this.getProduct(id);
   }
   listUsers() { return this.all('SELECT id,name,role,active FROM users ORDER BY id'); }
