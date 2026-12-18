@@ -170,29 +170,34 @@ export default function App() {
           <div className="brand-text"><strong>پازل سلامتی</strong><span>حسابداری و انبارداری</span></div>
         </div>
         <nav className="side-nav" aria-label="منوی اصلی برنامه">
-        {NAV_SECTIONS.map(section => (
-          <div key={section.title} className="nav-section">
-            <div className="nav-section-title">{section.title}</div>
+        {NAV_SECTIONS.map(section => section.title === 'اصلی' ? (
+          <div key={section.title} className="nav-group">
             {section.items.map(item => (
-              <div key={item.key} className="nav-group">
-                <button className={`nav-item ${page === item.key ? 'active' : ''}`}
-                  onClick={() => { setPage(item.key); setActiveSub(''); setOpenMenu(openMenu === item.key ? null : item.key); }}
-                  title={item.label} aria-expanded={openMenu === item.key}>
-                  <Icon name={item.icon} size={20} />
-                  <span className="nav-label">{item.label}</span>
-                  {item.badge && <span className="nav-badge">{item.badge}</span>}
-                  {item.subs.length > 0 && <span className={`nav-chev ${openMenu === item.key ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>}
-                </button>
-                {!collapsed && openMenu === item.key && item.subs.length > 0 && (
-                  <div className="submenu">
-                    {item.subs.map(sub => (
-                      <button key={sub.label} className={`sub-item ${activeSub === item.key + ':' + sub.label ? 'active' : ''}`}
-                        onClick={() => { setPage(sub.page); setActiveSub(item.key + ':' + sub.label); if (sub.intent) setIntent({ type: sub.intent, nonce: Date.now() }); }}>
-                        <span className="sub-dot" />{sub.label}
-                      </button>))}
-                  </div>)}
-              </div>))}
-          </div>))}
+              <button key={item.key} className={`nav-item ${page === item.key ? 'active' : ''}`}
+                onClick={() => { setPage(item.key); setActiveSub(''); setOpenMenu(null); }} title={item.label}>
+                <Icon name={item.icon} size={20} /><span className="nav-label">{item.label}</span>
+              </button>))}
+          </div>
+        ) : (
+          <div key={section.title} className="nav-group">
+            <button className={`nav-item ${section.items.some(i => i.key === page) ? 'active' : ''}`}
+              onClick={() => setOpenMenu(openMenu === section.title ? null : section.title)}
+              title={section.title} aria-expanded={openMenu === section.title}>
+              <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'مالی' ? 'wallet' : 'settings'} size={20} />
+              <span className="nav-label">{section.title}</span>
+              <span className={`nav-chev ${openMenu === section.title ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>
+            </button>
+            {!collapsed && openMenu === section.title && (
+              <div className="submenu">
+                {section.items.map(item => (
+                  <button key={item.key} className={`sub-item ${page === item.key ? 'active' : ''}`}
+                    onClick={() => { setPage(item.key); setActiveSub(''); }}>
+                    <span className="sub-dot" />{item.label}
+                    {item.badge && <span className="nav-badge">{item.badge}</span>}
+                  </button>))}
+              </div>)}
+          </div>
+        ))}
         </nav>
         <div className="side-foot">نسخهٔ {pkg.version}<br />آفلاین‌اول — داده روی همین کامپیوتر</div>
       </aside>
