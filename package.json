@@ -37,7 +37,7 @@
     "dev:renderer": "vite"
   },
   "type": "commonjs",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "productName": "حسابداری پازل سلامتی",
   "author": "Pazel Salamati",
   "build": {
