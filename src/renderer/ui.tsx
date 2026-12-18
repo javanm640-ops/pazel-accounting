@@ -1,0 +1,109 @@
+import React, { useMemo, useState } from 'react';
+import { fmtInput, parseNum } from './api';
+
+const paths: Record<string, string> = {
+  dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  cart: 'M3 4h2l2.4 12.2A2 2 0 0 0 9.4 18h8.9a2 2 0 0 0 2-1.6L22 8H6M9 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  buy: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+  box: 'M12 3 3 8v8l9 5 9-5V8l-9-5zm0 0v10m0 0L3 8m9 5 9-5',
+  warehouse: 'M3 21V9l9-6 9 6v12M7 21v-8h10v8M7 17h10',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm13 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  wallet: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 12h5v4h-5a2 2 0 0 1 0-4z',
+  cheque: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M7 15h4',
+  book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 4.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
+  chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7-3a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3',
+  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10.3 21a2 2 0 0 0 3.4 0',
+  plus: 'M12 5v14M5 12h14',
+  trash: 'M3 6h18M8 6V4h8v2m1 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6',
+  edit: 'M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  print: 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2m-12-3h12v6H6z',
+  download: 'M12 3v12m0 0 4-4m-4 4-4-4M4 21h16',
+  alert: 'M12 3 2 20h20L12 3zm0 7v4m0 3v.5',
+  check: 'M20 6 9 17l-5-5',
+  x: 'M18 6 6 18M6 6l12 12',
+  barcode: 'M4 6v12M8 6v12M11 6v12M15 6v12M17 6v12M20 6v12',
+  cash: 'M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  card: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
+  swap: 'M7 10l-4 4 4 4M3 14h14M17 6l4 4-4 4M21 10H7',
+  shield: 'M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  trend: 'M3 17l6-6 4 4 8-8m0 0v5m0-5h-5',
+};
+export const Icon = ({ name, size = 20 }: { name: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={paths[name] ?? paths.box} />
+  </svg>
+);
+
+export const Card = ({ title, icon, children, className = '', action }: any) => (
+  <section className={`glass card ${className}`}>
+    {(title || action) && <div className="card-head">{title && <h3>{icon && <Icon name={icon} size={19} />}{title}</h3>}{action}</div>}
+    {children}
+  </section>
+);
+
+export const Empty = ({ text = 'داده‌ای ثبت نشده است' }: { text?: string }) => (
+  <div className="empty"><Icon name="box" size={34} /><p>{text}</p></div>
+);
+
+export const Badge = ({ kind, children }: any) => <span className={`badge ${kind ?? ''}`}>{children}</span>;
+
+export function MoneyInput({ value, onChange, placeholder, autoFocus }: { value: number; onChange: (v: number) => void; placeholder?: string; autoFocus?: boolean }) {
+  return <input className="input num" inputMode="numeric" autoFocus={autoFocus} placeholder={placeholder}
+    value={fmtInput(value)} onChange={e => onChange(Math.round(parseNum(e.target.value)))} />;
+}
+export function Field({ label, children }: any) {
+  return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+export function Modal({ title, onClose, children, wide }: any) {
+  return (
+    <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`modal glass-strong ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}>
+        <div className="card-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="بستن"><Icon name="x" size={18} /></button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Confirm({ text, onYes, onClose }: { text: string; onYes: () => void; onClose: () => void }) {
+  return <Modal title="تأیید عملیات" onClose={onClose}>
+    <p className="confirm-text">{text}</p>
+    <div className="row end"><button className="btn ghost" onClick={onClose}>انصراف</button>
+      <button className="btn primary" onClick={() => { onYes(); onClose(); }}>تأیید می‌کنم</button></div>
+  </Modal>;
+}
+
+export interface Col<T> { key: string; title: string; render: (r: T) => React.ReactNode; sortVal?: (r: T) => number | string; className?: string; }
+export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowClass }: { cols: Col<T>[]; rows: T[]; emptyText?: string; rowClass?: (r: T) => string }) {
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const col = cols.find(c => c.key === sort.key);
+    if (!col?.sortVal) return rows;
+    return [...rows].sort((a, b) => {
+      const x = col.sortVal!(a), y = col.sortVal!(b);
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fa')) * sort.dir;
+    });
+  }, [rows, sort, cols]);
+  if (!rows.length) return <Empty text={emptyText} />;
+  return (
+    <div className="table-wrap"><table className="table">
+      <thead><tr>{cols.map(c => (
+        <th key={c.key} className={c.sortVal ? 'sortable' : ''}
+          onClick={() => c.sortVal && setSort(s => ({ key: c.key, dir: s?.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
+          {c.title}{sort?.key === c.key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+        </th>))}</tr></thead>
+      <tbody>{sorted.map((r, i) => <tr key={r.id ?? i} className={rowClass?.(r)}>{cols.map(c => <td key={c.key} className={c.className}>{c.render(r)}</td>)}</tr>)}</tbody>
+    </table></div>
+  );
+}
+
+export const SearchBox = ({ value, onChange, placeholder }: any) => (
+  <div className="search-box"><Icon name="search" size={17} />
+    <input className="input" value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} /></div>
+);

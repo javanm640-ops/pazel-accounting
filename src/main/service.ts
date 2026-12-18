@@ -353,6 +353,86 @@ export class AccountingService {
   }
   listDocuments(limit = 100) { return this.all('SELECT * FROM documents ORDER BY id DESC LIMIT ?', limit); }
 
+  // ---------- read APIs for dashboard / reports / statements (no logic change) ----------
+  updateProduct(id: number, input: ProductInput): Product {
+    assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
+    this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=? WHERE id=?')
+      .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, id);
+    return this.getProduct(id);
+  }
+  listUsers() { return this.all('SELECT id,name,role,active FROM users ORDER BY id'); }
+  dashboardStats(dateIso = today()) {
+    const sum = (sql: string, ...p: any[]) => Number(this.one(sql, ...p).v ?? 0);
+    const day = (type: string) => sum("SELECT COALESCE(SUM(total_rials),0) v FROM documents WHERE doc_type=? AND status='posted' AND date_iso=?", type, dateIso);
+    const products = this.listProducts();
+    return {
+      dateIso,
+      salesToday: day('sale'), salesCountToday: sum("SELECT COUNT(*) v FROM documents WHERE doc_type='sale' AND status='posted' AND date_iso=?", dateIso),
+      purchasesToday: day('purchase'),
+      receiptsToday: sum("SELECT COALESCE(SUM(amount_rials),0) v FROM payments WHERE date_iso=? AND party_type='customer'", dateIso),
+      productCount: products.length,
+      stockValueRials: products.reduce((s, p) => s + p.stockValueRials, 0),
+      lowStockCount: this.lowStock().length,
+      chequeAlerts: this.chequeAlerts(7, dateIso).length,
+      trial: this.trialBalance(),
+    };
+  }
+  /** Daily sales totals + cogs for the last N days ending at toIso (real documents only). */
+  salesSeries(days = 30, toIso = today()) {
+    const rows = this.all(`SELECT d.date_iso, COALESCE(SUM(d.total_rials),0) total, COUNT(*) n,
+      COALESCE((SELECT SUM(dl.cost_rials) FROM document_lines dl JOIN documents d2 ON d2.id=dl.document_id
+        WHERE d2.doc_type='sale' AND d2.status='posted' AND d2.date_iso=d.date_iso),0) cogs
+      FROM documents d WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso<=? AND d.date_iso>date(?,?)
+      GROUP BY d.date_iso ORDER BY d.date_iso`, toIso, toIso, `-${days} days`);
+    const byDate = new Map(rows.map(r => [r.date_iso, r]));
+    const out: { dateIso: string; totalRials: number; cogsRials: number; count: number }[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(new Date(toIso + 'T12:00:00').getTime() - i * 86400000).toISOString().slice(0, 10);
+      const r = byDate.get(d);
+      out.push({ dateIso: d, totalRials: Number(r?.total ?? 0), cogsRials: Number(r?.cogs ?? 0), count: Number(r?.n ?? 0) });
+    }
+    return out;
+  }
+  bestSellers(fromIso = '0000-01-01', toIso = '9999-12-31', limit = 10) {
+    return this.all(`SELECT p.id, p.name, p.unit, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+      WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
+      GROUP BY p.id ORDER BY net DESC LIMIT ?`, fromIso, toIso, limit)
+      .map(r => ({ id: r.id, name: r.name, unit: r.unit, qty: Number(r.qty), netRials: Number(r.net), costRials: Number(r.cost) }));
+  }
+  journalList(limit = 500) {
+    return this.all(`SELECT je.id entry_id, je.document_id, je.date_iso, je.description, d.doc_type, d.doc_number,
+      jl.account_code, a.name account_name, jl.tafzili_type, jl.tafzili_id, jl.debit_rials, jl.credit_rials
+      FROM journal_entries je JOIN journal_lines jl ON jl.entry_id=je.id
+      JOIN accounts a ON a.code=jl.account_code LEFT JOIN documents d ON d.id=je.document_id
+      ORDER BY je.date_iso DESC, je.id DESC, jl.id LIMIT ?`, limit);
+  }
+  partyStatement(partyType: 'customer' | 'supplier', partyId: number) {
+    const account = partyType === 'customer' ? '1030' : '2010';
+    const rows = this.all(`SELECT je.date_iso, je.description, je.document_id, d.doc_type, d.doc_number, jl.debit_rials, jl.credit_rials
+      FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id LEFT JOIN documents d ON d.id=je.document_id
+      WHERE jl.account_code=? AND jl.tafzili_type=? AND jl.tafzili_id=? ORDER BY je.date_iso, je.id, jl.id`, account, partyType, partyId);
+    let bal = 0;
+    return rows.map(r => { bal += Number(r.debit_rials) - Number(r.credit_rials); return { ...r, balance: partyType === 'customer' ? bal : -bal }; });
+  }
+  listPayments(limit = 300) {
+    return this.all(`SELECT p.*, b.name bank_name, d.doc_type, d.doc_number FROM payments p
+      LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN documents d ON d.id=p.document_id
+      ORDER BY p.date_iso DESC, p.id DESC LIMIT ?`, limit);
+  }
+  bounceCheque(chequeId: number, dateIso?: string): void {
+    this.tx(() => {
+      const date = dateIso ?? today();
+      const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
+      if (!ch || ch.status !== 'issued') throw new Error('cheque is not in issued status');
+      const docId = this.insertDocument('cheque_bounce', date, ch.payee_type, ch.payee_id, { total: ch.amount_rials }, null);
+      this.journal(docId, date, 'برگشت چک', [
+        { account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
+        { account: '2010', tafziliType: 'supplier', tafziliId: ch.payee_id, credit: ch.amount_rials }]);
+      this.db.prepare("UPDATE cheques SET status='bounced' WHERE id=?").run(chequeId);
+    });
+  }
+
   seedDemo(): void {
     if (this.one('SELECT COUNT(*) n FROM products').n > 0) return;
     const honey = this.createProduct({ name: 'عسل طبیعی (نمونه)', barcode: '1001', unit: 'count', storePriceRials: 4500000, sitePriceRials: 4800000 });

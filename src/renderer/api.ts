@@ -1,0 +1,36 @@
+declare global { interface Window { api?: Record<string, (...args: any[]) => Promise<any>> } }
+export const api = () => { if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود'); return window.api; };
+
+export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
+export interface Party { id: number; name: string; phone: string | null; address: string | null; national_id: string | null; economic_code: string | null; credit_limit_rials: number; }
+export interface BankAccount { id: number; name: string; kind: 'bank' | 'cash'; account_number: string | null; }
+export interface Cheque { id: number; bank_account_id: number; cheque_number: string; amount_rials: number; due_date_iso: string; payee_type: string | null; payee_id: number | null; document_id: number | null; status: string; }
+export interface Store {
+  products: Product[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
+  alerts: Cheque[]; lowStock: Product[]; stats: any; series: any[]; users: any[]; payments: any[]; journal: any[]; documents: any[];
+  refresh: () => Promise<void>; toast: (msg: string, kind?: 'ok' | 'err') => void;
+  act: (fn: () => Promise<any>, ok: string) => Promise<any>; go: (page: string) => void;
+}
+
+export const faNum = (v: number) => Math.round(v).toLocaleString('fa-IR');
+export const faMoney = (v: number) => faNum(v) + ' ریال';
+export const parseNum = (s: string): number => {
+  const en = String(s).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  const n = Number(en.replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+export const fmtInput = (v: number) => v ? faNum(v) : '';
+export const todayIso = () => new Date().toISOString().slice(0, 10);
+export const isLow = (p: Product) => p.stockQty <= (p.unit === 'weight' ? p.minStock * 1000 : p.minStock);
+export const METHOD_FA: Record<string, string> = { cash: 'نقدی', card_reader: 'کارتخوان', card_to_card: 'کارت‌به‌کارت', cheque: 'چک', credit: 'نسیه' };
+export const DOC_FA: Record<string, string> = {
+  sale: 'فروش', purchase: 'خرید', sales_return: 'برگشت از فروش', purchase_return: 'برگشت خرید',
+  cheque_issue: 'صدور چک', cheque_payment: 'پرداخت چک', cheque_bounce: 'برگشت چک', expense: 'هزینه',
+  customer_receipt: 'دریافت از مشتری', supplier_payment: 'پرداخت به تأمین‌کننده',
+};
+export function downloadCsv(name: string, rows: (string | number)[][]) {
+  const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}

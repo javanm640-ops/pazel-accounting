@@ -1,0 +1,161 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, downloadCsv, faMoney, faNum, isLow, type Party, type Product, type Store } from '../api';
+import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { formatQty, toShamsi } from '../../shared/format';
+import { ReceiptPreview } from './Sale';
+
+const emptyForm = { name: '', barcode: '', unit: 'count', storePriceRials: 0, sitePriceRials: 0, minStock: 2 };
+
+function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onClose: () => void }) {
+  const [f, setF] = useState(initial ? {
+    name: initial.name, barcode: initial.barcode ?? '', unit: initial.unit,
+    storePriceRials: initial.storePriceRials, sitePriceRials: initial.sitePriceRials, minStock: initial.minStock,
+  } : emptyForm);
+  return (
+    <Modal title={initial ? 'ویرایش کالا' : 'افزودن کالا'} onClose={onClose}>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <Field label="نام کالا"><input className="input" autoFocus value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+        <div className="row">
+          <Field label="بارکد"><input className="input num" value={f.barcode} onChange={e => setF({ ...f, barcode: e.target.value })} /></Field>
+          <Field label="واحد"><select className="input" value={f.unit} onChange={e => setF({ ...f, unit: e.target.value })}>
+            <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
+        </div>
+        <div className="row">
+          <Field label="قیمت فروشگاه (ریال)"><MoneyInput value={f.storePriceRials} onChange={v => setF({ ...f, storePriceRials: v })} /></Field>
+          <Field label="قیمت سایت (ریال)"><MoneyInput value={f.sitePriceRials} onChange={v => setF({ ...f, sitePriceRials: v })} /></Field>
+          <Field label="حداقل موجودی هشدار"><input className="input num" type="number" value={f.minStock}
+            onChange={e => setF({ ...f, minStock: +e.target.value })} /></Field>
+        </div>
+        <div className="row end">
+          <button className="btn ghost" onClick={onClose}>انصراف</button>
+          <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
+            const payload = { ...f, barcode: f.barcode || null };
+            const ok = await s.act(() => initial ? api().updateProduct(initial.id, payload) : api().createProduct(payload),
+              initial ? 'کالا ویرایش شد' : 'کالا ثبت شد');
+            if (ok !== undefined) onClose();
+          }}>{initial ? 'ذخیره ویرایش' : 'ثبت کالا'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function ProductsPage({ s, warehouseOnly }: { s: Store; warehouseOnly?: boolean }) {
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<'all' | 'low' | 'weight' | 'count'>('all');
+  const [form, setForm] = useState<null | { p?: Product }>(null);
+  const [detail, setDetail] = useState<Product | null>(null);
+  const rows = useMemo(() => s.products.filter(p =>
+    (filter === 'all' || (filter === 'low' ? isLow(p) : p.unit === filter)) &&
+    (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()))), [s.products, q, filter]);
+  return (
+    <Card title={warehouseOnly ? 'مدیریت موجودی و انبار' : 'مدیریت کالا و انبار'} icon="warehouse"
+      action={<div className="row">
+        <button className="btn ghost" onClick={() => downloadCsv('pazel-products.csv', [
+          ['نام', 'بارکد', 'واحد', 'موجودی', 'قیمت فروشگاه', 'قیمت سایت', 'ارزش موجودی'],
+          ...rows.map(p => [p.name, p.barcode ?? '', p.unit === 'weight' ? 'وزنی' : 'عددی', p.stockQty, p.storePriceRials, p.sitePriceRials, p.stockValueRials])])}>
+          <Icon name="download" size={16} />خروجی اکسل</button>
+        <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={17} />افزودن کالا</button>
+      </div>}>
+      <div className="row" style={{ marginBottom: 14 }}>
+        <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو در کالاها با نام یا بارکد…" />
+        <div className="tabs">
+          {([['all', 'همه'], ['low', 'کم‌موجودی'], ['weight', 'وزنی'], ['count', 'عددی']] as const).map(([k, l]) =>
+            <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}
+        </div>
+      </div>
+      <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => isLow(p) ? 'low' : ''} cols={[
+        { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div><strong>{p.name}</strong>
+          <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div> },
+        { key: 'unit', title: 'واحد', render: p => p.unit === 'weight' ? 'وزنی' : 'عددی' },
+        { key: 'stock', title: 'موجودی', sortVal: p => p.stockQty, render: p => isLow(p)
+          ? <Badge kind="warn">{formatQty(p.stockQty, p.unit)} — کم‌موجودی</Badge> : formatQty(p.stockQty, p.unit) },
+        { key: 'avg', title: 'میانگین بهای خرید', className: 'num-cell', sortVal: p => p.avgCostScaled,
+          render: p => p.avgCostScaled ? faMoney(Math.round(p.avgCostScaled / 10000 * (p.unit === 'weight' ? 1000 : 1))) : '—' },
+        { key: 'store', title: 'قیمت فروشگاه', className: 'num-cell', sortVal: p => p.storePriceRials, render: p => faMoney(p.storePriceRials) },
+        { key: 'site', title: 'قیمت سایت', className: 'num-cell', sortVal: p => p.sitePriceRials, render: p => faMoney(p.sitePriceRials) },
+        { key: 'value', title: 'ارزش موجودی', className: 'num-cell', sortVal: p => p.stockValueRials, render: p => faMoney(p.stockValueRials) },
+        { key: 'ops', title: 'عملیات', render: p => <div className="row" style={{ flexWrap: 'nowrap' }}>
+          <button className="icon-btn" title="جزئیات" onClick={() => setDetail(p)}><Icon name="eye" size={16} /></button>
+          <button className="icon-btn" title="ویرایش" onClick={() => setForm({ p })}><Icon name="edit" size={16} /></button>
+        </div> },
+      ]} />
+      <p className="muted" style={{ marginTop: 12 }}>نمایش {faNum(rows.length)} کالا از {faNum(s.products.length)} کالا — موجودی از روی حرکت‌های انبار محاسبه می‌شود.</p>
+      {form && <ProductForm s={s} initial={form.p} onClose={() => setForm(null)} />}
+      {detail && <Modal title={detail.name} onClose={() => setDetail(null)}>
+        <div className="summary-line"><span>بارکد</span><strong>{detail.barcode ?? '—'}</strong></div>
+        <div className="summary-line"><span>واحد</span><strong>{detail.unit === 'weight' ? 'وزنی' : 'عددی'}</strong></div>
+        <div className="summary-line"><span>موجودی</span><strong>{formatQty(detail.stockQty, detail.unit)}</strong></div>
+        <div className="summary-line"><span>ارزش موجودی</span><strong>{faMoney(detail.stockValueRials)}</strong></div>
+        <div className="summary-line"><span>قیمت فروشگاه / سایت</span><strong>{faMoney(detail.storePriceRials)} / {faMoney(detail.sitePriceRials)}</strong></div>
+        <div className="summary-line"><span>حداقل موجودی هشدار</span><strong>{faNum(detail.minStock)}</strong></div>
+        <ReceiptPreview doc={null} products={[detail]} />
+      </Modal>}
+    </Card>
+  );
+}
+
+export function PartiesPage({ s }: { s: Store }) {
+  const [tab, setTab] = useState<'customer' | 'supplier'>('customer');
+  const [q, setQ] = useState('');
+  const [form, setForm] = useState(false);
+  const [name, setName] = useState(''); const [phone, setPhone] = useState('');
+  const [statement, setStatement] = useState<{ party: Party; rows: any[]; balance: number } | null>(null);
+  const list = (tab === 'customer' ? s.customers : s.suppliers).filter(p => !q.trim() || p.name.includes(q.trim()) || (p.phone ?? '').includes(q.trim()));
+  async function openStatement(p: Party) {
+    const [rows, balance] = await Promise.all([api().partyStatement(tab, p.id), api().partyBalance(tab, p.id)]);
+    setStatement({ party: p, rows, balance });
+  }
+  return (
+    <Card title="مشتریان و تأمین‌کنندگان" icon="users"
+      action={<button className="btn primary" onClick={() => setForm(true)}><Icon name="plus" size={17} />
+        {tab === 'customer' ? 'مشتری جدید' : 'تأمین‌کننده جدید'}</button>}>
+      <div className="row" style={{ marginBottom: 14 }}>
+        <div className="tabs">
+          <button className={tab === 'customer' ? 'active' : ''} onClick={() => setTab('customer')}>مشتریان</button>
+          <button className={tab === 'supplier' ? 'active' : ''} onClick={() => setTab('supplier')}>تأمین‌کنندگان</button>
+        </div>
+        <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا تلفن…" />
+      </div>
+      <DataTable rows={list} emptyText={tab === 'customer' ? 'مشتری ثبت نشده است' : 'تأمین‌کننده‌ای ثبت نشده است'} cols={[
+        { key: 'name', title: 'نام', sortVal: p => p.name, render: p => <strong>{p.name}</strong> },
+        { key: 'phone', title: 'تلفن', render: p => p.phone ?? '—' },
+        { key: 'addr', title: 'نشانی', render: p => p.address ?? '—' },
+        { key: 'ops', title: 'گردش حساب', render: p => <button className="btn ghost" onClick={() => void openStatement(p)}>
+          <Icon name="book" size={16} />صورت‌حساب</button> },
+      ]} />
+      {form && <Modal title={tab === 'customer' ? 'مشتری جدید' : 'تأمین‌کننده جدید'} onClose={() => setForm(false)}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Field label="نام"><input className="input" autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
+          <Field label="تلفن"><input className="input num" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
+          <div className="row end"><button className="btn ghost" onClick={() => setForm(false)}>انصراف</button>
+            <button className="btn primary" disabled={!name.trim()} onClick={async () => {
+              await s.act(() => tab === 'customer' ? api().createCustomer({ name, phone }) : api().createSupplier({ name, phone }),
+                tab === 'customer' ? 'مشتری ثبت شد' : 'تأمین‌کننده ثبت شد');
+              setName(''); setPhone(''); setForm(false);
+            }}>ثبت</button></div>
+        </div>
+      </Modal>}
+      {statement && <Modal wide title={`گردش حساب ${statement.party.name}`} onClose={() => setStatement(null)}>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <span className="chip">{tab === 'customer' ? 'مانده بدهی مشتری' : 'مانده بدهی ما'}: <strong>{faMoney(statement.balance)}</strong></span>
+          {statement.party.phone && <span className="chip">تلفن: {statement.party.phone}</span>}
+          <span style={{ flex: 1 }} />
+          <button className="btn" onClick={() => downloadCsv('statement.csv', [
+            ['تاریخ', 'شرح', 'بدهکار', 'بستانکار', 'مانده'],
+            ...statement.rows.map(r => [toShamsi(r.date_iso), r.description, r.debit_rials, r.credit_rials, r.balance])])}>
+            <Icon name="download" size={16} />اکسل</button>
+          <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ صورت‌حساب</button>
+        </div>
+        <DataTable rows={statement.rows.map((r, i) => ({ ...r, id: i }))} emptyText="گردشی برای این حساب ثبت نشده است" cols={[
+          { key: 'date', title: 'تاریخ', render: r => toShamsi(r.date_iso) },
+          { key: 'desc', title: 'شرح', render: r => r.description + (r.doc_number ? ` — سند ${faNum(r.doc_number)}` : '') },
+          { key: 'debit', title: 'بدهکار', className: 'num-cell', render: r => r.debit_rials ? faMoney(r.debit_rials) : '—' },
+          { key: 'credit', title: 'بستانکار', className: 'num-cell', render: r => r.credit_rials ? faMoney(r.credit_rials) : '—' },
+          { key: 'bal', title: 'مانده', className: 'num-cell', render: r => <strong>{faMoney(r.balance)}</strong> },
+        ]} />
+      </Modal>}
+    </Card>
+  );
+}
+export { Confirm };
