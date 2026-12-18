@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",
+    "electron-updater": "^6.8.11",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -73,7 +74,14 @@
         "en_US"
       ],
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "javanm640-ops",
+        "repo": "pazel-accounting"
+      }
+    ]
   },
   "engines": {
     "node": ">=24"

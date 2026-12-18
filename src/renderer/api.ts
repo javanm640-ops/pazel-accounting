@@ -34,3 +34,17 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
+
+import type { UpdateState } from '../shared/update';
+export type { UpdateState };
+declare global {
+  interface Window {
+    updater?: {
+      getState: () => Promise<UpdateState>;
+      check: () => Promise<UpdateState>;
+      restart: () => Promise<UpdateState>;
+      onState: (cb: (s: UpdateState) => void) => () => void;
+    };
+  }
+}
+export const updaterApi = () => window.updater;

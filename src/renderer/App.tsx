@@ -8,6 +8,7 @@ import { ChequesPage, LedgerPage, PaymentsPage, SettingsPage } from './pages/Tre
 import { toShamsi } from '../shared/format';
 import pkg from '../../package.json';
 import logo from './logo.png';
+import { UpdateBanner, useUpdateState } from './UpdatePanel';
 
 const NAV: [string, string, string][] = [
   ['dashboard', 'داشبورد', 'dashboard'],
@@ -35,6 +36,7 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState(false);
   const [gq, setGq] = useState('');
   const toastId = useRef(0);
+  const updateState = useUpdateState();
 
   const toast = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
     const id = ++toastId.current;
@@ -121,6 +123,7 @@ export default function App() {
           </div>
         </header>
 
+        <UpdateBanner state={updateState} />
         <main className="content" key={page}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
@@ -134,7 +137,7 @@ export default function App() {
             : page === 'cheques' ? <ChequesPage s={store} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <Reports s={store} />
-            : <SettingsPage s={store} version={pkg.version} />}
+            : <SettingsPage s={store} version={pkg.version} updateState={updateState} />}
         </main>
       </div>
 

@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import * as path from 'node:path';
 import { openDb } from './db';
 import { AccountingService } from './service';
+import { checkForUpdates, registerUpdaterIpc } from './updater';
 
 let service: AccountingService;
 
@@ -36,7 +37,11 @@ app.whenReady().then(() => {
   service = new AccountingService(openDb(dbPath));
   if (process.env.PAZEL_SEED === '1') service.seedDemo();
   registerIpc();
+  registerUpdaterIpc();
   createWindow();
+  // بررسی به‌روزرسانی در شروع، بدون مزاحمت برای کار فروشگاه؛
+  // دانلود در پس‌زمینه است و نصب فقط با تأیید کاربر انجام می‌شود.
+  setTimeout(() => { void checkForUpdates(); }, 8000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

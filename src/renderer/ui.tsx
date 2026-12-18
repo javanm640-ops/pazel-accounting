@@ -30,6 +30,7 @@ const paths: Record<string, string> = {
   swap: 'M7 10l-4 4 4 4M3 14h14M17 6l4 4-4 4M21 10H7',
   shield: 'M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  refresh: 'M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5',
   trend: 'M3 17l6-6 4 4 8-8m0 0v5m0-5h-5',
 };
 export const Icon = ({ name, size = 20 }: { name: string; size?: number }) => (

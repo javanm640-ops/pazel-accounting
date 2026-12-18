@@ -11,3 +11,14 @@ const methods = [
 const api: Record<string, (...args: any[]) => Promise<any>> = {};
 for (const m of methods) api[m] = (...args: any[]) => ipcRenderer.invoke(`api:${m}`, ...args);
 contextBridge.exposeInMainWorld('api', api);
+
+contextBridge.exposeInMainWorld('updater', {
+  getState: () => ipcRenderer.invoke('update:getState'),
+  check: () => ipcRenderer.invoke('update:check'),
+  restart: () => ipcRenderer.invoke('update:restart'),
+  onState: (cb: (s: any) => void) => {
+    const listener = (_e: any, s: any) => cb(s);
+    ipcRenderer.on('update:state', listener);
+    return () => ipcRenderer.removeListener('update:state', listener);
+  },
+});

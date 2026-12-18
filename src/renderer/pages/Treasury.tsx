@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { toShamsi } from '../../shared/format';
+import { UpdateCard } from '../UpdatePanel';
+import type { UpdateState } from '../api';
 
 const partyName = (s: Store, type: string | null, id: number | null) =>
   type === 'customer' ? s.customers.find(c => c.id === id)?.name
@@ -224,7 +226,7 @@ export function LedgerPage({ s }: { s: Store }) {
   );
 }
 
-export function SettingsPage({ s, version }: { s: Store; version: string }) {
+export function SettingsPage({ s, version, updateState }: { s: Store; version: string; updateState: UpdateState | null }) {
   return (
     <div className="grid two">
       <Card title="کاربران سیستم" icon="users">
@@ -242,6 +244,7 @@ export function SettingsPage({ s, version }: { s: Store; version: string }) {
         <div className="summary-line"><span>همگام‌سازی سایت</span><strong>هنوز فعال نشده (فاز بعد)</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
         <div className="summary-line"><span>بکاپ رمزشده</span><strong>در فاز بعد</strong></div>
+        <div style={{ marginTop: 14 }}><UpdateCard state={updateState} /></div>
         <p className="muted" style={{ marginTop: 12 }}>
           میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور،
           {' '}<span className="kbd">Ctrl+K</span> جست‌وجوی سراسری، <span className="kbd">Esc</span> بستن پنجره‌ها.</p>
