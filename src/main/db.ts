@@ -159,7 +159,7 @@ function migrate(db: Db): void {
   addMissingColumns(db, 'documents', {
     supplier_invoice_no: 'TEXT', invoice_date_iso: 'TEXT', received_date_iso: 'TEXT', due_date_iso: 'TEXT',
     payment_terms: 'TEXT', vat_rials: 'INTEGER NOT NULL DEFAULT 0', attachment_path: 'TEXT',
-    finalized_at: 'TEXT', finalized_by: 'INTEGER', void_reason: 'TEXT', payload_json: 'TEXT',
+    finalized_at: 'TEXT', finalized_by: 'INTEGER', void_reason: 'TEXT', voided_at: 'TEXT', voided_by: 'INTEGER', payload_json: 'TEXT',
     moadian_tax_id: 'TEXT', moadian_status: 'TEXT',
   });
   addMissingColumns(db, 'document_lines', {

@@ -455,7 +455,7 @@ export class AccountingService {
   }
 
   // ---------- reversal (only correction path; posted docs are immutable) ----------
-  reverseDocument(documentId: number, dateIso?: string): number {
+  reverseDocument(documentId: number, reason?: string, dateIso?: string): number {
     return this.tx(() => {
       const date = dateIso ?? today();
       const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
@@ -464,7 +464,7 @@ export class AccountingService {
       if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
       const docId = this.insertDocument(orig.doc_type + '_reversal', date, orig.party_type, orig.party_id,
-        { gross: orig.gross_rials, discountAmount: orig.discount_amount_rials, shipping: orig.shipping_rials, freight: orig.freight_rials, total: orig.total_rials }, orig.id, 'سند برگشتی');
+        { gross: orig.gross_rials, discountAmount: orig.discount_amount_rials, shipping: orig.shipping_rials, freight: orig.freight_rials, total: orig.total_rials }, orig.id, reason?.trim() ? 'ابطال سند: ' + reason.trim() : 'سند برگشتی');
       for (const ol of this.all('SELECT * FROM document_lines WHERE document_id=?', orig.id)) {
         const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,freight_rials) VALUES (?,?,?,?,?,?,?,?,?)',
           docId, ol.product_id, ol.qty, ol.unit_price_rials, ol.gross_rials, ol.discount_rials, ol.net_rials, ol.cost_rials, ol.freight_rials);
@@ -477,8 +477,10 @@ export class AccountingService {
           .map(l => ({ account: l.account_code, tafziliType: l.tafzili_type, tafziliId: l.tafzili_id, debit: l.credit_rials, credit: l.debit_rials }));
         this.journal(docId, date, 'برگشت: ' + e.description, lines);
       }
-      this.db.prepare("UPDATE documents SET status='reversed', reversed_by=? WHERE id=?").run(docId, orig.id);
+      this.db.prepare("UPDATE documents SET status='reversed', reversed_by=?, void_reason=?, voided_at=datetime('now'), voided_by=1 WHERE id=?")
+        .run(docId, reason?.trim() || null, orig.id);
       this.audit(1, 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');
+      if (reason?.trim()) this.audit(1, 'void', 'document', orig.id, 'void_reason', null, reason.trim());
       this.queueSyncEvent('document_reversed', 'document', orig.id, { documentId: orig.id, reversalId: docId });
       return docId;
     });
@@ -551,8 +553,10 @@ export class AccountingService {
     if (doc.status === 'posted') throw new Error('سند نهایی مستقیم باطل نمی‌شود؛ اول سند برگشتی ثبت کنید');
     if (doc.status === 'void') throw new Error('سند قبلاً باطل شده است');
     this.tx(() => {
-      this.db.prepare("UPDATE documents SET status='void', void_reason=? WHERE id=?").run(reason ?? null, id);
+      this.db.prepare("UPDATE documents SET status='void', void_reason=?, voided_at=datetime('now'), voided_by=1 WHERE id=?")
+        .run(reason?.trim() || doc.void_reason || null, id);
       this.audit(1, 'void', 'document', id, 'status', doc.status, 'void');
+      if (reason?.trim()) this.audit(1, 'void', 'document', id, 'void_reason', doc.void_reason ?? null, reason.trim());
     });
   }
   listDrafts() { return this.all("SELECT * FROM documents WHERE status='draft' ORDER BY id DESC"); }
@@ -1243,6 +1247,10 @@ export class AccountingService {
 
 
   // ---------- گزارشات و ناوبری: لیست اسناد، جستجوی سراسری، گزارش‌های گروه‌بندی‌شده ----------
+  private voidedByName(doc: any): string | null {
+    if (!doc.voided_by) return null;
+    return this.one('SELECT name FROM users WHERE id=?', doc.voided_by)?.name ?? null;
+  }
   private partyNameOf(doc: any): string | null {
     if (!doc.party_type || !doc.party_id) return null;
     const table = doc.party_type === 'supplier' ? 'suppliers' : 'customers';
@@ -1253,7 +1261,7 @@ export class AccountingService {
     const doc = this.getDocument(id);
     const balance = ['purchase', 'sale'].includes(doc.doc_type) ? this.invoiceBalance(id) : null;
     return {
-      ...doc, party_name: this.partyNameOf(doc),
+      ...doc, party_name: this.partyNameOf(doc), voided_by_name: this.voidedByName(doc),
       payments: this.all(`SELECT p.*, b.name bank_name FROM payments p
         LEFT JOIN bank_accounts b ON b.id=p.bank_account_id WHERE p.document_id=? ORDER BY p.id`, id),
       allocations: this.all(`SELECT pa.*, p.method, p.date_iso FROM payment_allocations pa
@@ -1288,7 +1296,7 @@ export class AccountingService {
     const todayIso = today();
     return rows.map(d => {
       const bal = ['purchase', 'sale'].includes(d.doc_type) && d.status === 'posted' ? this.invoiceBalance(d.id) : null;
-      return { ...d, party_name: this.partyNameOf(d),
+      return { ...d, party_name: this.partyNameOf(d), voided_by_name: this.voidedByName(d),
         paidRials: bal ? bal.allocatedRials + bal.chequeRials + bal.returnedRials : 0,
         balanceRials: bal ? bal.balanceRials : 0,
         paymentStatus: bal ? bal.status : null,
@@ -1427,7 +1435,7 @@ export class AccountingService {
   /** اسناد ابطال‌شده و برگشت‌خورده. */
   voidedDocuments() {
     return this.all(`SELECT * FROM documents WHERE status IN ('void','reversed') ORDER BY id DESC`)
-      .map(d => ({ ...d, party_name: this.partyNameOf(d) }));
+      .map(d => ({ ...d, party_name: this.partyNameOf(d), voided_by_name: this.voidedByName(d) }));
   }
   /** کارت‌های داشبورد: چک نزدیک، بدهی تأمین‌کنندگان، کمبود، آخرین اسناد. */
   dashboardCards() {

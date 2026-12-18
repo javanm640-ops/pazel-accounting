@@ -40,16 +40,55 @@ export function DateFilter({ value, onChange }: { value: DateRange; onChange: (r
 
 /* ---------- مشاهده سند و کارت تأیید بعد از ثبت ---------- */
 const PAY_STATUS_FA: Record<string, string> = { settled: 'تسویه‌شده', partial: 'تسویه جزئی', unsettled: 'تسویه‌نشده' };
-const DOC_STATUS_FA: Record<string, string> = { draft: 'پیش‌نویس', posted: 'نهایی', reversed: 'برگشت‌خورده', void: 'ابطال‌شده' };
+const DOC_STATUS_FA: Record<string, string> = { draft: 'پیش‌نویس', posted: 'نهایی', reversed: 'ابطال‌شده', void: 'ابطال‌شده' };
 export const payBadge = (st: string | null, overdue?: boolean) =>
   overdue ? <Badge kind="bad">معوق</Badge>
     : st === 'settled' ? <Badge kind="ok">تسویه‌شده</Badge>
     : st === 'partial' ? <Badge kind="warn">تسویه جزئی</Badge>
     : st ? <Badge>تسویه‌نشده</Badge> : <span className="muted">—</span>;
 
+/** عملیات واضح سند: پیش‌نویس حذف می‌شود؛ سند نهایی حذف نمی‌شود و فقط با سند برگشتی ابطال می‌شود. */
+export function DocActions({ s, doc, onChanged }: { s: Store; doc: any; onChanged?: () => void }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  if (!doc) return null;
+  if (doc.status === 'draft') return <>
+    <button className="btn ghost danger" onClick={e => { e.stopPropagation(); setConfirmDelete(true); }}>
+      <Icon name="trash" size={15} />حذف پیش‌نویس</button>
+    {confirmDelete && <Modal title="حذف پیش‌نویس" onClose={() => setConfirmDelete(false)}>
+      <p className="confirm-text">این پیش‌نویس هنوز نهایی نشده و هیچ اثری روی موجودی و حساب نداشته است؛ حذفش قطعی است و برنمی‌گردد. حذف شود؟</p>
+      <div className="row end"><button className="btn ghost" onClick={() => setConfirmDelete(false)}>انصراف</button>
+        <button className="btn danger" onClick={() => { setConfirmDelete(false);
+          void s.act(async () => { await api().deleteDraft(doc.id); onChanged?.(); }, 'پیش‌نویس حذف شد'); }}>حذف پیش‌نویس</button></div>
+    </Modal>}
+  </>;
+  if (doc.status === 'posted') return <>
+    <button className="btn ghost danger" onClick={e => { e.stopPropagation(); setVoidOpen(true); }}>
+      <Icon name="x" size={15} />ابطال سند</button>
+    {voidOpen && <Modal title={`ابطال ${DOC_FA[doc.doc_type] ?? 'سند'} شماره ${faNum(doc.doc_number)}`} onClose={() => setVoidOpen(false)}>
+      <p className="confirm-text">سند نهایی <strong>حذف نمی‌شود</strong>. با ابطال، یک سند برگشتی ثبت می‌شود و اثر موجودی و حساب این سند دقیقاً برعکس می‌شود؛
+        خود سند با وضعیت «ابطال‌شده» و علت و تاریخ و نام کاربر در سیستم می‌ماند و در گزارش اسناد ابطال‌شده دیده می‌شود. این کار برگشت‌پذیر نیست.</p>
+      <Field label="علت ابطال (الزامی)"><input className="input" autoFocus value={reason} onChange={e => setReason(e.target.value)}
+        placeholder="مثلاً: اشتباه در مقدار یا قیمت ثبت شده بود" /></Field>
+      <div className="row end" style={{ marginTop: 12 }}><button className="btn ghost" onClick={() => setVoidOpen(false)}>انصراف</button>
+        <button className="btn danger" disabled={!reason.trim()} onClick={() => { setVoidOpen(false);
+          void s.act(async () => { await api().reverseDocument(doc.id, reason.trim()); onChanged?.(); }, 'سند ابطال شد و سند برگشتی ثبت شد'); }}>ابطال سند</button></div>
+    </Modal>}
+  </>;
+  return <span className="muted" style={{ fontSize: 12 }}>
+    <Badge kind="bad">ابطال‌شده</Badge>
+    {doc.void_reason && <div>علت: {doc.void_reason}</div>}
+    {doc.voided_at && <div>تاریخ ابطال: {toShamsi(String(doc.voided_at).slice(0, 10))}</div>}
+    {doc.voided_by_name && <div>توسط: {doc.voided_by_name}</div>}
+  </span>;
+}
+export const DOC_HELP = 'اصل حسابداری: پیش‌نویس را می‌شود حذف کرد، ولی سند نهایی هرگز حذف نمی‌شود؛ اشتباه سند نهایی فقط با دکمهٔ «ابطال سند» اصلاح می‌شود تا اثر موجودی و حساب برعکس شود و ردپای آن بماند.';
+
 export function DocDetailModal({ s, docId, onClose }: { s: Store; docId: number; onClose: () => void }) {
   const [doc, setDoc] = useState<any>(null);
-  useEffect(() => { api().documentDetail(docId).then(setDoc).catch((e: any) => s.toast(e.message, 'err')); }, [docId]);
+  const load = () => api().documentDetail(docId).then(setDoc).catch((e: any) => s.toast(e.message, 'err'));
+  useEffect(() => { void load(); }, [docId]);
   if (!doc) return <Modal title="سند" onClose={onClose}><p className="muted">در حال بارگذاری…</p></Modal>;
   return (
     <Modal wide title={`${DOC_FA[doc.doc_type] ?? doc.doc_type} شماره ${faNum(doc.doc_number)}`} onClose={onClose}>
@@ -60,6 +99,10 @@ export function DocDetailModal({ s, docId, onClose }: { s: Store; docId: number;
         <Badge kind={doc.status === 'posted' ? 'ok' : doc.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[doc.status] ?? doc.status}</Badge>
         {payBadge(doc.paymentStatus)}
       </div>
+      {doc.status !== 'posted' && doc.status !== 'draft' && <p className="muted" style={{ marginTop: 10 }}>
+        این سند ابطال شده است{doc.void_reason ? ` — علت: ${doc.void_reason}` : ''}
+        {doc.voided_at ? ` — تاریخ ابطال: ${toShamsi(String(doc.voided_at).slice(0, 10))}` : ''}
+        {doc.voided_by_name ? ` — توسط: ${doc.voided_by_name}` : ''}</p>}
       {(doc.lines ?? []).length > 0 && <div style={{ marginTop: 12 }}>
         <DataTable rows={doc.lines} emptyText="" cols={[
           { key: 'name', title: 'کالا', render: (l: any) => l.product_name },
@@ -92,6 +135,7 @@ export function DocDetailModal({ s, docId, onClose }: { s: Store; docId: number;
           { key: 'amount', title: 'مبلغ', className: 'num-cell', render: (p: any) => faMoney(p.amount_rials) },
         ]} /></>}
       <div className="row end noprint" style={{ marginTop: 14 }}>
+        <DocActions s={s} doc={doc} onChanged={() => { if (doc.status === 'draft') onClose(); else void load(); }} />
         <button className="btn ghost" onClick={onClose}>بستن</button>
         <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} />چاپ سند</button>
       </div>
@@ -138,48 +182,53 @@ export function DocConfirmModal({ s, docId, onClose }: { s: Store; docId: number
 }
 
 /* ---------- لیست فاکتورهای خرید ---------- */
-export function PurchaseInvoicesPage({ s }: { s: Store }) {
+export function PurchaseInvoicesPage({ s }: { s: Store }) { return <InvoicesPage s={s} docType="purchase" />; }
+export function SaleInvoicesPage({ s }: { s: Store }) { return <InvoicesPage s={s} docType="sale" />; }
+function InvoicesPage({ s, docType }: { s: Store; docType: 'purchase' | 'sale' }) {
+  const isPurchase = docType === 'purchase';
+  const partyLabel = isPurchase ? 'تأمین‌کننده' : 'مشتری';
   const [range, setRange] = useState<DateRange>({ key: 'all', ...rangeOf('all') });
-  const [supplierId, setSupplierId] = useState(0);
+  const [partyId, setPartyId] = useState(0);
   const [status, setStatus] = useState('all');
   const [payStatus, setPayStatus] = useState('all');
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<any[]>([]);
   const [detailId, setDetailId] = useState(0);
   useEffect(() => {
-    api().documentsList({ docType: 'purchase', fromIso: range.from, toIso: range.to,
-      partyId: supplierId || undefined, status, paymentStatus: payStatus, query: q || undefined })
+    api().documentsList({ docType, fromIso: range.from, toIso: range.to,
+      partyId: partyId || undefined, status, paymentStatus: payStatus, query: q || undefined })
       .then((d: any) => setRows(asArray(d))).catch(() => setRows([]));
-  }, [range, supplierId, status, payStatus, q, s.documents]);
+  }, [range, partyId, status, payStatus, q, s.documents, docType]);
   const totals = useMemo(() => ({
     total: rows.reduce((a, r) => a + r.total_rials, 0),
     paid: rows.reduce((a, r) => a + r.paidRials, 0),
     balance: rows.reduce((a, r) => a + Math.max(0, r.balanceRials), 0),
   }), [rows]);
-  const exportCsv = () => downloadCsv('purchase-invoices.csv', [
-    ['شماره داخلی', 'شماره فاکتور تأمین‌کننده', 'تاریخ', 'تأمین‌کننده', 'مبلغ کل (تومان)', 'پرداخت‌شده (تومان)', 'مانده (تومان)', 'وضعیت سند', 'وضعیت تسویه'],
+  const exportCsv = () => downloadCsv(isPurchase ? 'purchase-invoices.csv' : 'sale-invoices.csv', [
+    ['شماره داخلی', 'شماره فاکتور تأمین‌کننده', 'تاریخ', partyLabel, 'مبلغ کل (تومان)', 'پرداخت‌شده (تومان)', 'مانده (تومان)', 'وضعیت سند', 'وضعیت تسویه', 'علت ابطال'],
     ...rows.map(r => [r.doc_number, r.supplier_invoice_no ?? '', toShamsi(r.date_iso), r.party_name ?? '',
       rialsToToman(r.total_rials), rialsToToman(r.paidRials), rialsToToman(Math.max(0, r.balanceRials)),
-      DOC_STATUS_FA[r.status] ?? r.status, PAY_STATUS_FA[r.paymentStatus] ?? '']),
+      DOC_STATUS_FA[r.status] ?? r.status, PAY_STATUS_FA[r.paymentStatus] ?? '', r.void_reason ?? '']),
   ]);
   return (
     <div>
-      <Card title="لیست فاکتورهای خرید" icon="buy" action={<div className="row">
+      <Card title={isPurchase ? 'لیست فاکتورهای خرید' : 'لیست فاکتورهای فروش'} icon={isPurchase ? 'buy' : 'cart'} action={<div className="row">
         <button className="btn ghost" onClick={exportCsv}><Icon name="download" size={16} />خروجی Excel</button>
         <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ / PDF</button>
-        <button className="btn primary" onClick={() => s.go('purchase')}><Icon name="plus" size={16} />فاکتور خرید جدید</button>
+        <button className="btn primary" onClick={() => s.go(isPurchase ? 'purchase' : 'sale')}><Icon name="plus" size={16} />{isPurchase ? 'فاکتور خرید جدید' : 'فاکتور فروش جدید'}</button>
       </div>}>
+        <p className="muted" style={{ marginBottom: 10 }}>{DOC_HELP}</p>
         <DateFilter value={range} onChange={setRange} />
         <div className="row" style={{ margin: '12px 0', flexWrap: 'wrap' }}>
-          <SearchBox value={q} onChange={setQ} placeholder="جست‌وجوی شماره فاکتور یا کالا یا تأمین‌کننده…" />
-          <select className="input" style={{ maxWidth: 220 }} value={supplierId} onChange={e => setSupplierId(+e.target.value)}>
-            <option value={0}>همه تأمین‌کنندگان</option>
-            {asArray(s?.suppliers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+          <SearchBox value={q} onChange={setQ} placeholder={`جست‌وجوی شماره فاکتور یا کالا یا ${partyLabel}…`} />
+          <select className="input" style={{ maxWidth: 220 }} value={partyId} onChange={e => setPartyId(+e.target.value)}>
+            <option value={0}>{isPurchase ? 'همه تأمین‌کنندگان' : 'همه مشتریان'}</option>
+            {asArray(isPurchase ? s?.suppliers : s?.customers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
           <select className="input" style={{ maxWidth: 180 }} value={status} onChange={e => setStatus(e.target.value)}>
             <option value="all">همه وضعیت‌های سند</option>
             <option value="draft">پیش‌نویس</option><option value="posted">نهایی</option>
-            <option value="reversed">برگشت‌خورده</option><option value="void">ابطال‌شده</option>
+            <option value="reversed">ابطال‌شده</option><option value="void">ابطال‌شده (پیش‌نویس)</option>
           </select>
           <select className="input" style={{ maxWidth: 180 }} value={payStatus} onChange={e => setPayStatus(e.target.value)}>
             <option value="all">همه وضعیت‌های تسویه</option>
@@ -189,12 +238,12 @@ export function PurchaseInvoicesPage({ s }: { s: Store }) {
         </div>
         <p className="muted">برای باز کردن فاکتور روی ردیفش دوبار کلیک کنید؛ مرتب‌سازی با کلیک روی عنوان ستون‌هاست.</p>
         <div>
-          <DataTable rows={rows} emptyText="فاکتور خریدی با این فیلترها نیست" onRowDoubleClick={r => setDetailId(r.id)} cols={[
+          <DataTable rows={rows} emptyText={isPurchase ? 'فاکتور خریدی با این فیلترها نیست' : 'فاکتور فروشی با این فیلترها نیست'} onRowDoubleClick={r => setDetailId(r.id)} cols={[
             { key: 'num', title: 'شماره داخلی', sortVal: r => r.doc_number,
               render: r => <button className="btn ghost" data-doc-id={r.id} onClick={() => setDetailId(r.id)}>{faNum(r.doc_number)}</button> },
             { key: 'supNo', title: 'شماره فاکتور تأمین‌کننده', render: r => r.supplier_invoice_no ?? '—' },
             { key: 'date', title: 'تاریخ', sortVal: r => r.date_iso, render: r => toShamsi(r.date_iso) },
-            { key: 'party', title: 'تأمین‌کننده', sortVal: r => r.party_name ?? '', render: r => r.party_name ?? '—' },
+            { key: 'party', title: partyLabel, sortVal: r => r.party_name ?? '', render: r => r.party_name ?? '—' },
             { key: 'total', title: 'مبلغ کل', className: 'num-cell', sortVal: r => r.total_rials, render: r => faMoney(r.total_rials) },
             { key: 'paid', title: 'پرداخت‌شده', className: 'num-cell', sortVal: r => r.paidRials, render: r => faMoney(r.paidRials) },
             { key: 'bal', title: 'مانده', className: 'num-cell', sortVal: r => r.balanceRials,
@@ -202,6 +251,7 @@ export function PurchaseInvoicesPage({ s }: { s: Store }) {
             { key: 'status', title: 'وضعیت', render: r => <span className="row" style={{ flexWrap: 'wrap' }}>
               <Badge kind={r.status === 'posted' ? 'ok' : r.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[r.status] ?? r.status}</Badge>
               {payBadge(r.paymentStatus, r.overdue)}</span> },
+            { key: 'actions', title: 'عملیات', render: r => <DocActions s={s} doc={r} /> },
           ]} />
         </div>
         <div className="total-bar" style={{ marginTop: 14 }}>
@@ -654,7 +704,8 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
             <button className="btn ghost" disabled={!v} onClick={exportCsv}><Icon name="download" size={16} />خروجی Excel</button>
             <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ / PDF</button>
           </div>}>
-            <DateFilter value={range} onChange={setRange} />
+            <p className="muted" style={{ marginBottom: 10 }}>{DOC_HELP}</p>
+        <DateFilter value={range} onChange={setRange} />
             <div className="row" style={{ margin: '12px 0', flexWrap: 'wrap' }}>
               {(key === 'supplier-statement' || key === 'price-compare') && (
                 <Field label={key === 'supplier-statement' ? 'تأمین‌کننده' : 'کالا (اختیاری)'}>

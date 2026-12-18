@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, asArray, faMoney, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard } from './pages/Dashboard';
-import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, REPORT_GROUPS, ReportsPage } from './pages/Reports';
+import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, SaleInvoicesPage, REPORT_GROUPS, ReportsPage } from './pages/Reports';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ReceiptPreview, SalePage } from './pages/Sale';
 import { PurchasePage } from './pages/Purchase';
@@ -24,6 +24,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'عملیات فروشگاه', items: [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
+      { label: 'لیست فاکتورهای فروش', page: 'sale-invoices' },
       { label: 'برگشت از فروش', page: 'sales-return' },
     ] },
     { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
@@ -76,7 +77,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'reports': 'گزارشات', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید',
+  'reports': 'گزارشات', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
 };
 
 export default function App() {
@@ -288,6 +289,7 @@ export default function App() {
             : page === 'sale' ? <SalePage s={store} onDoc={d => setConfirmDocId(d.id)} />
             : page === 'purchase' ? <PurchasePage s={store} />
             : page === 'purchase-invoices' ? <PurchaseInvoicesPage s={store} />
+            : page === 'sale-invoices' ? <SaleInvoicesPage s={store} />
             : page === 'sales-return' ? <ReturnPage s={store} kind="sale" />
             : page === 'purchase-return' ? <ReturnPage s={store} kind="purchase" />
             : page === 'products' ? <ProductsPage s={store} intent={intent} />
