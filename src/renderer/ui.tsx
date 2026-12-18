@@ -93,7 +93,7 @@ export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowCl
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fa')) * sort.dir;
     });
   }, [rows, sort, cols]);
-  if (!rows.length) return <Empty text={emptyText} />;
+  if (!Array.isArray(rows) || !rows.length) return <Empty text={emptyText} />;
   return (
     <div className="table-wrap"><table className="table">
       <thead><tr>{cols.map(c => (

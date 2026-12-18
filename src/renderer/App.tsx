@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, faMoney, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard } from './pages/Dashboard';
-import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, ReportsPage } from './pages/Reports';
+import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, REPORT_GROUPS, ReportsPage } from './pages/Reports';
+import { ErrorBoundary } from './ErrorBoundary';
 import { ReceiptPreview, SalePage } from './pages/Sale';
 import { PurchasePage } from './pages/Purchase';
 import { ReturnPage } from './pages/Returns';
@@ -58,16 +59,11 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'تراز آزمایشی', page: 'ledger' },
       { label: 'سند برگشتی', page: 'ledger' },
     ] },
-    { key: 'reports', label: 'گزارشات', icon: 'chart', subs: [
-      { label: 'خرید', page: 'reports', intent: 'report:purchase-invoices' },
-      { label: 'تأمین‌کنندگان و حساب‌ها', page: 'reports', intent: 'report:supplier-balances' },
-      { label: 'چک', page: 'reports', intent: 'report:cheques-all' },
-      { label: 'انبار و موجودی', page: 'reports', intent: 'report:stock' },
-      { label: 'فروش و سود', page: 'reports', intent: 'report:sales-period' },
-      { label: 'مالی', page: 'reports', intent: 'report:total-debt' },
-      { label: 'سیستمی', page: 'reports', intent: 'report:audit' },
-    ] },
   ] },
+  { title: 'گزارشات', items: REPORT_GROUPS.map(g => ({
+    key: 'report-group:' + g.title, label: g.title, icon: g.icon,
+    subs: g.items.map(([k, l]) => ({ label: l, page: 'reports', intent: 'report:' + k })),
+  })) },
   { title: 'سیستم', items: [
     { key: 'settings', label: 'تنظیمات', icon: 'settings', subs: [
       { label: 'کاربران سیستم', page: 'settings' },
@@ -79,7 +75,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید',
+  'reports': 'گزارشات', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید',
 };
 
 export default function App() {
@@ -87,6 +83,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>('dashboard');
   const [activeSub, setActiveSub] = useState<string>('');
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
@@ -215,7 +212,7 @@ export default function App() {
             <button className={`nav-item ${section.items.some(i => i.key === page || i.subs.some(x => x.page === page)) ? 'active' : ''}`}
               onClick={() => setOpenMenu(openMenu === section.title ? null : section.title)}
               title={section.title} aria-expanded={openMenu === section.title}>
-              <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'مالی' ? 'wallet' : 'settings'} size={20} />
+              <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'مالی' ? 'wallet' : section.title === 'گزارشات' ? 'chart' : 'settings'} size={20} />
               <span className="nav-label">{section.title}</span>
               <span className={`nav-chev ${openMenu === section.title ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>
             </button>
@@ -224,11 +221,15 @@ export default function App() {
                 {section.items.map(item => (
                   <div key={item.key}>
                     <button className={`sub-item ${page === item.key ? 'active' : ''}`}
-                      onClick={() => { setPage(item.key); setActiveSub(''); }}>
+                      onClick={() => {
+                        if (section.title === 'گزارشات') setOpenGroup(openGroup === item.key ? null : item.key);
+                        else { setPage(item.key); setActiveSub(''); }
+                      }} aria-expanded={section.title === 'گزارشات' ? openGroup === item.key : undefined}>
                       <span className="sub-dot" />{item.label}
                       {item.badge && <span className="nav-badge">{item.badge}</span>}
+                      {section.title === 'گزارشات' && <span className={`nav-chev ${openGroup === item.key ? 'open' : ''}`}><Icon name="chevron" size={13} /></span>}
                     </button>
-                    {(item.key === 'sale' || item.key === 'purchase' || item.key === 'reports') && item.subs.map(sub => (
+                    {((item.key === 'sale' || item.key === 'purchase') || (section.title === 'گزارشات' && openGroup === item.key)) && item.subs.map(sub => (
                       <button key={sub.page + (sub.intent ?? '')} className={`sub-item nested ${activeSub === sub.page + (sub.intent ?? '') ? 'active' : ''}`}
                         onClick={() => { goIntent(sub.page, sub.intent); setActiveSub(sub.page + (sub.intent ?? '')); }}>
                         <Icon name="swap" size={13} />{sub.label}
@@ -279,6 +280,7 @@ export default function App() {
 
         <UpdateBanner state={updateState} currentVersion={APP_VERSION} />
         <main className="content" key={page}>
+          <ErrorBoundary key={page + (intent?.type ?? '')}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
           ) : page === 'dashboard' ? <><RemindersCard s={store} /><Dashboard s={store} /><DashboardCards s={store} /></>
@@ -295,6 +297,7 @@ export default function App() {
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
             : <><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
+          </ErrorBoundary>
         </main>
       </div>
 

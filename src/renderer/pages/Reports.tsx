@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { chequeReportRows } from '../../shared/reportRows';
 import { api, downloadCsv, faMoney, faNum, rialsToToman, todayIso, DOC_FA, METHOD_FA, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Field, Icon, Modal, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -352,6 +353,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setData(null); // دادهٔ گزارش قبلی نباید با کلید تازه رندر شود (علت صفحهٔ سفید گزارش چک)
     const { from, to } = range;
     const load = async (): Promise<any> => {
       switch (key) {
@@ -478,8 +480,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'amount', title: 'مبلغ', className: 'num-cell', sortVal: (r: any) => r.amount_rials, render: (r: any) => money(r.amount_rials), csv: (r: any) => rialsToToman(r.amount_rials) },
       ] };
       case 'cheques-all': case 'cheque-due': case 'cheque-bounced': {
-        const rows = key === 'cheques-all' ? arr! : key === 'cheque-due' ? data.rows
-          : [...data.bounced, ...data.overdue.filter((c: any) => c.status !== 'bounced')];
+        const rows = chequeReportRows(key, data);
         return { rows, empty: 'چکی نیست',
           summary: key === 'cheque-due' && data.dash
             ? `امروز ${faNum(data.dash.today.count)} چک ${money(data.dash.today.totalRials)} — ۷ روز آینده ${faNum(data.dash.next7.count)} چک ${money(data.dash.next7.totalRials)} — ۳۰ روز آینده ${faNum(data.dash.next30.count)} چک ${money(data.dash.next30.totalRials)} — معوق ${faNum(data.dash.overdue.count)} چک ${money(data.dash.overdue.totalRials)}` : undefined,

@@ -120,3 +120,14 @@ describe('reports/navigation backend', () => {
     expect(s.voidedDocuments().length).toBeGreaterThan(0);
   });
 });
+
+import { chequeReportRows } from '../src/shared/reportRows';
+describe('گزارش چک: دادهٔ قبلی/ناقص نباید صفحه را سفید کند', () => {
+  it('شکل‌های نامتناسب داده فهرست خالی می‌دهند', () => {
+    expect(chequeReportRows('cheques-all', { rows: [] })).toEqual([]);
+    expect(chequeReportRows('cheque-due', [{ id: 1 }])).toEqual([]);
+    expect(chequeReportRows('cheque-bounced', null)).toEqual([]);
+    expect(chequeReportRows('cheque-bounced', { bounced: [{ id: 1, status: 'bounced' }], overdue: [{ id: 1, status: 'bounced' }, { id: 2, status: 'issued' }] }))
+      .toEqual([{ id: 1, status: 'bounced' }, { id: 2, status: 'issued' }]);
+  });
+});
