@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { chequeReportRows } from '../../shared/reportRows';
+import { asArray, chequeReportRows, normalizeDashboardCards, normalizeReportData } from '../../shared/reportRows';
 import { api, downloadCsv, faMoney, faNum, rialsToToman, todayIso, DOC_FA, METHOD_FA, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Field, Icon, Modal, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -149,7 +149,7 @@ export function PurchaseInvoicesPage({ s }: { s: Store }) {
   useEffect(() => {
     api().documentsList({ docType: 'purchase', fromIso: range.from, toIso: range.to,
       partyId: supplierId || undefined, status, paymentStatus: payStatus, query: q || undefined })
-      .then(setRows).catch(() => setRows([]));
+      .then((d: any) => setRows(asArray(d))).catch(() => setRows([]));
   }, [range, supplierId, status, payStatus, q, s.documents]);
   const totals = useMemo(() => ({
     total: rows.reduce((a, r) => a + r.total_rials, 0),
@@ -218,7 +218,7 @@ export function PurchaseInvoicesPage({ s }: { s: Store }) {
 export function DashboardCards({ s }: { s: Store }) {
   const [cards, setCards] = useState<any>(null);
   const [detailId, setDetailId] = useState(0);
-  useEffect(() => { api().dashboardCards().then(setCards).catch(() => setCards(null)); }, [s.documents, s.cheques]);
+  useEffect(() => { api().dashboardCards().then((d: any) => setCards(normalizeDashboardCards(d))).catch(() => setCards(null)); }, [s.documents, s.cheques]);
   if (!cards) return null;
   const goReport = (key: string) => s.goIntent ? s.goIntent('reports', 'report:' + key) : s.go('reports');
   return (
@@ -341,7 +341,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   }, [intent]);
   useEffect(() => {
     api().getSetting('saved_reports', '[]').then((v: string) => {
-      try { setSaved(JSON.parse(v)); } catch { setSaved([]); }
+      try { setSaved(asArray(JSON.parse(v))); } catch { setSaved([]); }
     }).catch(() => {});
   }, []);
 
@@ -389,7 +389,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         default: return null;
       }
     };
-    load().then(d => { if (alive) setData(d); }).catch(() => { if (alive) setData(null); })
+    load().then(d => { if (alive) setData(normalizeReportData(key, d)); }).catch(() => { if (alive) setData(null); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [key, range, param, extra, s.documents, s.cheques]);
@@ -414,9 +414,9 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   /** تعریف ستون‌ها و ردیف‌های گزارش جاری برای جدول و خروجی اکسل. */
   const view = (): { cols: any[]; rows: any[]; empty: string; summary?: string } | null => {
     if (data === null || data === undefined) return null;
-    const arr = Array.isArray(data) ? data : null;
+    const arr = asArray(data);
     switch (key) {
-      case 'purchase-by-supplier': return { rows: arr!, empty: 'خریدی در این بازه نیست', cols: [
+      case 'purchase-by-supplier': return { rows: arr, empty: 'خریدی در این بازه نیست', cols: [
         { key: 'name', title: 'تأمین‌کننده', sortVal: (r: any) => r.name,
           render: (r: any) => <button className="btn ghost" onClick={() => openReport('supplier-statement', r.id)}>{r.name}</button>,
           csv: (r: any) => r.name },
@@ -425,14 +425,14 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
           render: (r: any) => <button className="btn ghost" onClick={() => openReport('purchase-invoices')}>{money(r.total)}</button>,
           csv: (r: any) => rialsToToman(r.total) },
       ] };
-      case 'purchase-by-product': return { rows: arr!, empty: 'خریدی در این بازه نیست', cols: [
+      case 'purchase-by-product': return { rows: arr, empty: 'خریدی در این بازه نیست', cols: [
         { key: 'name', title: 'کالا', sortVal: (r: any) => r.name,
           render: (r: any) => <button className="btn ghost" onClick={() => openReport('kardex', r.id)}>{r.name}</button>, csv: (r: any) => r.name },
         { key: 'qty', title: 'مقدار خرید', sortVal: (r: any) => r.qty, render: (r: any) => faNum(r.qty), csv: (r: any) => r.qty },
         { key: 'net', title: 'بهای تمام‌شده', className: 'num-cell', sortVal: (r: any) => r.net, render: (r: any) => money(r.net), csv: (r: any) => rialsToToman(r.net) },
         { key: 'vat', title: 'مالیات', className: 'num-cell', render: (r: any) => r.vat ? money(r.vat) : '—', csv: (r: any) => rialsToToman(r.vat ?? 0) },
       ] };
-      case 'price-compare': return { rows: [...arr!].reverse().map((r: any, i: number) => ({ ...r, id: i })),
+      case 'price-compare': return { rows: [...arr].reverse().map((r: any, i: number) => ({ ...r, id: i })),
         empty: 'سابقه خریدی نیست', cols: [
         { key: 'date', title: 'تاریخ', sortVal: (r: any) => r.date_iso, render: (r: any) => toShamsi(r.date_iso), csv: (r: any) => toShamsi(r.date_iso) },
         { key: 'product', title: 'کالا', render: (r: any) => <button className="btn ghost" onClick={() => openReport('kardex', r.product_id)}>{r.product_name}</button>, csv: (r: any) => r.product_name },
@@ -441,14 +441,14 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
           render: (r: any) => money(r.unit_price_rials), csv: (r: any) => rialsToToman(r.unit_price_rials) },
         { key: 'doc', title: 'فاکتور', render: (r: any) => faNum(r.doc_number), csv: (r: any) => r.doc_number },
       ] };
-      case 'purchase-returns': return { rows: arr!, empty: 'برگشت از خریدی در این بازه نیست', cols: [
+      case 'purchase-returns': return { rows: arr, empty: 'برگشت از خریدی در این بازه نیست', cols: [
         { key: 'doc', title: 'سند', render: (r: any) => docBtn(r), csv: (r: any) => r.doc_number },
         { key: 'date', title: 'تاریخ', sortVal: (r: any) => r.date_iso, render: (r: any) => toShamsi(r.date_iso), csv: (r: any) => toShamsi(r.date_iso) },
         { key: 'party', title: 'تأمین‌کننده', render: (r: any) => r.party_name ?? '—', csv: (r: any) => r.party_name ?? '' },
         { key: 'total', title: 'مبلغ برگشت', className: 'num-cell', sortVal: (r: any) => r.total_rials, render: (r: any) => money(r.total_rials), csv: (r: any) => rialsToToman(r.total_rials) },
       ] };
-      case 'supplier-balances': case 'total-debt': return { rows: arr!, empty: 'تأمین‌کننده‌ای ثبت نشده است',
-        summary: `بدهی کل به تأمین‌کنندگان: ${money(arr!.reduce((a: number, r: any) => a + Math.max(0, r.balanceRials), 0))}`,
+      case 'supplier-balances': case 'total-debt': return { rows: arr, empty: 'تأمین‌کننده‌ای ثبت نشده است',
+        summary: `بدهی کل به تأمین‌کنندگان: ${money(arr.reduce((a: number, r: any) => a + Math.max(0, r.balanceRials), 0))}`,
         cols: [
         { key: 'name', title: 'تأمین‌کننده', sortVal: (r: any) => r.name,
           render: (r: any) => <button className="btn ghost" onClick={() => openReport('supplier-statement', r.id)}>{r.name}</button>, csv: (r: any) => r.name },
@@ -460,7 +460,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'overdue', title: 'معوق', render: (r: any) => r.overdueCount
           ? <Badge kind="bad">{faNum(r.overdueCount)} فاکتور — {money(r.overdueRials)}</Badge> : '—', csv: (r: any) => r.overdueCount },
       ] };
-      case 'unsettled': return { rows: arr!, empty: 'فاکتور تسویه‌نشده‌ای نیست', cols: [
+      case 'unsettled': return { rows: arr, empty: 'فاکتور تسویه‌نشده‌ای نیست', cols: [
         { key: 'doc', title: 'فاکتور خرید', render: (r: any) => docBtn(r, faNum(r.doc_number)), csv: (r: any) => r.doc_number },
         { key: 'party', title: 'تأمین‌کننده', render: (r: any) => <button className="btn ghost" onClick={() => openReport('supplier-statement', r.party_id)}>{r.party_name ?? '—'}</button>, csv: (r: any) => r.party_name ?? '' },
         { key: 'date', title: 'تاریخ', render: (r: any) => toShamsi(r.date_iso), csv: (r: any) => toShamsi(r.date_iso) },
@@ -494,7 +494,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
             {CHEQUE_STATUS_FA[c.status] ?? c.status}{c.bounce_reason ? `: ${c.bounce_reason}` : ''}</Badge>, csv: (c: any) => CHEQUE_STATUS_FA[c.status] ?? c.status },
         ] };
       }
-      case 'cheque-monthly': return { rows: arr!.map((r: any, i: number) => ({ ...r, id: i })), empty: 'تعهد چکی آینده‌ای نیست', cols: [
+      case 'cheque-monthly': return { rows: arr.map((r: any, i: number) => ({ ...r, id: i })), empty: 'تعهد چکی آینده‌ای نیست', cols: [
         { key: 'month', title: 'ماه سررسید', render: (r: any) => toShamsi(r.month + '-01').slice(0, 7), csv: (r: any) => toShamsi(r.month + '-01').slice(0, 7) },
         { key: 'dir', title: 'نوع', render: (r: any) => r.direction === 'payable' ? 'پرداختی' : 'دریافتی', csv: (r: any) => r.direction === 'payable' ? 'پرداختی' : 'دریافتی' },
         { key: 'n', title: 'تعداد', render: (r: any) => faNum(r.count), csv: (r: any) => r.count },
@@ -526,7 +526,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'running', title: 'موجودی بعد از حرکت', render: (r: any) => formatQty(r.runningQty, data.product.unit), csv: (r: any) => r.runningQty },
         { key: 'amount', title: 'مبلغ حرکت', className: 'num-cell', render: (r: any) => money(Math.abs(r.amount_rials)), csv: (r: any) => rialsToToman(Math.abs(r.amount_rials)) },
       ] };
-      case 'reorder': return { rows: arr!.map((r: any) => ({ ...r, id: r.productId })), empty: 'کالای زیر حداقل موجودی نیست', cols: [
+      case 'reorder': return { rows: arr.map((r: any) => ({ ...r, id: r.productId })), empty: 'کالای زیر حداقل موجودی نیست', cols: [
         { key: 'name', title: 'کالا', render: (r: any) => <button className="btn ghost" onClick={() => openReport('kardex', r.productId)}>{r.name}</button>, csv: (r: any) => r.name },
         { key: 'stock', title: 'موجودی', render: (r: any) => <Badge kind="warn">{formatQty(r.stockQty, r.unit)}</Badge>, csv: (r: any) => r.stockQty },
         { key: 'sug', title: 'پیشنهاد سفارش', render: (r: any) => formatQty(r.suggestedQty, r.unit), csv: (r: any) => r.suggestedQty },
@@ -545,13 +545,13 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
           { key: 'total', title: 'مبلغ', className: 'num-cell', render: (r: any) => money(r.total_rials), csv: (r: any) => rialsToToman(r.total_rials) },
         ] };
       }
-      case 'stale': return { rows: arr!, empty: `کالای راکدی با این معیار نیست`, cols: [
+      case 'stale': return { rows: arr, empty: `کالای راکدی با این معیار نیست`, cols: [
         { key: 'name', title: 'کالا', render: (r: any) => <button className="btn ghost" onClick={() => openReport('kardex', r.id)}>{r.name}</button>, csv: (r: any) => r.name },
         { key: 'stock', title: 'موجودی', render: (r: any) => formatQty(r.stockQty, r.unit), csv: (r: any) => r.stockQty },
         { key: 'value', title: 'ارزش خوابیده', className: 'num-cell', sortVal: (r: any) => r.valueRials, render: (r: any) => money(r.valueRials), csv: (r: any) => rialsToToman(r.valueRials) },
         { key: 'last', title: 'آخرین فروش', render: (r: any) => r.lastSaleIso ? `${toShamsi(r.lastSaleIso)} (${faNum(r.daysSinceSale)} روز پیش)` : 'هرگز فروخته نشده', csv: (r: any) => r.lastSaleIso ?? '' },
       ] };
-      case 'sales-period': return { rows: arr!.map((r: any, i: number) => ({ ...r, id: i })), empty: 'فروشی در این بازه نیست',
+      case 'sales-period': return { rows: arr.map((r: any, i: number) => ({ ...r, id: i })), empty: 'فروشی در این بازه نیست',
         summary: 'فروش اینترنتی پس از فعال شدن همگام‌سازی سایت در ستون سایت می‌آید؛ فعلاً همه فروش حضوری است.',
         cols: [
         { key: 'period', title: extra.granularity === 'month' ? 'ماه' : 'روز', sortVal: (r: any) => r.period,
@@ -564,7 +564,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
       ] };
       case 'profit': case 'best-low-margin': {
         const rows = key === 'best-low-margin'
-          ? [...arr!].sort((a: any, b: any) => a.marginBp - b.marginBp) : arr!;
+          ? [...arr].sort((a: any, b: any) => a.marginBp - b.marginBp) : arr;
         return { rows: rows.map((r: any, i: number) => ({ ...r, id: r.id ?? i })), empty: 'فروشی در این بازه نیست', cols: [
           { key: 'name', title: extra.groupBy === 'category' && key === 'profit' ? 'دسته‌بندی' : 'کالا', sortVal: (r: any) => r.name,
             render: (r: any) => r.id && key !== 'profit' || r.id ? <button className="btn ghost" onClick={() => r.id && openReport('kardex', r.id)}>{r.name}</button> : r.name,
@@ -578,7 +578,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
             csv: (r: any) => r.marginBp / 100 },
         ] };
       }
-      case 'cashflow': return { rows: arr!.map((r: any, i: number) => ({ ...r, id: i })), empty: 'جریان نقدی در این بازه نیست', cols: [
+      case 'cashflow': return { rows: arr.map((r: any, i: number) => ({ ...r, id: i })), empty: 'جریان نقدی در این بازه نیست', cols: [
         { key: 'month', title: 'ماه', sortVal: (r: any) => r.month, render: (r: any) => toShamsi(r.month + '-01').slice(0, 7), csv: (r: any) => r.month },
         { key: 'in', title: 'ورودی', className: 'num-cell', render: (r: any) => money(r.inflowRials), csv: (r: any) => rialsToToman(r.inflowRials) },
         { key: 'out', title: 'خروجی', className: 'num-cell', render: (r: any) => money(r.outflowRials), csv: (r: any) => rialsToToman(r.outflowRials) },
@@ -594,7 +594,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'docs', title: 'تعداد سند', render: (r: any) => r.docs === null ? '—' : faNum(r.docs), csv: (r: any) => r.docs ?? '' },
         { key: 'vat', title: 'مبلغ مالیات', className: 'num-cell', render: (r: any) => <strong>{money(r.vat)}</strong>, csv: (r: any) => rialsToToman(r.vat) },
       ] };
-      case 'audit': return { rows: arr!, empty: 'لاگی ثبت نشده است', cols: [
+      case 'audit': return { rows: arr, empty: 'لاگی ثبت نشده است', cols: [
         { key: 'at', title: 'زمان', sortVal: (r: any) => r.created_at, render: (r: any) => toShamsi(String(r.created_at).slice(0, 10)), csv: (r: any) => r.created_at },
         { key: 'user', title: 'کاربر', render: (r: any) => r.user_id ? faNum(r.user_id) : '—', csv: (r: any) => r.user_id ?? '' },
         { key: 'action', title: 'عملیات', render: (r: any) => r.action, csv: (r: any) => r.action },
@@ -602,7 +602,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         { key: 'field', title: 'فیلد', render: (r: any) => r.field ?? '—', csv: (r: any) => r.field ?? '' },
         { key: 'vals', title: 'مقدار قبلی ← بعدی', render: (r: any) => `${r.old_value ?? '—'} ← ${r.new_value ?? '—'}`, csv: (r: any) => `${r.old_value ?? ''} -> ${r.new_value ?? ''}` },
       ] };
-      case 'voided': return { rows: arr!, empty: 'سند ابطال‌شده‌ای نیست', cols: [
+      case 'voided': return { rows: arr, empty: 'سند ابطال‌شده‌ای نیست', cols: [
         { key: 'doc', title: 'سند', render: (r: any) => docBtn(r), csv: (r: any) => r.doc_number },
         { key: 'date', title: 'تاریخ', render: (r: any) => toShamsi(r.date_iso), csv: (r: any) => toShamsi(r.date_iso) },
         { key: 'party', title: 'طرف حساب', render: (r: any) => r.party_name ?? '—', csv: (r: any) => r.party_name ?? '' },

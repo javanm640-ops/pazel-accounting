@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, downloadCsv, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, downloadCsv, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
+import { normalizeChequeDashboard } from '../../shared/reportRows';
 
 const STATUS_FA: Record<string, string> = {
   issued: 'صادرشده / در انتظار', paid: 'پاس‌شده', bounced: 'برگشتی', cancelled: 'باطل‌شده', lost: 'مفقود',
@@ -14,7 +15,7 @@ const partyName = (s: Store, c: any) =>
 /** یادآوری‌های شروع برنامه + پیشنهاد قیمت در داشبورد */
 export function RemindersCard({ s }: { s: Store }) {
   const [rem, setRem] = useState<any>(null);
-  useEffect(() => { api().startupReminders().then(setRem).catch(() => setRem(null)); }, [s.documents, s.cheques]);
+  useEffect(() => { api().startupReminders().then((d: any) => setRem(d ? { invoices: asArray(d.invoices), overdueInvoices: asArray(d.overdueInvoices), cheques: asArray(d.cheques), overdueCheques: asArray(d.overdueCheques), priceSuggestions: asArray(d.priceSuggestions), reminderDays: d.reminderDays ?? 3 } : null)).catch(() => setRem(null)); }, [s.documents, s.cheques]);
   if (!rem) return null;
   const has = rem.invoices.length || rem.cheques.length || rem.priceSuggestions.length;
   if (!has) return null;
@@ -54,7 +55,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   const [confirm, setConfirm] = useState<{ text: string; fn: () => Promise<any>; ok: string } | null>(null);
   const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '' });
   const reload = () => {
-    api().chequeDashboard().then(setDash).catch(() => {});
+    api().chequeDashboard().then((d: any) => setDash(normalizeChequeDashboard(d))).catch(() => {});
     api().chequeMonthlyCommitments().then(setMonthly).catch(() => {});
     api().listChequeBooks().then(setBooks).catch(() => {});
     api().listChequeLeaves().then(setLeaves).catch(() => {});
@@ -270,7 +271,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
         </div>
       </Modal>}
       {events && <Modal wide title={`گردش چک ${events.cheque.cheque_number}`} onClose={() => setEvents(null)}>
-        <DataTable rows={events.rows} emptyText="رویدادی ثبت نشده است" cols={[
+        <DataTable rows={asArray(events.rows)} emptyText="رویدادی ثبت نشده است" cols={[
           { key: 'date', title: 'تاریخ', render: (e: any) => toShamsi(e.date_iso) },
           { key: 'type', title: 'رویداد', render: (e: any) => STATUS_FA[e.to_status] ?? e.event_type },
           { key: 'from', title: 'از وضعیت', render: (e: any) => e.from_status ? STATUS_FA[e.from_status] ?? e.from_status : '—' },
@@ -296,7 +297,7 @@ export function ReportsExtra({ s }: { s: Store }) {
       api().discrepancyReport(), api().returnsWasteReport(), api().unsettledInvoices('supplier'),
       api().agingReport('supplier'), api().chequeReport(),
     ]).then(([bySupplier, byProduct, prices, inv, reorder, discrepancies, waste, unsettled, aging, cheques]) =>
-      setData({ bySupplier, byProduct, prices, inv, reorder, discrepancies, waste, unsettled, aging, cheques }))
+      setData({ bySupplier: asArray(bySupplier), byProduct: asArray(byProduct), prices: asArray(prices), inv: { totalRials: inv?.totalRials ?? 0, rows: asArray(inv?.rows) }, reorder: asArray(reorder), discrepancies: asArray(discrepancies), waste: { wasteRials: waste?.wasteRials ?? 0, returns: asArray(waste?.returns) }, unsettled: asArray(unsettled), aging: aging ?? {}, cheques: { bounced: asArray(cheques?.bounced), dashboard: normalizeChequeDashboard(cheques?.dashboard) } }))
       .catch(() => setData(null));
   }, [s.documents, s.cheques]);
   if (!data) return null;

@@ -86,7 +86,7 @@ export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowCl
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
-    const col = cols.find(c => c.key === sort.key);
+    const col = (Array.isArray(cols) ? cols : []).find(c => c.key === sort.key);
     if (!col?.sortVal) return rows;
     return [...rows].sort((a, b) => {
       const x = col.sortVal!(a), y = col.sortVal!(b);
@@ -96,12 +96,12 @@ export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowCl
   if (!Array.isArray(rows) || !rows.length) return <Empty text={emptyText} />;
   return (
     <div className="table-wrap"><table className="table">
-      <thead><tr>{cols.map(c => (
+      <thead><tr>{(Array.isArray(cols) ? cols : []).map(c => (
         <th key={c.key} className={c.sortVal ? 'sortable' : ''}
           onClick={() => c.sortVal && setSort(s => ({ key: c.key, dir: s?.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
           {c.title}{sort?.key === c.key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
         </th>))}</tr></thead>
-      <tbody>{sorted.map((r, i) => <tr key={r.id ?? i} className={rowClass?.(r)} onDoubleClick={() => onRowDoubleClick?.(r)}>{cols.map(c => <td key={c.key} className={c.className}>{c.render(r)}</td>)}</tr>)}</tbody>
+      <tbody>{sorted.map((r, i) => <tr key={r.id ?? i} className={rowClass?.(r)} onDoubleClick={() => onRowDoubleClick?.(r)}>{(Array.isArray(cols) ? cols : []).map(c => <td key={c.key} className={c.className}>{c.render(r)}</td>)}</tr>)}</tbody>
     </table></div>
   );
 }

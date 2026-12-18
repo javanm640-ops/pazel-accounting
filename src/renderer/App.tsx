@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, faMoney, faNum, updaterApi, type Store } from './api';
+import { api, asArray, faMoney, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard } from './pages/Dashboard';
 import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, REPORT_GROUPS, ReportsPage } from './pages/Reports';
@@ -111,7 +111,7 @@ export default function App() {
         api().listCheques(), api().chequeAlerts(7), api().lowStock(), api().dashboardStats(),
         api().salesSeries(30), api().listUsers(), api().listPayments(300), api().journalList(500), api().listDocuments(100),
       ]);
-    setData({ products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents });
+    setData({ products: asArray(products), customers: asArray(customers), suppliers: asArray(suppliers), banks: asArray(banks), cheques: asArray(cheques), alerts: asArray(alerts), lowStock: asArray(lowStock), stats: stats ?? {}, series: asArray(series), users: asArray(users), payments: asArray(payments), journal: asArray(journal), documents: asArray(documents) });
   }, []);
 
   useEffect(() => {
@@ -186,7 +186,7 @@ export default function App() {
   useEffect(() => {
     if (!globalSearch || !gq.trim()) { setSearchData(null); return; }
     const timer = setTimeout(() => {
-      api().globalSearch(gq.trim()).then(setSearchData).catch(() => setSearchData(null));
+      api().globalSearch(gq.trim()).then((d: any) => setSearchData(d ? { documents: asArray(d.documents), products: asArray(d.products), parties: asArray(d.parties), cheques: asArray(d.cheques) } : null)).catch(() => setSearchData(null));
     }, 180);
     return () => clearTimeout(timer);
   }, [gq, globalSearch]);

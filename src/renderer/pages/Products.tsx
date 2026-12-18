@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, downloadCsv, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
+import { api, asArray, downloadCsv, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
@@ -167,11 +167,11 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
           <span style={{ flex: 1 }} />
           <button className="btn" onClick={() => downloadCsv('statement.csv', [
             ['تاریخ', 'شرح', 'بدهکار (تومان)', 'بستانکار (تومان)', 'مانده (تومان)'],
-            ...statement.rows.map(r => [toShamsi(r.date_iso), r.description, rialsToToman(r.debit_rials), rialsToToman(r.credit_rials), rialsToToman(r.balance)])])}>
+            ...asArray(statement.rows).map(r => [toShamsi(r.date_iso), r.description, rialsToToman(r.debit_rials), rialsToToman(r.credit_rials), rialsToToman(r.balance)])])}>
             <Icon name="download" size={16} />اکسل</button>
           <button className="btn" onClick={() => window.print()}><Icon name="print" size={16} />چاپ صورت‌حساب</button>
         </div>
-        <DataTable rows={statement.rows.map((r, i) => ({ ...r, id: i }))} emptyText="گردشی برای این حساب ثبت نشده است" cols={[
+        <DataTable rows={asArray(statement.rows).map((r, i) => ({ ...r, id: i }))} emptyText="گردشی برای این حساب ثبت نشده است" cols={[
           { key: 'date', title: 'تاریخ', render: r => toShamsi(r.date_iso) },
           { key: 'desc', title: 'شرح', render: r => r.description + (r.doc_number ? ` — سند ${faNum(r.doc_number)}` : '') },
           { key: 'debit', title: 'بدهکار', className: 'num-cell', render: r => r.debit_rials ? faMoney(r.debit_rials) : '—' },

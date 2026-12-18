@@ -1,5 +1,30 @@
 declare global { interface Window { api?: Record<string, (...args: any[]) => Promise<any>> } }
-export const api = () => { if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود'); return window.api; };
+import { asArray } from '../shared/reportRows';
+export { asArray };
+/** روش‌هایی که همیشه فهرست برمی‌گردانند؛ پاسخ ناقص/undefined در مرز رابط فهرست خالی می‌شود. */
+const LIST_METHODS = new Set([
+  'listProducts', 'listCustomers', 'listSuppliers', 'listBankAccounts', 'listCheques', 'chequeAlerts', 'lowStock',
+  'salesSeries', 'listUsers', 'listPayments', 'journalList', 'listDocuments', 'bestSellers', 'trialBalance',
+  'listSettings', 'listAuditLog', 'listSyncEvents', 'listDrafts', 'listProductBarcodes', 'listSupplierProducts',
+  'findProducts', 'listUnits', 'listProductUnits', 'listPriceSuggestions', 'unallocatedPayments', 'unsettledInvoices',
+  'agingReport', 'listBanks', 'listChequeBooks', 'listChequeLeaves', 'chequeEvents', 'chequeMonthlyCommitments',
+  'purchaseReport', 'priceHistory', 'reorderSuggestions', 'discrepancyReport', 'documentsList',
+  'supplierBalances', 'staleProducts', 'salesPeriodReport', 'profitReport', 'cashflowMonthly', 'voidedDocuments',
+]);
+export const api = () => {
+  if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود');
+  const raw = window.api;
+  return new Proxy(raw, {
+    get: (target, prop: string) => {
+      const fn = target[prop];
+      if (typeof fn !== 'function') return fn;
+      return async (...args: any[]) => {
+        const r = await fn(...args);
+        return LIST_METHODS.has(prop) ? asArray(r) : r;
+      };
+    },
+  });
+};
 
 export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
 export interface Party {
@@ -41,7 +66,7 @@ export const DOC_FA: Record<string, string> = {
   customer_receipt: 'دریافت از مشتری', supplier_payment: 'پرداخت به تأمین‌کننده', cheque_receive: 'دریافت چک', cheque_collect: 'وصول چک', cheque_endorse: 'خرج چک', cheque_cancel: 'ابطال چک', cheque_lost: 'مفقودی چک', cheque_deposit: 'خواباندن چک', stock_adjustment: 'تعدیل انبار', stock_waste: 'ضایعات انبار',
 };
 export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = '﻿' + asArray(rows).map((r: any) => asArray(r).map((c: any) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = name; a.click(); URL.revokeObjectURL(a.href);

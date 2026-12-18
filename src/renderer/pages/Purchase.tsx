@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, faMoney, faNum, fmtInput, parseTomanToRials, type Product, type Store } from '../api';
+import { api, asArray, faMoney, faNum, fmtInput, parseTomanToRials, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import {
@@ -126,7 +126,7 @@ export function PurchasePage({ s }: { s: Store }) {
   }, [s.products]);
   useEffect(() => {
     if (!supplierId) { setUx({ codes: [], defaults: {}, lastInvoice: null }); return; }
-    api().purchaseUxData(supplierId).then(setUx).catch(() => {});
+    api().purchaseUxData(supplierId).then((d: any) => setUx({ codes: asArray(d?.codes), defaults: d?.defaults ?? {}, lastInvoice: d?.lastInvoice ?? null })).catch(() => {});
   }, [supplierId, s.documents]);
   useEffect(() => { // تم ذخیره‌شده از تنظیمات برنامه
     api().getSetting('ui_theme', '').then((v: string) => {
@@ -322,7 +322,7 @@ export function PurchasePage({ s }: { s: Store }) {
   function copyLastInvoice() {
     const inv = ux.lastInvoice;
     if (!inv?.lines?.length) { s.toast('برای این تأمین‌کننده فاکتور خرید قبلی نیست', 'err'); return; }
-    const rows: PLine[] = inv.lines.filter((x: any) => byId(x.product_id)).map((x: any) => {
+    const rows: PLine[] = asArray(inv.lines).filter((x: any) => byId(x.product_id)).map((x: any) => {
       const p = byId(x.product_id)!;
       const qty = x.unit_id ? Math.max(1, Math.round((x.invoiced_qty ?? x.qty) / (units.find(u => u.id === x.unit_id)?.base_factor ?? 1)))
         : p.unit === 'weight' ? (x.invoiced_qty ?? x.qty) / 1000 : (x.invoiced_qty ?? x.qty);
@@ -541,7 +541,7 @@ export function PurchasePage({ s }: { s: Store }) {
             {summary.creditRemaining > 0 && <Badge kind="warn">مانده بدهی: {faMoney(summary.creditRemaining)}</Badge>}
           </div>
           {summary.lowMargin.length > 0 && <p className="muted" style={{ marginTop: 8 }}>
-            کم‌حاشیه‌ها: {summary.lowMargin.map((x: any) => `${x.p.name} (${faPct(x.margin)})`).join('، ')}</p>}
+            کم‌حاشیه‌ها: {asArray(summary.lowMargin).map((x: any) => `${x.p.name} (${faPct(x.margin)})`).join('، ')}</p>}
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn" disabled={!summary.changed.length}
               onClick={() => setLabelItems(summary.changed)}>

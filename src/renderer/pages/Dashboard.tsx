@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, downloadCsv, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, downloadCsv, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
@@ -74,7 +74,7 @@ export function Reports({ s }: { s: Store }) {
   const days = range === 'day' ? 1 : range === 'week' ? 7 : 30;
   const from = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
   useEffect(() => {
-    api().bestSellers(from, todayIso(), 10).then(setBest).catch(() => setBest([]));
+    api().bestSellers(from, todayIso(), 10).then((d: any) => setBest(asArray(d))).catch(() => setBest([]));
     api().salesReport(from, todayIso()).then(setReport).catch(() => setReport(null));
   }, [range]);
   const series = s.series.slice(-days);

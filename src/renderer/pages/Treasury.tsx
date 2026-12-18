@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
+import { api, asArray, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
 import { versionLabel } from '../buildInfo';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { toShamsi } from '../../shared/format';
@@ -200,7 +200,7 @@ export function LedgerPage({ s }: { s: Store }) {
         ]} />
       </Card>
       <Card title="تراز آزمایشی" icon="chart">
-        <DataTable rows={trial.map((t: any) => ({ ...t, id: t.code })) as any[]} emptyText="هنوز سندی ثبت نشده است" cols={[
+        <DataTable rows={asArray(trial).map((t: any) => ({ ...t, id: t.code })) as any[]} emptyText="هنوز سندی ثبت نشده است" cols={[
           { key: 'code', title: 'کد', render: t => t.code },
           { key: 'name', title: 'حساب', render: t => t.name },
           { key: 'debit', title: 'بدهکار', className: 'num-cell', render: t => faMoney(t.debit) },
@@ -219,7 +219,7 @@ export function LedgerPage({ s }: { s: Store }) {
             <button className="btn danger" onClick={() => setConfirmReverse(detail)}>ثبت سند برگشتی</button>}
         </div>
         {(detail.lines ?? []).length
-          ? <DataTable rows={detail.lines as any[]} cols={[
+          ? <DataTable rows={asArray(detail.lines)} cols={[
             { key: 'name', title: 'کالا', render: l => l.product_name },
             { key: 'qty', title: 'مقدار', render: l => faNum(l.qty) },
             { key: 'net', title: 'مبلغ خالص', className: 'num-cell', render: l => faMoney(l.net_rials) },

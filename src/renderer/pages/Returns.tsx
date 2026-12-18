@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, faMoney, faNum, parseNum, type Store } from '../api';
+import { api, asArray, faMoney, faNum, parseNum, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 
@@ -25,7 +25,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
   const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState(false);
 
-  const loadDocs = () => api().listDocuments(500).then(setDocs).catch(() => setDocs(s.documents ?? []));
+  const loadDocs = () => api().listDocuments(500).then((d: any) => setDocs(asArray(d))).catch(() => setDocs(s.documents ?? []));
   useEffect(() => { void loadDocs(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const partyName = (d: any) => {
@@ -51,11 +51,11 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
         ...docs.filter(d => d.doc_type === returnType && d.reversal_of === id).map(d => api().getDocument(d.id)),
       ]);
       const returned = new Map<number, number>();
-      for (const r of prevReturns) for (const l of r.lines)
+      for (const r of prevReturns) for (const l of asArray(r.lines))
         returned.set(l.product_id, (returned.get(l.product_id) ?? 0) + l.qty);
       // ردیف‌های هم‌کالا در فاکتور اصلی یکی می‌شوند تا مقدار برگشتی دوبار شمرده نشود.
       const agg = new Map<number, RLine>();
-      for (const l of orig.lines) {
+      for (const l of asArray(orig.lines)) {
         const ex = agg.get(l.product_id);
         if (ex) { ex.origQty += l.qty; ex.netRials += l.net_rials; }
         else agg.set(l.product_id, {

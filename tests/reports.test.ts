@@ -131,3 +131,52 @@ describe('گزارش چک: دادهٔ قبلی/ناقص نباید صفحه را
       .toEqual([{ id: 1, status: 'bounced' }, { id: 2, status: 'issued' }]);
   });
 });
+
+import { asArray, normalizeDashboardCards, normalizeReportData, REPORT_KEYS } from '../src/shared/reportRows';
+describe('محافظ .map: هر گزارش با دادهٔ خالی/ناقص/اشتباه کرش نمی‌کند', () => {
+  const partials: any[] = [undefined, null, {}, [], { rows: undefined }, { rows: 'x' }, 'متن', 42,
+    { dash: undefined, bounced: undefined, overdue: undefined, waste: undefined, discrepancies: undefined,
+      adjustments: undefined, wasteDocs: undefined, statement: undefined, purchases: undefined,
+      payments: undefined, cheques: undefined, product: undefined }];
+  it('برای همهٔ انواع گزارش، هر شکل ناقص خروجی امن می‌دهد', () => {
+    for (const key of REPORT_KEYS) {
+      for (const p of partials) {
+        const d = normalizeReportData(key, p);
+        if (d === null) continue;
+        // هر فیلد آرایه‌ایِ شناخته‌شده باید واقعاً آرایه باشد تا .map رویش امن باشد
+        for (const f of ['rows', 'statement', 'purchases', 'payments', 'cheques', 'bounced', 'overdue',
+          'discrepancies', 'adjustments', 'wasteDocs']) {
+          if (f in d) expect(Array.isArray(d[f]), `${key}.${f}`).toBe(true);
+        }
+        if (Array.isArray(d)) expect(() => d.map((x: any) => x)).not.toThrow();
+        if (d.waste) expect(Array.isArray(d.waste.returns)).toBe(true);
+        if (d.dash) for (const b of ['today', 'next7', 'next30', 'overdue'])
+          expect(typeof d.dash[b].count).toBe('number');
+      }
+    }
+  });
+  it('دادهٔ سالم دست نمی‌خورد و کارت‌های داشبورد امن‌اند', () => {
+    expect(normalizeReportData('cheques-all', [{ id: 1 }])).toEqual([{ id: 1 }]);
+    expect(normalizeReportData('payments', { rows: [{ id: 2 }], totalInRials: 5 }).rows).toEqual([{ id: 2 }]);
+    expect(normalizeDashboardCards(undefined)).toBeNull();
+    const cards = normalizeDashboardCards({});
+    for (const f of ['nearCheques', 'supplierDebtors', 'lowStock', 'lastDocuments'])
+      expect(Array.isArray(cards[f])).toBe(true);
+    expect(asArray(undefined)).toEqual([]);
+    expect(asArray('x')).toEqual([]);
+  });
+});
+
+describe('برگشتی: گزارشات ← خرید به تفکیک کالا', () => {
+  it('دادهٔ شیئی گزارش قبلی یا پاسخ ناقص، ردیف‌های خالی می‌دهد نه خطای map', () => {
+    // سناریوی واقعی مهدی: از گزارشی با دادهٔ شیئی (مثل موجودی/چک) به «به تفکیک کالا» می‌رویم
+    for (const stale of [{ rows: [{ id: 1 }] }, { dash: {}, rows: [] }, undefined, null, {}]) {
+      const rows = normalizeReportData('purchase-by-product', stale);
+      if (rows === null) continue;
+      expect(Array.isArray(rows)).toBe(true);
+      expect(() => rows.map((r: any) => r.name)).not.toThrow();
+    }
+    const ok = normalizeReportData('purchase-by-product', [{ id: 1, name: 'عسل', qty: 2, net: 1000, vat: 0 }]);
+    expect(ok.map((r: any) => r.name)).toEqual(['عسل']);
+  });
+});
