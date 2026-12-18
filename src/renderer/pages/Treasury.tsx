@@ -9,11 +9,12 @@ const partyName = (s: Store, type: string | null, id: number | null) =>
   type === 'customer' ? s.customers.find(c => c.id === id)?.name
     : type === 'supplier' ? s.suppliers.find(x => x.id === id)?.name : undefined;
 
-export function ChequesPage({ s }: { s: Store }) {
+export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
   const [tab, setTab] = useState<'all' | 'issued' | 'paid' | 'bounced'>('all');
   const [form, setForm] = useState(false);
   const [confirm, setConfirm] = useState<{ text: string; fn: () => Promise<any>; ok: string } | null>(null);
   const [f, setF] = useState({ bankId: 1, number: '', amount: 0, due: '', supplierId: 0 });
+  useEffect(() => { if (intent?.type === 'new-cheque') setForm(true); else if (intent?.type === 'due-cheques') setTab('issued'); else if (intent?.type === 'all-cheques') setTab('all'); }, [intent]);
   const rows = s.cheques.filter(c => tab === 'all' || c.status === tab);
   const statusBadge = (c: any) => {
     if (c.status === 'paid') return <Badge kind="ok">پاس‌شده</Badge>;
@@ -82,6 +83,9 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
   useEffect(() => {
     if (intent?.type === 'receipt') { setTab('in'); setForm('receipt'); }
     else if (intent?.type === 'payment') { setTab('out'); setForm('payment'); }
+    else if (intent?.type === 'receipts') setTab('in');
+    else if (intent?.type === 'payments') setTab('out');
+    else if (intent?.type === 'expense') { setTab('out'); setForm('expense'); }
   }, [intent]);
   const rows = s.payments.filter(p => tab === 'in'
     ? p.party_type === 'customer'
