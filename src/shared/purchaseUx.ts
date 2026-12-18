@@ -64,6 +64,46 @@ export function exactBarcodeMatch<T extends SearchableProduct>(products: T[], qu
     .some(c => c && (normalizeFa(c) === q || (qd.length >= 3 && digitsOnly(c) === qd))));
 }
 
+export interface QuickCreatePrefill { name: string; barcode: string; }
+
+/**
+ * متن تایپ‌شده در ردیف فاکتور برای ساخت سریع کالا آماده می‌شود:
+ * اگر فقط عدد بلند باشد بارکد است (با رقم انگلیسی ذخیره می‌شود)،
+ * وگرنه نام کالاست؛ مثل «عسل ۵۰۰ گرمی» که نام است نه بارکد.
+ */
+export function quickCreatePrefill(query: string): QuickCreatePrefill {
+  const q = String(query ?? '').trim();
+  const digits = digitsOnly(q);
+  const isBarcode = digits.length >= 6 && /^[\d۰-۹٠-٩\s-]+$/.test(q);
+  return isBarcode ? { name: '', barcode: digits } : { name: q, barcode: '' };
+}
+
+export type SearchEnterAction<T> =
+  | { action: 'pick'; product: T }
+  | { action: 'create'; prefill: QuickCreatePrefill }
+  | { action: 'none' };
+
+/**
+ * Enter در کادر جستجوی ردیف خرید چه کند:
+ * بارکد دقیق یا گزینهٔ برجستهٔ فهرست انتخاب می‌شود؛ اگر هیچ کالایی
+ * هم‌خوان نیست، یا کاربر روی گزینهٔ «ساخت کالای جدید» (highlight برابر
+ * تعداد نتایج) است، یا Shift+Enter زده، ساخت سریع همان‌جا باز می‌شود.
+ * پس کالای تازه هیچ‌وقت با پیام «پیدا نشد» بن‌بست نمی‌شود.
+ */
+export function resolveSearchEnter<T extends SearchableProduct>(
+  products: T[], query: string, highlight = 0, forceCreate = false,
+): SearchEnterAction<T> {
+  if (!String(query ?? '').trim()) return { action: 'none' };
+  if (forceCreate) return { action: 'create', prefill: quickCreatePrefill(query) };
+  const exact = exactBarcodeMatch(products, query);
+  if (exact) return { action: 'pick', product: exact };
+  const matches = searchProducts(products, query, 8);
+  if (matches.length && highlight < matches.length) {
+    return { action: 'pick', product: matches[Math.max(0, highlight)] };
+  }
+  return { action: 'create', prefill: quickCreatePrefill(query) };
+}
+
 /** عدد آزاد با ارقام فارسی و جداکنندهٔ هزارگان و اعشار فارسی. */
 export function parseFaNumber(input: string): number {
   const en = String(input ?? '')

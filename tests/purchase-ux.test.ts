@@ -3,7 +3,7 @@ import { openDb } from '../src/main/db';
 import { AccountingService } from '../src/main/service';
 import {
   computeLineAmount, computePurchaseTotals, exactBarcodeMatch, marginPct, normalizeFa, parseFaNumber, parsePasteRows, parseQtyPriceShorthand,
-  priceChange, reconcilePaperTotal, searchProducts,
+  priceChange, quickCreatePrefill, reconcilePaperTotal, resolveSearchEnter, searchProducts,
 } from '../src/shared/purchaseUx';
 
 const products = [
@@ -27,6 +27,32 @@ describe('purchase UX pure logic', () => {
     expect(exactBarcodeMatch(products, '۶۲۶۱۰۰۲')?.id).toBe(2);
     expect(exactBarcodeMatch(products, 'K-12')?.id).toBe(3);
     expect(searchProducts(products, 'ناموجود')).toEqual([]);
+  });
+  it('Enter on a brand-new product opens quick-create prefilled, never a dead end', () => {
+    // ردیف سوم فاکتور، کالای تازه: هیچ هم‌خوانی نیست ← ساخت سریع با همان نام
+    expect(resolveSearchEnter(products, 'ارده کنجد ممتاز')).toEqual({
+      action: 'create', prefill: { name: 'ارده کنجد ممتاز', barcode: '' },
+    });
+    // بارکد اسکن‌شدهٔ ناشناخته با رقم فارسی ← بارکد انگلیسی، نام خالی
+    expect(resolveSearchEnter(products, '۶۲۶۱۹۹۹۹')).toEqual({
+      action: 'create', prefill: { name: '', barcode: '62619999' },
+    });
+    // نام دارای عدد بارکد حساب نمی‌شود
+    expect(quickCreatePrefill('عسل ۵۰۰ گرمی')).toEqual({ name: 'عسل ۵۰۰ گرمی', barcode: '' });
+    expect(quickCreatePrefill(' 6261-9999 ')).toEqual({ name: '', barcode: '62619999' });
+  });
+  it('Enter picks highlighted match; create item and Shift+Enter force quick-create', () => {
+    const matches = searchProducts(products, 'کره');
+    expect(resolveSearchEnter(products, 'کره', 0)).toEqual({ action: 'pick', product: matches[0] });
+    // گزینهٔ آخر فهرست = ساخت کالای جدید
+    expect(resolveSearchEnter(products, 'کره', matches.length).action).toBe('create');
+    // Shift+Enter حتی با وجود هم‌خوان، کالای جدید می‌سازد
+    expect(resolveSearchEnter(products, 'کره پسته', 0, true)).toEqual({
+      action: 'create', prefill: { name: 'کره پسته', barcode: '' },
+    });
+    // بارکد دقیق همیشه همان کالا را انتخاب می‌کند
+    expect(resolveSearchEnter(products, '6261002', 99)).toMatchObject({ action: 'pick', product: { id: 2 } });
+    expect(resolveSearchEnter(products, '   ')).toEqual({ action: 'none' });
   });
   it('parses qty*price shorthand in toman to integer rials', () => {
     expect(parseQtyPriceShorthand('۱۰*۲۵۰۰۰۰')).toEqual({ qty: 10, priceToman: 250000, priceRials: 2500000 });
