@@ -91,6 +91,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
       note: reason.trim() || undefined,
     }), isSale ? 'برگشت از فروش ثبت شد' : 'برگشت از خرید ثبت شد');
     if (id) {
+      s.showConfirm?.(id);
       setDocId(0); setDoc(null); setLines([]); setPaid(null); setReason('');
       await loadDocs();
     }

@@ -17,6 +17,8 @@ const methods = [
     'endorseCheque','chequeEvents','chequeDashboard','chequeMonthlyCommitments',
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
+    'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
+    'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
 ] as const;
 
 const api: Record<string, (...args: any[]) => Promise<any>> = {};

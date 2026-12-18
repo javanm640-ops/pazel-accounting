@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, faNum, updaterApi, type Store } from './api';
+import { api, faMoney, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
-import { Dashboard, Reports } from './pages/Dashboard';
+import { Dashboard } from './pages/Dashboard';
+import { DashboardCards, DocConfirmModal, DocDetailModal, PurchaseInvoicesPage, ReportsPage } from './pages/Reports';
 import { ReceiptPreview, SalePage } from './pages/Sale';
 import { PurchasePage } from './pages/Purchase';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
-import { AllocationCard, ChequesFullPage, RemindersCard, ReportsExtra, SettingsExtra } from './pages/Modules';
+import { AllocationCard, ChequesFullPage, RemindersCard, SettingsExtra } from './pages/Modules';
 import { toShamsi } from '../shared/format';
 import { APP_VERSION, versionLabel } from './buildInfo';
 import logo from './logo.png';
@@ -24,6 +25,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'برگشت از فروش', page: 'sales-return' },
     ] },
     { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
+      { label: 'لیست فاکتورهای خرید', page: 'purchase-invoices' },
       { label: 'برگشت از خرید', page: 'purchase-return' },
     ] },
     { key: 'products', label: 'کالاها', icon: 'box', subs: [
@@ -56,10 +58,14 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'تراز آزمایشی', page: 'ledger' },
       { label: 'سند برگشتی', page: 'ledger' },
     ] },
-    { key: 'reports', label: 'گزارش‌ها', icon: 'chart', subs: [
-      { label: 'فروش و سود', page: 'reports' },
-      { label: 'پرفروش‌ترین کالاها', page: 'reports' },
-      { label: 'بدهی مشتریان و تأمین‌کنندگان', page: 'parties', intent: 'customers' },
+    { key: 'reports', label: 'گزارشات', icon: 'chart', subs: [
+      { label: 'خرید', page: 'reports', intent: 'report:purchase-invoices' },
+      { label: 'تأمین‌کنندگان و حساب‌ها', page: 'reports', intent: 'report:supplier-balances' },
+      { label: 'چک', page: 'reports', intent: 'report:cheques-all' },
+      { label: 'انبار و موجودی', page: 'reports', intent: 'report:stock' },
+      { label: 'فروش و سود', page: 'reports', intent: 'report:sales-period' },
+      { label: 'مالی', page: 'reports', intent: 'report:total-debt' },
+      { label: 'سیستمی', page: 'reports', intent: 'report:audit' },
     ] },
   ] },
   { title: 'سیستم', items: [
@@ -73,7 +79,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید',
+  'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید',
 };
 
 export default function App() {
@@ -89,6 +95,9 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState(false);
   const [intent, setIntent] = useState<{ type: string; nonce: number } | null>(null);
   const [gq, setGq] = useState('');
+  const [confirmDocId, setConfirmDocId] = useState(0);
+  const [detailDocId, setDetailDocId] = useState(0);
+  const [searchData, setSearchData] = useState<any>(null);
   const toastId = useRef(0);
   const updateState = useUpdateState();
 
@@ -170,11 +179,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [page, quick]);
 
-  const store: Store | null = data ? { ...data, refresh, toast, act, go: setPage } : null;
+  const goIntent = useCallback((pg: string, intentType?: string) => {
+    setPage(pg);
+    if (intentType) setIntent({ type: intentType, nonce: Date.now() });
+  }, []);
+  const store: Store | null = data ? { ...data, refresh, toast, act, go: setPage, goIntent,
+    showConfirm: (docId: number) => setConfirmDocId(docId) } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
-  const searchResults = gq.trim() && data
-    ? data.products.filter((p: any) => p.name.includes(gq.trim()) || (p.barcode ?? '').includes(gq.trim()) || (p.barcodes ?? []).some((b: string) => b.includes(gq.trim()))).slice(0, 8)
-    : [];
+  useEffect(() => {
+    if (!globalSearch || !gq.trim()) { setSearchData(null); return; }
+    const timer = setTimeout(() => {
+      api().globalSearch(gq.trim()).then(setSearchData).catch(() => setSearchData(null));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [gq, globalSearch]);
 
   return (
     <div className="shell">
@@ -210,9 +228,9 @@ export default function App() {
                       <span className="sub-dot" />{item.label}
                       {item.badge && <span className="nav-badge">{item.badge}</span>}
                     </button>
-                    {(item.key === 'sale' || item.key === 'purchase') && item.subs.map(sub => (
-                      <button key={sub.page} className={`sub-item nested ${page === sub.page ? 'active' : ''}`}
-                        onClick={() => { setPage(sub.page); setActiveSub(sub.page); }}>
+                    {(item.key === 'sale' || item.key === 'purchase' || item.key === 'reports') && item.subs.map(sub => (
+                      <button key={sub.page + (sub.intent ?? '')} className={`sub-item nested ${activeSub === sub.page + (sub.intent ?? '') ? 'active' : ''}`}
+                        onClick={() => { goIntent(sub.page, sub.intent); setActiveSub(sub.page + (sub.intent ?? '')); }}>
                         <Icon name="swap" size={13} />{sub.label}
                       </button>))}
                   </div>))}
@@ -263,9 +281,10 @@ export default function App() {
         <main className="content" key={page}>
           {loading || !store ? (
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
-          ) : page === 'dashboard' ? <><RemindersCard s={store} /><Dashboard s={store} /></>
-            : page === 'sale' ? <SalePage s={store} onDoc={d => { setLastDoc(d); setShowPrint(true); }} />
+          ) : page === 'dashboard' ? <><RemindersCard s={store} /><Dashboard s={store} /><DashboardCards s={store} /></>
+            : page === 'sale' ? <SalePage s={store} onDoc={d => setConfirmDocId(d.id)} />
             : page === 'purchase' ? <PurchasePage s={store} />
+            : page === 'purchase-invoices' ? <PurchaseInvoicesPage s={store} />
             : page === 'sales-return' ? <ReturnPage s={store} kind="sale" />
             : page === 'purchase-return' ? <ReturnPage s={store} kind="purchase" />
             : page === 'products' ? <ProductsPage s={store} intent={intent} />
@@ -274,7 +293,7 @@ export default function App() {
             : page === 'payments' ? <><PaymentsPage s={store} intent={intent} /><AllocationCard s={store} /></>
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
-            : page === 'reports' ? <><Reports s={store} /><ReportsExtra s={store} /></>
+            : page === 'reports' ? <ReportsPage s={store} intent={intent} />
             : <><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
         </main>
       </div>
@@ -287,17 +306,45 @@ export default function App() {
             <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={17} />چاپ پیش‌نمایش</button>
           </div>
         </Modal>)}
-      {globalSearch && (
-        <Modal title="جست‌وجوی سراسری کالا" onClose={() => setGlobalSearch(false)}>
-          <SearchBox value={gq} onChange={setGq} placeholder="نام یا بارکد کالا…" />
-          <div style={{ display: 'grid', gap: 7, marginTop: 14 }}>
-            {searchResults.map((p: any) => (
-              <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
-                onClick={() => { setGlobalSearch(false); setPage('products'); }}>
-                <span>{p.name}</span><span className="muted">{p.barcode ?? ''}</span></button>))}
-            {gq.trim() && !searchResults.length && <p className="muted" style={{ textAlign: 'center' }}>کالایی پیدا نشد.</p>}
+      {globalSearch && store && (
+        <Modal wide title="جست‌وجوی سراسری" onClose={() => setGlobalSearch(false)}>
+          <SearchBox value={gq} onChange={setGq} placeholder="شماره فاکتور، نام تأمین‌کننده یا مشتری، نام کالا، شماره چک یا صیادی…" />
+          <div style={{ display: 'grid', gap: 7, marginTop: 14, maxHeight: '55vh', overflowY: 'auto' }}>
+            {(searchData?.documents ?? []).map((d: any) => (
+              <button key={'d' + d.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
+                onClick={() => { setGlobalSearch(false); setDetailDocId(d.id); }}>
+                <span>{d.doc_type === 'purchase' ? 'فاکتور خرید' : d.doc_type === 'sale' ? 'فاکتور فروش' : d.doc_type} شماره {faNum(d.doc_number)}
+                  {d.supplier_invoice_no ? ` — شماره تأمین‌کننده ${d.supplier_invoice_no}` : ''}
+                  {d.party_name ? ` — ${d.party_name}` : ''}</span>
+                <span className="muted">{faMoney(d.total_rials)}</span></button>))}
+            {(searchData?.products ?? []).map((p: any) => (
+              <button key={'p' + p.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
+                onClick={() => { setGlobalSearch(false); goIntent('reports', 'report:kardex:' + p.id); }}>
+                <span>کالا: {p.name}</span><span className="muted">{p.barcode ?? ''} — کارتکس</span></button>))}
+            {(searchData?.parties ?? []).map((x: any) => (
+              <button key={x.partyType + x.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
+                onClick={() => { setGlobalSearch(false);
+                  if (x.partyType === 'supplier') goIntent('reports', 'report:supplier-statement:' + x.id);
+                  else goIntent('parties', 'customers'); }}>
+                <span>{x.partyType === 'supplier' ? 'تأمین‌کننده' : 'مشتری'}: {x.name}</span>
+                <span className="muted">{x.partyType === 'supplier' ? 'کارنامه حساب' : ''}</span></button>))}
+            {(searchData?.cheques ?? []).map((c: any) => (
+              <button key={'c' + c.id} className="btn ghost" style={{ justifyContent: 'space-between' }}
+                onClick={() => { setGlobalSearch(false); goIntent('reports', 'report:cheque-history:' + c.id); }}>
+                <span>چک {c.direction === 'receivable' ? 'دریافتی' : 'پرداختی'} {c.cheque_number}
+                  {c.party_name ? ` — ${c.party_name}` : ''}</span>
+                <span className="muted">{faMoney(c.amount_rials)} — گردش چک</span></button>))}
+            {gq.trim() && searchData && !searchData.documents.length && !searchData.products.length
+              && !searchData.parties.length && !searchData.cheques.length &&
+              <p className="muted" style={{ textAlign: 'center' }}>چیزی با این جست‌وجو پیدا نشد.</p>}
+            {!gq.trim() && <p className="muted" style={{ textAlign: 'center' }}>
+              با شماره فاکتور، نام تأمین‌کننده یا کالا هر سندی را پیدا کنید.</p>}
           </div>
         </Modal>)}
+      {confirmDocId > 0 && store && (
+        <DocConfirmModal s={store} docId={confirmDocId} onClose={() => setConfirmDocId(0)} />)}
+      {detailDocId > 0 && store && (
+        <DocDetailModal s={store} docId={detailDocId} onClose={() => setDetailDocId(0)} />)}
       <div className="toasts">
         {toasts.map(t => (
           <div key={t.id} className={`toast ${t.kind}`}>

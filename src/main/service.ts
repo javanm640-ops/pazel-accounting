@@ -1242,6 +1242,206 @@ export class AccountingService {
   }
 
 
+  // ---------- گزارشات و ناوبری: لیست اسناد، جستجوی سراسری، گزارش‌های گروه‌بندی‌شده ----------
+  private partyNameOf(doc: any): string | null {
+    if (!doc.party_type || !doc.party_id) return null;
+    const table = doc.party_type === 'supplier' ? 'suppliers' : 'customers';
+    return this.one(`SELECT name FROM ${table} WHERE id=?`, doc.party_id)?.name ?? null;
+  }
+  /** سند با طرف حساب، ردیف‌ها، پرداخت‌ها، چک‌های مرتبط و وضعیت تسویه — برای کارت تأیید و مشاهده سند. */
+  documentDetail(id: number) {
+    const doc = this.getDocument(id);
+    const balance = ['purchase', 'sale'].includes(doc.doc_type) ? this.invoiceBalance(id) : null;
+    return {
+      ...doc, party_name: this.partyNameOf(doc),
+      payments: this.all(`SELECT p.*, b.name bank_name FROM payments p
+        LEFT JOIN bank_accounts b ON b.id=p.bank_account_id WHERE p.document_id=? ORDER BY p.id`, id),
+      allocations: this.all(`SELECT pa.*, p.method, p.date_iso FROM payment_allocations pa
+        JOIN payments p ON p.id=pa.payment_id WHERE pa.document_id=? ORDER BY pa.id`, id),
+      cheques: this.listCheques({}).filter((c: any) => c.document_id === id),
+      balance,
+      paidRials: balance ? balance.allocatedRials + balance.chequeRials : doc.total_rials,
+      balanceRials: balance ? balance.balanceRials : 0,
+      paymentStatus: balance ? balance.status : 'settled',
+    };
+  }
+  /** لیست اسناد با مانده و وضعیت تسویه؛ مبنای لیست فاکتورهای خرید و گزارش‌های سندمحور. */
+  documentsList(opts: { docType?: string; fromIso?: string; toIso?: string; partyId?: number;
+    status?: string; paymentStatus?: string; query?: string; limit?: number } = {}) {
+    const where: string[] = []; const args: any[] = [];
+    if (opts.docType) { where.push('d.doc_type=?'); args.push(opts.docType); }
+    if (opts.fromIso) { where.push('d.date_iso>=?'); args.push(opts.fromIso); }
+    if (opts.toIso) { where.push('d.date_iso<=?'); args.push(opts.toIso); }
+    if (opts.partyId) { where.push('d.party_id=?'); args.push(opts.partyId); }
+    if (opts.status && opts.status !== 'all') { where.push('d.status=?'); args.push(opts.status); }
+    if (opts.query?.trim()) {
+      const q = `%${opts.query.trim()}%`;
+      where.push(`(CAST(d.doc_number AS TEXT) LIKE ? OR d.supplier_invoice_no LIKE ?
+        OR EXISTS (SELECT 1 FROM suppliers s WHERE d.party_type='supplier' AND s.id=d.party_id AND s.name LIKE ?)
+        OR EXISTS (SELECT 1 FROM customers c WHERE d.party_type='customer' AND c.id=d.party_id AND c.name LIKE ?)
+        OR EXISTS (SELECT 1 FROM document_lines dl JOIN products p ON p.id=dl.product_id
+          WHERE dl.document_id=d.id AND p.name LIKE ?))`);
+      args.push(q, q, q, q, q);
+    }
+    const rows = this.all(`SELECT d.* FROM documents d ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY d.date_iso DESC, d.id DESC LIMIT ?`, ...args, opts.limit ?? 1000);
+    const todayIso = today();
+    return rows.map(d => {
+      const bal = ['purchase', 'sale'].includes(d.doc_type) && d.status === 'posted' ? this.invoiceBalance(d.id) : null;
+      return { ...d, party_name: this.partyNameOf(d),
+        paidRials: bal ? bal.allocatedRials + bal.chequeRials + bal.returnedRials : 0,
+        balanceRials: bal ? bal.balanceRials : 0,
+        paymentStatus: bal ? bal.status : null,
+        overdue: !!(bal && bal.balanceRials > 0 && (d.due_date_iso ?? d.date_iso) < todayIso) };
+    }).filter(d => !opts.paymentStatus || opts.paymentStatus === 'all' || d.paymentStatus === opts.paymentStatus
+      || (opts.paymentStatus === 'overdue' && d.overdue));
+  }
+  /** جستجوی سراسری: سند با شماره/شماره فاکتور تأمین‌کننده/نام طرف/نام کالا، کالا، طرف حساب و چک. */
+  globalSearch(query: string) {
+    const q = query.trim();
+    if (!q) return { documents: [], products: [], parties: [], cheques: [] };
+    const like = `%${q}%`;
+    const documents = this.documentsList({ query: q, limit: 30 });
+    const products = this.findProducts(q).slice(0, 10);
+    const parties = [
+      ...this.all('SELECT id, name FROM suppliers WHERE name LIKE ? ORDER BY name LIMIT 10', like)
+        .map(r => ({ ...r, partyType: 'supplier' })),
+      ...this.all('SELECT id, name FROM customers WHERE name LIKE ? ORDER BY name LIMIT 10', like)
+        .map(r => ({ ...r, partyType: 'customer' })),
+    ];
+    const cheques = this.listCheques({ q }).slice(0, 10).map((c: any) => ({
+      ...c, party_name: c.payee_type && c.payee_id
+        ? this.one(`SELECT name FROM ${c.payee_type === 'supplier' ? 'suppliers' : 'customers'} WHERE id=?`, c.payee_id)?.name : null,
+    }));
+    return { documents, products, parties, cheques };
+  }
+  /** مانده حساب همه تأمین‌کنندگان با فاکتورهای تسویه‌نشده و معوق. */
+  supplierBalances() {
+    const unsettled = this.unsettledInvoices('supplier');
+    return this.listSuppliers().map((s: any) => {
+      const mine = unsettled.filter(u => u.party_id === s.id);
+      return { id: s.id, name: s.name, active: s.active,
+        balanceRials: this.partyBalance('supplier', s.id),
+        unsettledCount: mine.length,
+        unsettledRials: mine.reduce((a, u) => a + u.balanceRials, 0),
+        overdueCount: mine.filter(u => u.overdue).length,
+        overdueRials: mine.filter(u => u.overdue).reduce((a, u) => a + u.balanceRials, 0) };
+    }).sort((a, b) => b.balanceRials - a.balanceRials);
+  }
+  /** گزارش پرداخت‌ها و دریافت‌ها در بازه. */
+  paymentsReport(fromIso = '0000-01-01', toIso = '9999-12-31', partyType?: string) {
+    const rows = this.all(`SELECT p.*, b.name bank_name, d.doc_type, d.doc_number FROM payments p
+      LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN documents d ON d.id=p.document_id
+      WHERE p.date_iso BETWEEN ? AND ? ${partyType ? 'AND p.party_type=?' : ''}
+      ORDER BY p.date_iso DESC, p.id DESC`, fromIso, toIso, ...(partyType ? [partyType] : []))
+      .map(p => ({ ...p, party_name: p.party_type && p.party_id
+        ? this.one(`SELECT name FROM ${p.party_type === 'supplier' ? 'suppliers' : 'customers'} WHERE id=?`, p.party_id)?.name : null }));
+    return { rows,
+      totalInRials: rows.filter(p => p.party_type === 'customer').reduce((a, p) => a + p.amount_rials, 0),
+      totalOutRials: rows.filter(p => p.party_type === 'supplier').reduce((a, p) => a + p.amount_rials, 0) };
+  }
+  /** کارتکس کالا: همه حرکت‌های انبار یک کالا با موجودی لحظه‌ای. */
+  productKardex(productId: number, fromIso = '0000-01-01', toIso = '9999-12-31') {
+    const product = this.getProduct(productId);
+    const all = this.all(`SELECT m.*, d.doc_type, d.doc_number, d.date_iso, d.party_type, d.party_id
+      FROM stock_movements m JOIN documents d ON d.id=m.document_id
+      WHERE m.product_id=? ORDER BY d.date_iso, m.id`, productId);
+    let running = 0;
+    const rows = all.map(m => { running += m.qty; return { ...m, runningQty: running,
+      party_name: this.partyNameOf(m) }; })
+      .filter(m => m.date_iso >= fromIso && m.date_iso <= toIso);
+    return { product, rows, closingQty: product.stockQty, valueRials: product.stockValueRials };
+  }
+  /** کالاهای راکد: بدون فروش در N روز گذشته. */
+  staleProducts(days = 60, asOfIso = today()) {
+    const cutoff = new Date(new Date(asOfIso + 'T12:00:00').getTime() - days * 86400000).toISOString().slice(0, 10);
+    return this.listProducts().map(p => {
+      const last = this.one(`SELECT MAX(d.date_iso) last_sale FROM document_lines dl
+        JOIN documents d ON d.id=dl.document_id
+        WHERE dl.product_id=? AND d.doc_type='sale' AND d.status='posted'`, p.id);
+      const lastSale = last?.last_sale ?? null;
+      return { id: p.id, name: p.name, unit: p.unit, category: p.category, stockQty: p.stockQty,
+        valueRials: p.stockValueRials, lastSaleIso: lastSale,
+        daysSinceSale: lastSale ? Math.floor((new Date(asOfIso).getTime() - new Date(lastSale).getTime()) / 86400000) : null };
+    }).filter(p => !p.lastSaleIso || p.lastSaleIso <= cutoff)
+      .sort((a, b) => b.valueRials - a.valueRials);
+  }
+  /** فروش روزانه/ماهانه با سود؛ کانال سایت تا فعال شدن همگام‌سازی صفر و صادقانه است. */
+  salesPeriodReport(fromIso = '0000-01-01', toIso = '9999-12-31', granularity: 'day' | 'month' = 'day') {
+    const key = granularity === 'month' ? 'substr(d.date_iso,1,7)' : 'd.date_iso';
+    return this.all(`SELECT ${key} period, COUNT(DISTINCT d.id) docs, SUM(d.total_rials) total,
+      COALESCE((SELECT SUM(dl.cost_rials) FROM document_lines dl JOIN documents d2 ON d2.id=dl.document_id
+        WHERE d2.doc_type='sale' AND d2.status='posted' AND ${granularity === 'month' ? 'substr(d2.date_iso,1,7)' : 'd2.date_iso'}=${key}),0) cogs
+      FROM documents d WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
+      GROUP BY period ORDER BY period`, fromIso, toIso)
+      .map(r => ({ period: r.period, docs: Number(r.docs), storeRials: Number(r.total), siteRials: 0,
+        totalRials: Number(r.total), cogsRials: Number(r.cogs), profitRials: Number(r.total) - Number(r.cogs) }));
+  }
+  /** سود ناخالص به تفکیک کالا یا دسته‌بندی در بازه. */
+  profitReport(fromIso = '0000-01-01', toIso = '9999-12-31', groupBy: 'product' | 'category' = 'product') {
+    const rows = groupBy === 'category'
+      ? this.all(`SELECT COALESCE(p.category,'بدون دسته') name, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
+          FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+          WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
+          GROUP BY name ORDER BY (net-cost) DESC`, fromIso, toIso)
+      : this.all(`SELECT p.id, p.name, p.unit, p.category, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
+          FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+          WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
+          GROUP BY p.id ORDER BY (net-cost) DESC`, fromIso, toIso);
+    return rows.map(r => { const net = Number(r.net), cost = Number(r.cost);
+      return { ...r, qty: Number(r.qty), netRials: net, costRials: cost, profitRials: net - cost,
+        marginBp: net > 0 ? Math.round(((net - cost) * 10000) / net) : 0 }; });
+  }
+  /** جریان نقدی ماهانه: ورودی از مشتری و وصول چک، خروجی پرداخت تأمین‌کننده و هزینه و پاس چک. */
+  cashflowMonthly(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    const months = new Map<string, { month: string; inflowRials: number; outflowRials: number }>();
+    const add = (month: string, field: 'inflowRials' | 'outflowRials', amount: number) => {
+      const m = months.get(month) ?? { month, inflowRials: 0, outflowRials: 0 };
+      m[field] += amount; months.set(month, m);
+    };
+    for (const p of this.all(`SELECT substr(date_iso,1,7) month, party_type, SUM(amount_rials) total FROM payments
+      WHERE date_iso BETWEEN ? AND ? GROUP BY month, party_type`, fromIso, toIso)) {
+      if (p.party_type === 'customer') add(p.month, 'inflowRials', Number(p.total));
+      else add(p.month, 'outflowRials', Number(p.total)); // تأمین‌کننده و هزینه
+    }
+    for (const d of this.all(`SELECT substr(date_iso,1,7) month, doc_type, SUM(total_rials) total FROM documents
+      WHERE doc_type IN ('cheque_payment','cheque_collect') AND status='posted' AND date_iso BETWEEN ? AND ?
+      GROUP BY month, doc_type`, fromIso, toIso)) {
+      if (d.doc_type === 'cheque_collect') add(d.month, 'inflowRials', Number(d.total));
+      else add(d.month, 'outflowRials', Number(d.total));
+    }
+    return [...months.values()].sort((a, b) => a.month.localeCompare(b.month))
+      .map(m => ({ ...m, netRials: m.inflowRials - m.outflowRials }));
+  }
+  /** مالیات بر ارزش افزوده خرید و فروش در بازه. */
+  vatReport(fromIso = '0000-01-01', toIso = '9999-12-31') {
+    const purchase = this.one(`SELECT COUNT(*) docs, COALESCE(SUM(vat_rials),0) vat FROM documents
+      WHERE doc_type='purchase' AND status='posted' AND date_iso BETWEEN ? AND ?`, fromIso, toIso);
+    const sale = this.one(`SELECT COUNT(DISTINCT d.id) docs, COALESCE(SUM(dl.vat_rials),0) vat
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id
+      WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?`, fromIso, toIso);
+    return { purchaseDocs: Number(purchase.docs), purchaseVatRials: Number(purchase.vat),
+      saleDocs: Number(sale.docs), saleVatRials: Number(sale.vat),
+      netVatRials: Number(sale.vat) - Number(purchase.vat) };
+  }
+  /** اسناد ابطال‌شده و برگشت‌خورده. */
+  voidedDocuments() {
+    return this.all(`SELECT * FROM documents WHERE status IN ('void','reversed') ORDER BY id DESC`)
+      .map(d => ({ ...d, party_name: this.partyNameOf(d) }));
+  }
+  /** کارت‌های داشبورد: چک نزدیک، بدهی تأمین‌کنندگان، کمبود، آخرین اسناد. */
+  dashboardCards() {
+    const balances = this.supplierBalances();
+    return {
+      nearCheques: this.chequeAlerts(30),
+      chequeDashboard: this.chequeDashboard(),
+      supplierDebtRials: balances.reduce((a, b) => a + Math.max(0, b.balanceRials), 0),
+      supplierDebtors: balances.filter(b => b.balanceRials > 0).slice(0, 5),
+      lowStock: this.lowStock(),
+      lastDocuments: this.documentsList({ limit: 10 }),
+    };
+  }
+
   seedDemo(): void {
     if (this.one('SELECT COUNT(*) n FROM products').n > 0) return;
     const honey = this.createProduct({ name: 'عسل طبیعی (نمونه)', barcode: '1001', unit: 'count', storePriceRials: 4500000, sitePriceRials: 4800000 });

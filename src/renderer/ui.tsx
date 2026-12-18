@@ -82,7 +82,7 @@ export function Confirm({ text, onYes, onClose }: { text: string; onYes: () => v
 }
 
 export interface Col<T> { key: string; title: string; render: (r: T) => React.ReactNode; sortVal?: (r: T) => number | string; className?: string; }
-export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowClass }: { cols: Col<T>[]; rows: T[]; emptyText?: string; rowClass?: (r: T) => string }) {
+export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowClass, onRowDoubleClick }: { cols: Col<T>[]; rows: T[]; emptyText?: string; rowClass?: (r: T) => string; onRowDoubleClick?: (r: T) => void }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -101,7 +101,7 @@ export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowCl
           onClick={() => c.sortVal && setSort(s => ({ key: c.key, dir: s?.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
           {c.title}{sort?.key === c.key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
         </th>))}</tr></thead>
-      <tbody>{sorted.map((r, i) => <tr key={r.id ?? i} className={rowClass?.(r)}>{cols.map(c => <td key={c.key} className={c.className}>{c.render(r)}</td>)}</tr>)}</tbody>
+      <tbody>{sorted.map((r, i) => <tr key={r.id ?? i} className={rowClass?.(r)} onDoubleClick={() => onRowDoubleClick?.(r)}>{cols.map(c => <td key={c.key} className={c.className}>{c.render(r)}</td>)}</tr>)}</tbody>
     </table></div>
   );
 }

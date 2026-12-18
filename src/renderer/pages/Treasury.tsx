@@ -146,11 +146,12 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
             <button className="btn primary" disabled={!f.amount || (form === 'expense' ? !f.category.trim() : !f.partyId)}
               onClick={async () => {
                 const payment = { method: f.method, amountRials: f.amount };
-                await s.act(() => form === 'expense'
+                const newDocId = await s.act(() => form === 'expense'
                   ? api().recordExpense({ category: f.category, amountRials: f.amount, payment })
                   : api().recordPartyPayment({ partyType: form === 'receipt' ? 'customer' : 'supplier', partyId: f.partyId, payment }),
                   'ثبت شد');
                 setF({ partyId: 0, amount: 0, method: 'cash', category: '' }); setForm(null);
+                if (newDocId) s.showConfirm?.(newDocId);
               }}>ثبت</button></div>
         </div>
       </Modal>}

@@ -531,7 +531,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <button className="btn ghost danger" onClick={discardRecovered}>دور انداختن پیش‌نویس</button>
         </div>)}
       {summary && (
-        <Card title={`فاکتور خرید ثبت شد — سند ${faNum(summary.doc?.doc_number ?? summary.docId)}`} icon="check"
+        <Card title={`فاکتور خرید شماره ${faNum(summary.doc?.doc_number ?? summary.docId)} از تأمین‌کننده ${s.suppliers.find(x => x.id === summary.supplierId)?.name ?? ''} ثبت شد`} icon="check"
           action={<button className="icon-btn" aria-label="بستن خلاصه" onClick={() => setSummary(null)}><Icon name="x" size={16} /></button>}>
           <div className="row" style={{ alignItems: 'center' }}>
             <Badge kind="ok">{faNum(summary.items)} کالا</Badge>
@@ -550,6 +550,9 @@ export function PurchasePage({ s }: { s: Store }) {
               onClick={() => setPayAfter({ amount: summary.creditRemaining, method: 'card_to_card' })}>
               <Icon name="wallet" size={16} />ثبت پرداخت{summary.creditRemaining <= 0 ? ' (تسویه شده)' : ''}</button>
             <button className="btn ghost" onClick={() => window.print()}><Icon name="print" size={16} />چاپ رسید دریافت</button>
+            <button className="btn" onClick={() => s.showConfirm?.(summary.docId)}><Icon name="eye" size={16} />مشاهده فاکتور</button>
+            <button className="btn" onClick={() => setSummary(null)}><Icon name="plus" size={16} />فاکتور جدید</button>
+            <button className="btn" onClick={() => s.go('purchase-invoices')}>لیست فاکتورهای خرید</button>
           </div>
           {summary.doc && <div className="table-wrap" style={{ marginTop: 12 }}><table className="table">
             <thead><tr><th>کالا</th><th>دریافتی</th><th>مبلغ</th></tr></thead>
@@ -846,6 +849,7 @@ export function PurchasePage({ s }: { s: Store }) {
                 if (id) {
                   setSummary((sm: any) => ({ ...sm, creditRemaining: Math.max(0, sm.creditRemaining - alloc) }));
                   setPayAfter(null);
+                  s.showConfirm?.(id);
                 }
               }}>ثبت پرداخت</button>
             </div>

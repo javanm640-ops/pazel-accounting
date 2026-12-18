@@ -24,6 +24,8 @@ function registerIpc(): void {
     'endorseCheque','chequeEvents','chequeDashboard','chequeMonthlyCommitments',
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
+    'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
+    'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
   ] as const;
   for (const m of methods) {
     ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));

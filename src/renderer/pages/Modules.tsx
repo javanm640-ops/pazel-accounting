@@ -218,11 +218,16 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
             <button className="btn primary" disabled={!f.partyId || !f.number || !f.amount || !f.due}
               onClick={async () => {
-                await s.act(() => form === 'payable'
+                const chequeId = await s.act(() => form === 'payable'
                   ? api().issueCheque({ bankAccountId: f.bankId, chequeNumber: f.number, leafId: f.leafId || undefined, amountRials: f.amount, dueDateIso: f.due, supplierId: f.partyId, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined, beneficiaryName: f.beneficiary || undefined, attachmentPath: f.attachment || undefined })
                   : api().receiveCheque({ customerId: f.partyId, bankId: f.bankId, chequeNumber: f.number, amountRials: f.amount, dueDateIso: f.due, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined, beneficiaryName: f.beneficiary || undefined, attachmentPath: f.attachment || undefined }),
                   'چک ثبت شد');
                 setForm(null); reload();
+                if (chequeId) {
+                  const all = await api().listCheques().catch(() => []);
+                  const ch = all.find((c: any) => c.id === chequeId);
+                  if (ch?.document_id) s.showConfirm?.(ch.document_id);
+                }
               }}>ثبت چک</button></div>
         </div>
       </Modal>}
@@ -483,13 +488,14 @@ export function AllocationCard({ s }: { s: Store }) {
         <span style={{ flex: 1 }} />
         <button className="btn primary" disabled={!supplierId || !payAmount || allocTotal > payAmount}
           onClick={async () => {
-            await s.act(() => api().recordPartyPayment({
+            const payDocId = await s.act(() => api().recordPartyPayment({
               partyType: 'supplier', partyId: supplierId,
               payment: { method, amountRials: payAmount },
               allocations: Object.entries(amounts).filter(([, v]) => v > 0)
                 .map(([documentId, amountRials]) => ({ documentId: Number(documentId), amountRials })),
             }), 'پرداخت و تخصیص ثبت شد');
             setAmounts({}); setPayAmount(0);
+            if (payDocId) s.showConfirm?.(payDocId);
           }}>ثبت پرداخت</button>
       </div>
     </Card>
