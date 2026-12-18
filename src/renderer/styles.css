@@ -586,17 +586,9 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .user-switch{width:auto;max-width:170px;padding:6px 8px}
 .defaults-notice{justify-content:space-between}
 
-/* تنظیمات: فهرست ناوبری + صفحهٔ جدا برای هر بخش (بدون شلوغی) */
-.settings-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:18px;align-items:start}
-.settings-nav{padding:10px;display:grid;gap:4px;position:sticky;top:0}
-.settings-nav-item{display:flex;align-items:center;gap:12px;width:100%;text-align:right;padding:12px 14px;border:0;
-  border-radius:14px;background:transparent;font:inherit;color:inherit;cursor:pointer}
-.settings-nav-item:hover{background:rgba(8,127,101,.08)}
-.settings-nav-item.active{background:linear-gradient(120deg,var(--green-light),var(--green));color:#fff;
-  box-shadow:0 6px 16px rgba(16,169,130,.35)}
-.settings-nav-text{display:grid;gap:2px}
-.settings-nav-text small{opacity:.75;font-size:.82em;line-height:1.6}
-.settings-page{min-width:0;max-width:860px}
+/* تنظیمات: هر بخش صفحهٔ جدا و تمام‌عرض؛ ناوبری فقط از زیرمنوی سایدبار */
+.settings-layout{display:block}
+.settings-page{min-width:0;width:100%}
 .settings-page-head{margin:4px 2px 16px}
 .settings-page-head h3{font-size:20px;color:var(--green-dark);margin:0 0 4px}
 .settings-page-head p{margin:0}
@@ -605,8 +597,3 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
   border-bottom:1px dashed rgba(8,127,101,.18)}
 .settings-row:last-child{border-bottom:0}
 .settings-row p{margin:4px 0 0}
-@media (max-width:900px){
-  .settings-layout{grid-template-columns:1fr}
-  .settings-nav{position:static;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
-  .settings-nav-text small{display:none}
-}

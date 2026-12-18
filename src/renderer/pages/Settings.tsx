@@ -23,7 +23,7 @@ export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: str
 const isSection = (v?: string): v is SettingsSection =>
   SETTINGS_SECTIONS.some(x => x.key === v);
 
-/** تنظیمات مثل برنامه‌های حرفه‌ای: فهرست ناوبری + هر بخش صفحهٔ جدا، فقط یکی در هر لحظه. */
+/** تنظیمات: هر بخش صفحهٔ جدا و تمام‌عرض؛ انتخاب بخش فقط از زیرمنوی «تنظیمات» در سایدبار. */
 export function SettingsShell({ s, version, updateState, intent, theme, scanSound, onToggleTheme, onToggleScanSound }: {
   s: Store; version: string; updateState: UpdateState | null;
   intent?: { type: string; nonce: number } | null;
@@ -38,16 +38,6 @@ export function SettingsShell({ s, version, updateState, intent, theme, scanSoun
   const active = SETTINGS_SECTIONS.find(x => x.key === section)!;
   return (
     <div className="settings-layout">
-      <nav className="glass settings-nav" aria-label="بخش‌های تنظیمات">
-        {SETTINGS_SECTIONS.map(x => (
-          <button key={x.key} type="button"
-            className={`settings-nav-item ${section === x.key ? 'active' : ''}`}
-            aria-current={section === x.key ? 'page' : undefined}
-            onClick={() => setSection(x.key)}>
-            <Icon name={x.icon} size={19} />
-            <span className="settings-nav-text"><strong>{x.label}</strong><small>{x.desc}</small></span>
-          </button>))}
-      </nav>
       <div className="settings-page" key={section}>
         <div className="settings-page-head">
           <h3>{active.label}</h3>

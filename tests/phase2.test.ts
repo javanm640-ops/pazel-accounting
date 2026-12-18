@@ -191,7 +191,10 @@ describe('phase2 UI guards', () => {
     for (const label of ['کاربران و دسترسی', 'همگام‌سازی سایت', 'پشتیبان رمزشده', 'یادآوری سررسید چک',
       'بررسی به‌روزرسانی', 'امنیت و وضعیت برنامه', 'ظاهر و صدا', 'مالیات و تنظیمات مالی'])
       expect(shell, label).toContain(label);
-    expect(shell).toContain('settings-nav');
+    // فهرست ناوبری اضافه داخل صفحه حذف شده؛ انتخاب بخش فقط از زیرمنوی سایدبار است.
+    expect(shell).not.toContain('settings-nav');
+    for (const intent of ['users', 'site-sync', 'backup', 'reminder', 'finance', 'appearance', 'update', 'security'])
+      expect(app, intent).toContain(`intent: '${intent}'`);
     expect(shell).toContain("section === 'users'");
   });
   it('purchase page links invoice list and shows last five', () => {
