@@ -23,7 +23,7 @@ function registerIpc(): void {
     'listChequeLeaves','setLeafStatus','receiveCheque','cancelCheque','markChequeLost','depositCheque','collectCheque',
     'endorseCheque','chequeEvents','chequeDashboard','chequeMonthlyCommitments',
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
-    'chequeReport','postStockAdjustment',
+    'chequeReport','postStockAdjustment','purchaseUxData',
   ] as const;
   for (const m of methods) {
     ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));

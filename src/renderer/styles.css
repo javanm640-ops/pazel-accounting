@@ -198,3 +198,75 @@ h1,h2,h3{margin:0;color:var(--navy)}
 .update-progress{display:inline-block;width:150px;height:8px;border-radius:999px;background:rgba(8,127,101,.18);overflow:hidden}
 .update-progress.wide{display:block;width:100%;margin-top:10px}
 .update-progress>span{display:block;height:100%;background:linear-gradient(90deg,var(--green-light),var(--green));transition:width .3s ease}
+
+/* ---- ثبت سریع فاکتور خرید ---- */
+.purchase-page{display:flex;flex-direction:column;gap:0}
+.purchase-head .card-head,.purchase-rows .card-head,.purchase-pay .card-head{margin-bottom:10px}
+.purchase-table td{padding:7px 8px}
+.purchase-table tr.row-active td{background:rgba(16,169,130,.10)}
+.suggest-box{position:absolute;top:calc(100% + 4px);inset-inline-start:0;min-width:320px;z-index:40;
+  display:grid;gap:3px;padding:6px;border-radius:12px;background:var(--glass-strong);
+  border:1px solid var(--border-soft);box-shadow:var(--shadow);backdrop-filter:blur(16px)}
+.suggest-item{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;
+  padding:8px 11px;border:0;border-radius:9px;background:transparent;cursor:pointer;text-align:right;font:inherit}
+.suggest-item.hl{background:linear-gradient(120deg,rgba(16,169,130,.28),rgba(8,127,101,.18));font-weight:700}
+.reconcile{border:1.5px dashed var(--border-soft);border-radius:14px;padding:12px 14px}
+.reconcile.ok{border-color:var(--green-light);background:rgba(16,169,130,.10)}
+.reconcile.bad{border-color:var(--danger);background:rgba(192,57,43,.07)}
+.reconcile-msg{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-weight:800}
+.reconcile-msg.ok{color:#0a6b4f}
+.reconcile-msg.bad{color:#9c2b1e}
+.labels-print{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.labels-print .label-preview{margin:0}
+
+/* ---- تم تیره ---- */
+html[data-theme="dark"]{
+  --ink:#e6f2ee; --muted:#9db8b1; --navy:#d7ece5; --bg:#0c1a24;
+  --glass:rgba(18,38,48,.66); --glass-strong:rgba(20,42,52,.92);
+  --border:rgba(140,210,190,.22); --border-soft:rgba(140,210,190,.20);
+  --shadow:0 10px 30px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.35);
+  --shadow-sm:0 4px 14px rgba(0,0,0,.35);
+}
+html[data-theme="dark"] body{
+  background:
+    radial-gradient(900px 500px at 85% -10%,rgba(16,169,130,.22),transparent 60%),
+    radial-gradient(800px 520px at 0% 110%,rgba(16,42,67,.55),transparent 60%),
+    linear-gradient(150deg,#0a1822,#0c1f27 55%,#0a1a20);}
+html[data-theme="dark"] h1,html[data-theme="dark"] h2,html[data-theme="dark"] h3{color:var(--navy)}
+html[data-theme="dark"] .card-head h3{color:#7fd8bd}
+html[data-theme="dark"] .input,html[data-theme="dark"] select.input,html[data-theme="dark"] textarea.input{
+  background:rgba(10,26,34,.75);color:var(--ink)}
+html[data-theme="dark"] .input:focus{background:rgba(12,32,42,.95)}
+html[data-theme="dark"] .btn{background:rgba(20,42,52,.85);color:var(--ink)}
+html[data-theme="dark"] .btn:hover{background:rgba(28,56,68,.95)}
+html[data-theme="dark"] .btn.ghost{background:transparent}
+html[data-theme="dark"] .btn.primary{color:#fff}
+html[data-theme="dark"] .chip{background:rgba(20,42,52,.75)}
+html[data-theme="dark"] .icon-btn{background:rgba(20,42,52,.8);color:#7fd8bd}
+html[data-theme="dark"] .icon-btn:hover{background:rgba(28,56,68,.95)}
+html[data-theme="dark"] .shortcut-btn{color:#a9d8ca}
+html[data-theme="dark"] .shortcut-btn:hover{background:rgba(255,255,255,.08)}
+html[data-theme="dark"] .table td{background:rgba(16,34,44,.55)}
+html[data-theme="dark"] .table tbody tr:hover td{background:rgba(24,48,60,.85)}
+html[data-theme="dark"] .purchase-table tr.row-active td{background:rgba(16,169,130,.18)}
+html[data-theme="dark"] .badge{background:#173a3a;color:#a9e6d2}
+html[data-theme="dark"] .badge.ok{background:#0f3d2e;color:#7fe3bb}
+html[data-theme="dark"] .badge.warn{background:#4a380d;color:#ffd98a}
+html[data-theme="dark"] .badge.bad{background:#4a1d17;color:#ffb4a6}
+html[data-theme="dark"] .badge.info{background:#16324f;color:#a8cdf5}
+html[data-theme="dark"] .pay-method{background:rgba(20,42,52,.7)}
+html[data-theme="dark"] .pay-method.active{background:#0f3d33;color:#a9e6d2}
+html[data-theme="dark"] .kbd{background:#12262f;color:#9db8b1}
+html[data-theme="dark"] .reconcile-msg.ok{color:#7fe3bb}
+html[data-theme="dark"] .reconcile-msg.bad{color:#ffb4a6}
+html[data-theme="dark"] .alert-strip{background:rgba(74,56,13,.55);color:#ffd98a}
+html[data-theme="dark"] .tabs{background:rgba(20,42,52,.6)}
+html[data-theme="dark"] .quick button{color:#a9e6d2}
+html[data-theme="dark"] .update-banner{color:var(--ink)}
+
+@media print{
+  body.printing-labels .shell,body.printing-labels .toasts{display:none!important}
+  body.printing-labels .modal-back{position:static;background:none;backdrop-filter:none;padding:0}
+  body.printing-labels .modal{box-shadow:none;border:0;background:#fff;width:auto;max-height:none}
+  body.printing-labels .modal .card-head{display:none}
+}

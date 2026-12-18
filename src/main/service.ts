@@ -1162,6 +1162,34 @@ export class AccountingService {
         preferredSupplierName: preferred, lastPurchasePriceRials: p.purchasePriceRials };
     });
   }
+  /**
+   * دادهٔ تجربهٔ ثبت سریع خرید برای یک تأمین‌کننده:
+   * آخرین قیمت/واحد خرید هر کالا از همان تأمین‌کننده، کد کالای تأمین‌کننده،
+   * و آخرین فاکتور خرید او برای «کپی از آخرین فاکتور».
+   */
+  purchaseUxData(supplierId: number) {
+    const codes = supplierId
+      ? this.all(`SELECT product_id, supplier_code, last_price_rials, last_purchase_date_iso
+          FROM supplier_products WHERE supplier_id=?`, supplierId)
+      : [];
+    const defaults: Record<number, { unitPriceRials: number; unitId: number | null; dateIso: string; docNumber: number }> = {};
+    if (supplierId) {
+      const rows = this.all(`SELECT dl.product_id, dl.unit_price_rials, dl.unit_id, d.date_iso, d.doc_number
+        FROM document_lines dl JOIN documents d ON d.id=dl.document_id
+        WHERE d.doc_type='purchase' AND d.status='posted' AND d.party_type='supplier' AND d.party_id=?
+        ORDER BY d.date_iso DESC, d.id DESC, dl.id DESC`, supplierId);
+      for (const r of rows) if (!defaults[r.product_id])
+        defaults[r.product_id] = { unitPriceRials: r.unit_price_rials, unitId: r.unit_id ?? null, dateIso: r.date_iso, docNumber: r.doc_number };
+    }
+    let lastInvoice: any = null;
+    if (supplierId) {
+      const doc = this.one(`SELECT * FROM documents WHERE doc_type='purchase' AND status='posted'
+        AND party_type='supplier' AND party_id=? ORDER BY date_iso DESC, id DESC LIMIT 1`, supplierId);
+      if (doc) lastInvoice = { ...doc, lines: this.all(`SELECT dl.*, p.name product_name, p.unit
+        FROM document_lines dl JOIN products p ON p.id=dl.product_id WHERE dl.document_id=? ORDER BY dl.id`, doc.id) };
+    }
+    return { codes, defaults, lastInvoice };
+  }
   discrepancyReport() {
     return this.all(`SELECT d.id document_id, d.doc_number, d.date_iso, s.name supplier_name, p.name product_name,
       dl.invoiced_qty, dl.received_qty, dl.received_qty - dl.invoiced_qty diff_qty, dl.unit_price_rials

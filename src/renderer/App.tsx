@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard, Reports } from './pages/Dashboard';
-import { PurchasePage, ReceiptPreview, SalePage } from './pages/Sale';
+import { ReceiptPreview, SalePage } from './pages/Sale';
+import { PurchasePage } from './pages/Purchase';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
@@ -110,6 +111,15 @@ export default function App() {
   useEffect(() => {
     refresh().catch((e: any) => toast(e.message, 'err')).finally(() => setLoading(false));
   }, [refresh, toast]);
+  useEffect(() => { // تم تیره/روشن ذخیره‌شده
+    document.documentElement.dataset.theme = localStorage.getItem('pazel.theme') ?? 'light';
+    api().getSetting('ui_theme', '').then((v: string) => {
+      if (v === 'dark' || v === 'light') {
+        document.documentElement.dataset.theme = v;
+        localStorage.setItem('pazel.theme', v);
+      }
+    }).catch(() => {});
+  }, []);
 
   const act = useCallback(async (fn: () => Promise<any>, ok: string) => {
     try {
@@ -147,7 +157,8 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const fkeys: Record<string, string> = { F2: 'sale', F3: 'purchase', F4: 'new-product', F5: 'new-customer', F6: 'receipt', F7: 'payment', F8: 'cheques', F10: 'reports', F12: 'update' };
-      if (fkeys[e.key]) { e.preventDefault(); quick(fkeys[e.key]); }
+      if (e.key === 'F2' && page === 'purchase') { /* در فاکتور خرید F2 یعنی فوکوس جستجوی کالا */ }
+      else if (fkeys[e.key]) { e.preventDefault(); quick(fkeys[e.key]); }
       else if (e.key === 'F9') {
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
