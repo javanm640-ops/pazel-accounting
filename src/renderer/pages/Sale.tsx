@@ -252,7 +252,7 @@ function DataTableMini({ doc }: { doc: any }) {
 
 export function PurchasePage({ s }: { s: Store }) {
   const [supplierId, setSupplierId] = useState(0);
-  const [lines, setLines] = useState<{ productId: number; qty: number; unitPrice: number; receivedQty?: number; discount?: number; supplierCode?: string }[]>([]);
+  const [lines, setLines] = useState<{ productId: number; qty: number; unitPrice: number; receivedQty?: number; discount?: number; supplierCode?: string; unitId?: number }[]>([]);
   const [freight, setFreight] = useState(0);
   const [paid, setPaid] = useState(0);
   const [method, setMethod] = useState('card_to_card');
@@ -263,6 +263,8 @@ export function PurchasePage({ s }: { s: Store }) {
   const [warnings, setWarnings] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
   const [lastPurchase, setLastPurchase] = useState<any>(null);
+  const [units, setUnits] = useState<any[]>([]);
+  useEffect(() => { api().listUnits().then(setUnits).catch(() => {}); }, []);
   useEffect(() => { api().listDrafts().then(setDrafts).catch(() => {}); }, [s.documents]);
   useEffect(() => {
     if (!lines.length) { setWarnings([]); return; }
@@ -283,7 +285,7 @@ export function PurchasePage({ s }: { s: Store }) {
   }, [focusLine, lines]);
 
   const byId = (id: number) => s.products.find(p => p.id === id)!;
-  const gross = lines.reduce((a, l) => a + lineAmountRials(l.receivedQty ?? l.qty, l.unitPrice, byId(l.productId).unit) - (l.discount ?? 0), 0);
+  const gross = lines.reduce((a, l) => a + (l.unitId ? Math.round(((l.receivedQty ?? l.qty) * l.unitPrice)) : lineAmountRials(l.receivedQty ?? l.qty, l.unitPrice, byId(l.productId).unit)) - (l.discount ?? 0), 0);
   const total = gross - header.discount + freight;
   const credit = total - paid - (useCheque ? cheque.amount : 0);
   const supplier = s.suppliers.find(x => x.id === supplierId);
@@ -406,7 +408,11 @@ export function PurchasePage({ s }: { s: Store }) {
                     onChange={e => setLines(ls => ls.map((x, j) => j === i
                       ? { ...x, qty: Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); priceRefs.current[i]?.focus(); priceRefs.current[i]?.select(); } }} />
-                  <span className="muted">{p.unit === 'weight' ? 'کیلو' : 'عدد'}</span></div></td>
+                  <select className="input" style={{ width: 110 }} value={l.unitId ?? 0}
+                    onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, unitId: +e.target.value || undefined } : x))}>
+                    <option value={0}>{p.unit === 'weight' ? 'کیلو' : 'عدد'}</option>
+                    {units.filter(u => u.base_factor > 1).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select></div></td>
                 <td><input className="input num" style={{ width: 84 }} placeholder="همان مقدار"
                   value={l.receivedQty === undefined ? '' : String(p.unit === 'weight' ? l.receivedQty / 1000 : l.receivedQty)}
                   onChange={e => setLines(ls => ls.map((x, j) => j === i ? { ...x, receivedQty: e.target.value === '' ? undefined : Math.max(0, Math.round(p.unit === 'weight' ? parseNum(e.target.value) * 1000 : parseNum(e.target.value))) } : x))} /></td>
@@ -466,7 +472,7 @@ export function PurchasePage({ s }: { s: Store }) {
               invoiceDateIso: header.invoiceDate || undefined, receivedDateIso: header.receivedDate || undefined,
               dueDateIso: header.dueDate || undefined, discountAmountRials: header.discount,
               attachmentPath: header.attachment || undefined,
-              lines: lines.map(l => ({ productId: l.productId, qty: l.qty, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
+              lines: lines.map(l => ({ productId: l.productId, qty: l.qty, unitId: l.unitId, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
               payments: paid > 0 ? [{ method, amountRials: paid }] : [],
               cheque: useCheque ? { bankAccountId: cheque.bankId, chequeNumber: cheque.number, dueDateIso: cheque.due, amountRials: cheque.amount, sayadId: cheque.sayad || undefined } : undefined,
             };
@@ -482,7 +488,7 @@ export function PurchasePage({ s }: { s: Store }) {
           onClick={() => void s.act(() => api().createDraft('purchase', {
             supplierId, freightRials: freight, supplierInvoiceNo: header.supplierInvoiceNo.trim() || undefined,
             discountAmountRials: header.discount,
-            lines: lines.map(l => ({ productId: l.productId, qty: l.qty, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
+            lines: lines.map(l => ({ productId: l.productId, qty: l.qty, unitId: l.unitId, receivedQty: l.receivedQty, discountRials: l.discount ?? 0, unitPriceRials: l.unitPrice })),
           }), 'پیش‌نویس ذخیره شد؛ اثر موجودی و حساب ندارد')}>
           ذخیره پیش‌نویس</button>
         {lastPurchase && <div style={{ marginTop: 14 }}>

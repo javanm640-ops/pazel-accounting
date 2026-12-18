@@ -6,7 +6,7 @@ import { PurchasePage, ReceiptPreview, SalePage } from './pages/Sale';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
-import { ChequesFullPage, RemindersCard, ReportsExtra, SettingsExtra } from './pages/Modules';
+import { AllocationCard, ChequesFullPage, RemindersCard, ReportsExtra, SettingsExtra } from './pages/Modules';
 import { toShamsi } from '../shared/format';
 import pkg from '../../package.json';
 import logo from './logo.png';
@@ -260,7 +260,7 @@ export default function App() {
             : page === 'products' ? <ProductsPage s={store} intent={intent} />
             : page === 'warehouse' ? <ProductsPage s={store} warehouseOnly intent={intent} />
             : page === 'parties' ? <PartiesPage s={store} intent={intent} />
-            : page === 'payments' ? <PaymentsPage s={store} intent={intent} />
+            : page === 'payments' ? <><PaymentsPage s={store} intent={intent} /><AllocationCard s={store} /></>
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <><Reports s={store} /><ReportsExtra s={store} /></>

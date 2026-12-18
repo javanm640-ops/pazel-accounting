@@ -52,7 +52,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   const [form, setForm] = useState<null | 'payable' | 'receivable' | 'book' | 'bank' | 'account'>(null);
   const [events, setEvents] = useState<{ cheque: any; rows: any[] } | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; fn: () => Promise<any>; ok: string } | null>(null);
-  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '' });
+  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '' });
   const reload = () => {
     api().chequeDashboard().then(setDash).catch(() => {});
     api().chequeMonthlyCommitments().then(setMonthly).catch(() => {});
@@ -210,12 +210,17 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             <Field label="سررسید"><input className="input" type="date" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></Field>
             <Field label="بابت"><input className="input" value={f.purpose} onChange={e => setF({ ...f, purpose: e.target.value })} placeholder="مثل بابت فاکتور خرید" /></Field>
           </div>
+          <div className="row">
+            <Field label="در وجه"><input className="input" value={f.beneficiary} onChange={e => setF({ ...f, beneficiary: e.target.value })} placeholder="نام ذی‌نفع" /></Field>
+            <Field label="تصویر چک (پیوست)"><input className="input" type="file" accept="image/*,.pdf"
+              onChange={e => setF({ ...f, attachment: (e.target.files?.[0] as any)?.path ?? e.target.files?.[0]?.name ?? '' })} /></Field>
+          </div>
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
             <button className="btn primary" disabled={!f.partyId || !f.number || !f.amount || !f.due}
               onClick={async () => {
                 await s.act(() => form === 'payable'
-                  ? api().issueCheque({ bankAccountId: f.bankId, chequeNumber: f.number, leafId: f.leafId || undefined, amountRials: f.amount, dueDateIso: f.due, supplierId: f.partyId, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined })
-                  : api().receiveCheque({ customerId: f.partyId, bankId: f.bankId, chequeNumber: f.number, amountRials: f.amount, dueDateIso: f.due, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined }),
+                  ? api().issueCheque({ bankAccountId: f.bankId, chequeNumber: f.number, leafId: f.leafId || undefined, amountRials: f.amount, dueDateIso: f.due, supplierId: f.partyId, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined, beneficiaryName: f.beneficiary || undefined, attachmentPath: f.attachment || undefined })
+                  : api().receiveCheque({ customerId: f.partyId, bankId: f.bankId, chequeNumber: f.number, amountRials: f.amount, dueDateIso: f.due, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined, beneficiaryName: f.beneficiary || undefined, attachmentPath: f.attachment || undefined }),
                   'چک ثبت شد');
                 setForm(null); reload();
               }}>ثبت چک</button></div>
@@ -438,3 +443,55 @@ export function SettingsExtra({ s }: { s: Store }) {
   );
 }
 export { Empty };
+
+/** تخصیص پرداخت به فاکتورهای خرید و پرداخت علی‌الحساب */
+export function AllocationCard({ s }: { s: Store }) {
+  const [supplierId, setSupplierId] = useState(0);
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [amounts, setAmounts] = useState<Record<number, number>>({});
+  const [payAmount, setPayAmount] = useState(0);
+  const [method, setMethod] = useState('card_to_card');
+  useEffect(() => {
+    if (!supplierId) { setInvoices([]); return; }
+    api().unsettledInvoices('supplier').then((rows: any[]) =>
+      setInvoices(rows.filter(r => r.party_id === supplierId))).catch(() => setInvoices([]));
+  }, [supplierId, s.documents, s.payments]);
+  const allocTotal = Object.values(amounts).reduce((a, b) => a + b, 0);
+  return (
+    <Card title="پرداخت به تأمین‌کننده با تخصیص به فاکتور" icon="wallet">
+      <div className="row">
+        <Field label="تأمین‌کننده"><select className="input" value={supplierId} onChange={e => setSupplierId(+e.target.value)}>
+          <option value={0}>انتخاب تأمین‌کننده</option>
+          {s.suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+        <Field label="مبلغ پرداخت (تومان)"><MoneyInput value={payAmount} onChange={setPayAmount} /></Field>
+        <Field label="روش"><select className="input" value={method} onChange={e => setMethod(e.target.value)}>
+          <option value="cash">نقدی</option><option value="card_to_card">کارت‌به‌کارت</option>
+          <option value="offset">تهاتر / تخفیف تسویه</option></select></Field>
+      </div>
+      {supplierId > 0 && (invoices.length
+        ? <DataTable rows={invoices} emptyText="" cols={[
+          { key: 'doc', title: 'فاکتور خرید', render: (r: any) => `سند ${faNum(r.doc_number)}${r.supplier_invoice_no ? ` — شماره تأمین‌کننده ${r.supplier_invoice_no}` : ''}` },
+          { key: 'due', title: 'سررسید', render: (r: any) => r.due_date_iso ? toShamsi(r.due_date_iso) : '—' },
+          { key: 'bal', title: 'مانده', className: 'num-cell', render: (r: any) => faMoney(r.balanceRials) },
+          { key: 'alloc', title: 'مبلغ تخصیص (تومان)', render: (r: any) => <MoneyInput value={amounts[r.id] ?? 0}
+            onChange={v => setAmounts({ ...amounts, [r.id]: v })} /> },
+        ]} />
+        : <Empty text="فاکتور تسویه‌نشده‌ای برای این تأمین‌کننده نیست؛ پرداخت به‌صورت علی‌الحساب ثبت می‌شود" />)}
+      <div className="row" style={{ marginTop: 12 }}>
+        <span className="chip">جمع تخصیص: {faMoney(allocTotal)}</span>
+        {payAmount > allocTotal && <span className="chip">علی‌الحساب: {faMoney(payAmount - allocTotal)}</span>}
+        <span style={{ flex: 1 }} />
+        <button className="btn primary" disabled={!supplierId || !payAmount || allocTotal > payAmount}
+          onClick={async () => {
+            await s.act(() => api().recordPartyPayment({
+              partyType: 'supplier', partyId: supplierId,
+              payment: { method, amountRials: payAmount },
+              allocations: Object.entries(amounts).filter(([, v]) => v > 0)
+                .map(([documentId, amountRials]) => ({ documentId: Number(documentId), amountRials })),
+            }), 'پرداخت و تخصیص ثبت شد');
+            setAmounts({}); setPayAmount(0);
+          }}>ثبت پرداخت</button>
+      </div>
+    </Card>
+  );
+}
