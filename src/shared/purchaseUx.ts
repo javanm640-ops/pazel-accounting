@@ -69,8 +69,8 @@ export function parseFaNumber(input: string): number {
   const en = String(input ?? '')
     .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[٬,\s_]/g, '')
-    .replace('٫', '.')
+    .replace(/[٬,،\s_]/g, '')
+    .replace(/[٫٭]/g, '.')
     .replace(/[^\d.\-]/g, '');
   const n = Number(en);
   return Number.isFinite(n) ? n : 0;
@@ -145,4 +145,40 @@ export function priceChange(prevRials: number, newRials: number): { pct: number;
 export function marginPct(saleRials: number, costRials: number): number {
   if (!(saleRials > 0)) return 0;
   return ((saleRials - costRials) * 100) / saleRials;
+}
+
+export interface LineAmountInput {
+  qtyText?: string; priceText?: string; qty?: number; priceRials?: number;
+  discountRials?: number; vatRateBp?: number;
+}
+export interface LineAmount { qty: number; priceRials: number; grossRials: number; vatRials: number; amountRials: number; }
+
+/**
+ * محاسبهٔ زندهٔ مبلغ ردیف خرید از متن خام فیلدها (هنگام تایپ، بدون Enter/blur).
+ * میان‌بر «مقدار*قیمت» در هرکدام از دو فیلد باشد همان لحظه اعمال می‌شود.
+ * داخلی ریال صحیح؛ قیمت ورودی تومان است. ورودی نامعتبر = ۰.
+ * مبلغ = (مقدار×قیمت) − تخفیف + مالیات؛ مالیات = (مقدار×قیمت − تخفیف) × نرخ٪
+ */
+export function computeLineAmount(input: LineAmountInput): LineAmount {
+  const short = parseQtyPriceShorthand(input.qtyText ?? '') ?? parseQtyPriceShorthand(input.priceText ?? '');
+  const qty = short ? short.qty : (input.qtyText !== undefined ? parseFaNumber(input.qtyText) : (input.qty ?? 0));
+  const priceRials = short ? short.priceRials
+    : (input.priceText !== undefined && String(input.priceText).trim() !== '' ? parseTomanToRials(input.priceText) : (input.priceRials ?? 0));
+  const safeQty = Number.isFinite(qty) && qty > 0 ? qty : 0;
+  const safePrice = Number.isFinite(priceRials) && priceRials > 0 ? Math.round(priceRials) : 0;
+  const discount = Math.max(0, Math.round(input.discountRials ?? 0));
+  const grossRials = Math.round(safeQty * safePrice);
+  const taxable = Math.max(0, grossRials - discount);
+  const vatRials = Math.round((taxable * Math.max(0, input.vatRateBp ?? 0)) / 10000);
+  return { qty: safeQty, priceRials: safePrice, grossRials, vatRials, amountRials: taxable + vatRials };
+}
+
+/** جمع زندهٔ فاکتور: جمع ردیف‌ها دقیقاً با جمع کل برابر است. */
+export function computePurchaseTotals(lines: LineAmountInput[], headerDiscountRials = 0, freightRials = 0) {
+  const amounts = lines.map(computeLineAmount);
+  const rowsTotalRials = amounts.reduce((a, l) => a + l.amountRials, 0);
+  const vatTotalRials = amounts.reduce((a, l) => a + l.vatRials, 0);
+  const discountTotalRials = lines.reduce((a, l) => a + Math.max(0, Math.round(l.discountRials ?? 0)), 0);
+  const totalRials = rowsTotalRials - Math.max(0, Math.round(headerDiscountRials)) + Math.max(0, Math.round(freightRials));
+  return { amounts, rowsTotalRials, vatTotalRials, discountTotalRials, totalRials };
 }

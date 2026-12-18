@@ -4,7 +4,7 @@ import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import {
   exactBarcodeMatch, marginPct, normalizeFa, parseFaNumber, parsePasteRows,
-  parseQtyPriceShorthand, priceChange, reconcilePaperTotal, searchProducts,
+  computeLineAmount, parseQtyPriceShorthand, priceChange, reconcilePaperTotal, searchProducts,
 } from '../../shared/purchaseUx';
 import { PartyForm } from './PartyForm';
 
@@ -177,17 +177,23 @@ export function PurchasePage({ s }: { s: Store }) {
     const v = parseFaNumber(l.receivedText);
     return p.unit === 'weight' && !l.unitId ? Math.round(v * 1000) : Math.round(v * (l.unitId ? unitFactor(l) : 1));
   };
+  // محاسبهٔ زنده از متن خام فیلدها با هر کلید؛ میان‌بر مقدار*قیمت هم همان لحظه.
+  const liveLine = (l: PLine) => computeLineAmount({
+    qtyText: l.qtyText, priceText: l.priceText, qty: l.qty, priceRials: l.priceRials,
+    discountRials: l.discountRials, vatRateBp: l.vatRateBp,
+  });
   const lineGross = (l: PLine) => {
-    const qb = qtyBase(l); if (!qb) return 0;
-    const invoiced = l.unitId ? Math.round(l.qty * l.priceRials)
-      : byId(l.productId)?.unit === 'weight' ? Math.round(l.qty * l.priceRials)
-      : Math.round(l.qty) * l.priceRials;
-    return Math.round((invoiced * receivedBase(l)) / qb);
+    const gross = liveLine(l).grossRials;
+    const qb = qtyBase(l);
+    if (!byId(l.productId) || !qb) return gross;
+    return Math.round((gross * receivedBase(l)) / qb); // مغایرت دریافتی روی مبلغ اثر می‌گذارد
   };
-  const lineVat = (l: PLine) => Math.round(((lineGross(l) - l.discountRials) * l.vatRateBp) / 10000);
+  const lineVat = (l: PLine) => Math.round((Math.max(0, lineGross(l) - l.discountRials) * l.vatRateBp) / 10000);
+  const lineAmount = (l: PLine) => Math.max(0, lineGross(l) - l.discountRials) + lineVat(l);
   const filled = lines.filter(l => l.productId);
-  const gross = filled.reduce((a, l) => a + lineGross(l) - l.discountRials, 0);
-  const vatTotal = filled.reduce((a, l) => a + lineVat(l), 0);
+  const displayLines = lines.filter(l => l.productId || lineAmount(l) > 0);
+  const gross = displayLines.reduce((a, l) => a + Math.max(0, lineGross(l) - l.discountRials), 0);
+  const vatTotal = displayLines.reduce((a, l) => a + lineVat(l), 0);
   const total = gross - header.discount + freight + vatTotal;
   const rec = reconcilePaperTotal(total, paperText);
   const paidNow = payMethod === 'cash' || payMethod === 'card' ? (payAmount ?? total) : 0;
@@ -700,7 +706,7 @@ export function PurchasePage({ s }: { s: Store }) {
                 <td><input className="input num" style={{ width: 64 }} inputMode="decimal"
                   value={l.vatRateBp ? String(l.vatRateBp / 100) : ''} placeholder="۰"
                   onChange={e => patchLine(l.key, { vatRateBp: Math.round(parseFaNumber(e.target.value) * 100) })} /></td>
-                <td className="num-cell"><strong>{p ? faMoney(lineGross(l) - l.discountRials + lineVat(l)) : '—'}</strong>
+                <td className="num-cell"><strong>{lineAmount(l) > 0 || p ? faMoney(lineAmount(l)) : '—'}</strong>
                   {p && l.receivedText.trim() !== '' && receivedBase(l) !== qtyBase(l) &&
                     <div><Badge kind="bad">مغایرت دریافتی</Badge></div>}</td>
                 <td><button className="icon-btn" aria-label="حذف ردیف (Ctrl+Del)" onClick={() => deleteRow(l.key)}>

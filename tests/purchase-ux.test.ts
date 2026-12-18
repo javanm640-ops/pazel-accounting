@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { openDb } from '../src/main/db';
 import { AccountingService } from '../src/main/service';
 import {
-  exactBarcodeMatch, marginPct, normalizeFa, parsePasteRows, parseQtyPriceShorthand,
+  computeLineAmount, computePurchaseTotals, exactBarcodeMatch, marginPct, normalizeFa, parseFaNumber, parsePasteRows, parseQtyPriceShorthand,
   priceChange, reconcilePaperTotal, searchProducts,
 } from '../src/shared/purchaseUx';
 
@@ -50,6 +50,34 @@ describe('purchase UX pure logic', () => {
     expect(reconcilePaperTotal(2600000, '250000')).toMatchObject({ matched: false, diffRials: 100000 });
     expect(reconcilePaperTotal(2400000, '250,000')).toMatchObject({ matched: false, diffRials: -100000 });
     expect(reconcilePaperTotal(2500000, '')).toMatchObject({ entered: false, matched: false });
+  });
+  it('live row amount: qty 1 x price 10,000 toman = 10,000 toman (100,000 rials)', () => {
+    expect(computeLineAmount({ qtyText: '۱', priceText: '۱۰٬۰۰۰' }).amountRials).toBe(100000);
+    expect(computeLineAmount({ qtyText: '1', priceText: '10,000' }).amountRials).toBe(100000);
+    expect(computeLineAmount({ qtyText: '١', priceText: '١٠،٠٠٠' }).amountRials).toBe(100000); // عربی + ویرگول فارسی
+  });
+  it('live row amount with discount and VAT, decimal qty, empty/invalid row', () => {
+    // 1.5 × 200,000 تومان = 300,000؛ تخفیف 30,000؛ مالیات 10٪ از 270,000 = 27,000؛ جمع 297,000 تومان
+    const r = computeLineAmount({ qtyText: '۱٫۵', priceText: '۲۰۰٬۰۰۰', discountRials: 300000, vatRateBp: 1000 });
+    expect(r).toMatchObject({ grossRials: 3000000, vatRials: 270000, amountRials: 2970000 });
+    expect(computeLineAmount({ qtyText: '', priceText: '' }).amountRials).toBe(0);
+    expect(computeLineAmount({ qtyText: 'abc', priceText: 'نامعتبر' }).amountRials).toBe(0);
+    expect(parseFaNumber('۱،۲۵۰٫۵')).toBe(1250.5);
+  });
+  it('qty*price shorthand calculates immediately from raw text', () => {
+    expect(computeLineAmount({ qtyText: '۱۰*۲۵۰۰۰۰', priceText: '' }).amountRials).toBe(25000000);
+    expect(computeLineAmount({ qtyText: '۱', priceText: '4*99,500' }).amountRials).toBe(3980000);
+  });
+  it('sum of rows equals invoice total', () => {
+    const lines = [
+      { qtyText: '۲', priceText: '۱۰٬۰۰۰' },
+      { qtyText: '۱٫۵', priceText: '۲۰۰٬۰۰۰', discountRials: 300000, vatRateBp: 1000 },
+      { qtyText: '', priceText: '' },
+    ];
+    const t = computePurchaseTotals(lines, 100000, 50000);
+    expect(t.rowsTotalRials).toBe(200000 + 2970000);
+    expect(t.totalRials).toBe(t.rowsTotalRials - 100000 + 50000);
+    expect(t.vatTotalRials).toBe(270000);
   });
   it('price change direction and margin', () => {
     expect(priceChange(1000, 1100)).toEqual({ pct: 10, direction: 'up' });

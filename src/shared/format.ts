@@ -32,7 +32,7 @@ export function parseTomanToRials(input: string): number {
   const en = String(input)
     .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[٬,\s_]/g, '')
+    .replace(/[٬,،\s_]/g, '')
     .replace('٫', '.');
   const m = en.match(/^(-?)(\d*)(?:\.(\d*))?/);
   if (!m || (!m[2] && !m[3])) return 0;
