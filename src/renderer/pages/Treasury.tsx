@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, DOC_FA, downloadCsv, faMoney, faNum, METHOD_FA, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { toShamsi } from '../../shared/format';
@@ -75,10 +75,14 @@ export function ChequesPage({ s }: { s: Store }) {
   );
 }
 
-export function PaymentsPage({ s }: { s: Store }) {
+export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
   const [tab, setTab] = useState<'in' | 'out'>('in');
   const [form, setForm] = useState<null | 'receipt' | 'payment' | 'expense'>(null);
   const [f, setF] = useState({ partyId: 0, amount: 0, method: 'cash', category: '' });
+  useEffect(() => {
+    if (intent?.type === 'receipt') { setTab('in'); setForm('receipt'); }
+    else if (intent?.type === 'payment') { setTab('out'); setForm('payment'); }
+  }, [intent]);
   const rows = s.payments.filter(p => tab === 'in'
     ? p.party_type === 'customer'
     : p.party_type === 'supplier' || !p.party_type);

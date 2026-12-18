@@ -40,11 +40,12 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
   );
 }
 
-export function ProductsPage({ s, warehouseOnly }: { s: Store; warehouseOnly?: boolean }) {
+export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouseOnly?: boolean; intent?: { type: string; nonce: number } | null }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'low' | 'weight' | 'count'>('all');
   const [form, setForm] = useState<null | { p?: Product }>(null);
   const [detail, setDetail] = useState<Product | null>(null);
+  useEffect(() => { if (intent?.type === 'new-product') setForm({}); }, [intent]);
   const rows = useMemo(() => s.products.filter(p =>
     (filter === 'all' || (filter === 'low' ? isLow(p) : p.unit === filter)) &&
     (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()))), [s.products, q, filter]);
@@ -95,12 +96,13 @@ export function ProductsPage({ s, warehouseOnly }: { s: Store; warehouseOnly?: b
   );
 }
 
-export function PartiesPage({ s }: { s: Store }) {
+export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
   const [tab, setTab] = useState<'customer' | 'supplier'>('customer');
   const [q, setQ] = useState('');
   const [form, setForm] = useState(false);
   const [name, setName] = useState(''); const [phone, setPhone] = useState('');
   const [statement, setStatement] = useState<{ party: Party; rows: any[]; balance: number } | null>(null);
+  useEffect(() => { if (intent?.type === 'new-customer') { setTab('customer'); setForm(true); } }, [intent]);
   const list = (tab === 'customer' ? s.customers : s.suppliers).filter(p => !q.trim() || p.name.includes(q.trim()) || (p.phone ?? '').includes(q.trim()));
   async function openStatement(p: Party) {
     const [rows, balance] = await Promise.all([api().partyStatement(tab, p.id), api().partyBalance(tab, p.id)]);

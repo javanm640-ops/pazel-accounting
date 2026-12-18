@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, faNum, type Store } from './api';
+import { api, faNum, updaterApi, type Store } from './api';
 import { Icon, Modal, SearchBox } from './ui';
 import { Dashboard, Reports } from './pages/Dashboard';
 import { PurchasePage, ReceiptPreview, SalePage } from './pages/Sale';
@@ -34,6 +34,7 @@ export default function App() {
   const [lastDoc, setLastDoc] = useState<any>(null);
   const [showPrint, setShowPrint] = useState(false);
   const [globalSearch, setGlobalSearch] = useState(false);
+  const [intent, setIntent] = useState<{ type: string; nonce: number } | null>(null);
   const [gq, setGq] = useState('');
   const toastId = useRef(0);
   const updateState = useUpdateState();
@@ -70,9 +71,31 @@ export default function App() {
     }
   }, [refresh, toast]);
 
+
+  const quick = useCallback((type: string) => {
+    const go = (pg: string, it?: string) => { setPage(pg); if (it) setIntent({ type: it, nonce: Date.now() }); };
+    switch (type) {
+      case 'sale': go('sale'); break;
+      case 'purchase': go('purchase'); break;
+      case 'new-product': go('products', 'new-product'); break;
+      case 'new-customer': go('parties', 'new-customer'); break;
+      case 'receipt': go('payments', 'receipt'); break;
+      case 'payment': go('payments', 'payment'); break;
+      case 'cheques': go('cheques'); break;
+      case 'reports': go('reports'); break;
+      case 'update': {
+        const up = updaterApi();
+        if (up) { toast('در حال بررسی به‌روزرسانی…'); void up.check(); }
+        else toast('به‌روزرسانی خودکار فقط در نسخهٔ نصبی کار می‌کند.', 'err');
+        break;
+      }
+    }
+  }, [toast]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'F2') { e.preventDefault(); setPage('sale'); }
+      const fkeys: Record<string, string> = { F2: 'sale', F3: 'purchase', F4: 'new-product', F5: 'new-customer', F6: 'receipt', F7: 'payment', F8: 'cheques', F10: 'reports', F12: 'update' };
+      if (fkeys[e.key]) { e.preventDefault(); quick(fkeys[e.key]); }
       else if (e.key === 'F9') {
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
@@ -82,7 +105,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [page]);
+  }, [page, quick]);
 
   const store: Store | null = data ? { ...data, refresh, toast, act, go: setPage } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
@@ -123,6 +146,23 @@ export default function App() {
           </div>
         </header>
 
+
+        <nav className="glass shortcut-strip" aria-label="میان‌برهای برنامه">
+          {([
+            ['sale', 'فروش جدید', 'cart', 'F2'],
+            ['purchase', 'خرید جدید', 'buy', 'F3'],
+            ['new-product', 'کالا جدید', 'box', 'F4'],
+            ['new-customer', 'مشتری جدید', 'users', 'F5'],
+            ['receipt', 'دریافت', 'cash', 'F6'],
+            ['payment', 'پرداخت', 'wallet', 'F7'],
+            ['cheques', 'چک‌ها', 'cheque', 'F8'],
+            ['reports', 'گزارش‌ها', 'chart', 'F10'],
+            ['update', 'بررسی به‌روزرسانی', 'refresh', 'F12'],
+          ] as const).map(([type, label, icon, key]) => (
+            <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
+              <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
+            </button>))}
+        </nav>
         <UpdateBanner state={updateState} />
         <main className="content" key={page}>
           {loading || !store ? (
@@ -130,10 +170,10 @@ export default function App() {
           ) : page === 'dashboard' ? <Dashboard s={store} />
             : page === 'sale' ? <SalePage s={store} onDoc={d => { setLastDoc(d); setShowPrint(true); }} />
             : page === 'purchase' ? <PurchasePage s={store} />
-            : page === 'products' ? <ProductsPage s={store} />
+            : page === 'products' ? <ProductsPage s={store} intent={intent} />
             : page === 'warehouse' ? <ProductsPage s={store} warehouseOnly />
-            : page === 'parties' ? <PartiesPage s={store} />
-            : page === 'payments' ? <PaymentsPage s={store} />
+            : page === 'parties' ? <PartiesPage s={store} intent={intent} />
+            : page === 'payments' ? <PaymentsPage s={store} intent={intent} />
             : page === 'cheques' ? <ChequesPage s={store} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <Reports s={store} />

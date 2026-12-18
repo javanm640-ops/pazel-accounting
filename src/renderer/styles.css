@@ -46,6 +46,12 @@ h1,h2,h3{margin:0;color:var(--navy)}
 .user-chip{display:flex;align-items:center;gap:9px}
 .avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--green-light),var(--green-dark));
   color:#fff;display:grid;place-items:center;font-weight:700}
+.shortcut-strip{display:flex;align-items:center;gap:6px;padding:7px 10px;overflow-x:auto;scrollbar-width:none}
+.shortcut-strip::-webkit-scrollbar{display:none}
+.shortcut-btn{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid transparent;border-radius:10px;
+  background:transparent;color:var(--green-dark);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.shortcut-btn:hover{background:rgba(255,255,255,.75);border-color:var(--border-soft)}
+.shortcut-btn .kbd{font-size:10px;padding:0 5px}
 .content{flex:1;overflow-y:auto;padding:2px 2px 18px;animation:pageIn .25s ease}
 @keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .icon-btn{border:1px solid var(--border-soft);background:rgba(255,255,255,.7);border-radius:10px;width:36px;height:36px;
@@ -154,7 +160,7 @@ h1,h2,h3{margin:0;color:var(--navy)}
 .spinner{width:42px;height:42px;border-radius:50%;border:4px solid rgba(8,127,101,.2);border-top-color:var(--green);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media print{
-  .sidebar,.topbar,.noprint,.toasts{display:none!important}
+  .sidebar,.topbar,.shortcut-strip,.noprint,.toasts{display:none!important}
   body{background:#fff}.main{padding:0}.content{overflow:visible}
   .card{box-shadow:none;border:0;background:#fff;backdrop-filter:none}
 }
