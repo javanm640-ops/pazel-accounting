@@ -34,7 +34,7 @@
     "version:major": "node scripts/bump-version.mjs major"
   },
   "type": "commonjs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "productName": "حسابداری پازل سلامتی",
   "author": "Pazel Salamati",
   "build": {
