@@ -16,7 +16,7 @@ import { normalizeStoreData } from '../shared/reportRows';
 import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 
-type Sub = { label: string; page: string; intent?: string };
+type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
 const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'اصلی', items: [
@@ -25,11 +25,11 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'عملیات فروشگاه', items: [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
       { label: 'لیست فاکتورهای فروش', page: 'sale-invoices' },
-      { label: 'برگشت از فروش', page: 'sales-return' },
+      { label: 'برگشت از فروش', page: 'sales-return', tone: 'return' },
     ] },
     { key: 'purchase', label: 'خرید', icon: 'buy', subs: [
       { label: 'لیست فاکتورهای خرید', page: 'purchase-invoices' },
-      { label: 'برگشت از خرید', page: 'purchase-return' },
+      { label: 'برگشت از خرید', page: 'purchase-return', tone: 'return' },
     ] },
     { key: 'products', label: 'کالاها', icon: 'box', subs: [
       { label: 'فهرست کالاها', page: 'products' },
@@ -37,7 +37,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     ] },
     { key: 'warehouse', label: 'انبار', icon: 'warehouse', subs: [
       { label: 'موجودی انبار', page: 'warehouse', intent: 'all-stock' },
-      { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock' },
+      { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock', tone: 'warn' },
     ] },
     { key: 'parties', label: 'مشتریان و تأمین‌کنندگان', icon: 'users', subs: [
       { label: 'مشتریان', page: 'parties', intent: 'customers' },
@@ -47,24 +47,27 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'مالی', items: [
     { key: 'payments', label: 'دریافت و پرداخت', icon: 'wallet', subs: [
-      { label: 'دریافت‌ها', page: 'payments', intent: 'receipts' },
+      { label: 'دریافت‌ها', page: 'payments', intent: 'receipts', tone: 'info' },
       { label: 'پرداخت‌ها و هزینه‌ها', page: 'payments', intent: 'payments' },
       { label: 'ثبت هزینه', page: 'payments', intent: 'expense' },
     ] },
     { key: 'cheques', label: 'چک‌ها', icon: 'cheque', subs: [
       { label: 'همه چک‌ها', page: 'cheques', intent: 'all-cheques' },
-      { label: 'در انتظار پاس شدن', page: 'cheques', intent: 'due-cheques' },
+      { label: 'در انتظار پاس شدن', page: 'cheques', intent: 'due-cheques', tone: 'warn' },
       { label: 'ثبت چک جدید', page: 'cheques', intent: 'new-cheque' },
     ] },
     { key: 'ledger', label: 'حسابداری', icon: 'book', subs: [
       { label: 'دفتر کل و معین', page: 'ledger' },
       { label: 'تراز آزمایشی', page: 'ledger' },
-      { label: 'سند برگشتی', page: 'ledger' },
+      { label: 'سند برگشتی', page: 'ledger', tone: 'return' },
     ] },
   ] },
   { title: 'گزارشات', items: REPORT_GROUPS.map(g => ({
     key: 'report-group:' + g.title, label: g.title, icon: g.icon,
-    subs: g.items.map(([k, l]) => ({ label: l, page: 'reports', intent: 'report:' + k })),
+    subs: g.items.map(([k, l]) => ({ label: l, page: 'reports', intent: 'report:' + k,
+      tone: (['purchase-returns', 'cheque-bounced', 'voided'].includes(k) ? 'return'
+        : ['unsettled', 'cheque-due', 'reorder', 'discrepancies'].includes(k) ? 'warn'
+        : ['cheques-all', 'sales-period'].includes(k) ? 'info' : undefined) as Sub['tone'] })),
   })) },
   { title: 'سیستم', items: [
     { key: 'settings', label: 'تنظیمات', icon: 'settings', subs: [
@@ -232,7 +235,7 @@ export default function App() {
                       {section.title === 'گزارشات' && <span className={`nav-chev ${openGroup === item.key ? 'open' : ''}`}><Icon name="chevron" size={13} /></span>}
                     </button>
                     {((item.key === 'sale' || item.key === 'purchase') || (section.title === 'گزارشات' && openGroup === item.key)) && item.subs.map(sub => (
-                      <button key={sub.page + (sub.intent ?? '')} className={`sub-item nested ${activeSub === sub.page + (sub.intent ?? '') ? 'active' : ''}`}
+                      <button key={sub.page + (sub.intent ?? '')} className={`sub-item nested ${sub.tone ? 'tone-' + sub.tone : ''} ${activeSub === sub.page + (sub.intent ?? '') ? 'active' : ''}`}
                         onClick={() => { goIntent(sub.page, sub.intent); setActiveSub(sub.page + (sub.intent ?? '')); }}>
                         <Icon name="swap" size={13} />{sub.label}
                       </button>))}
@@ -263,9 +266,9 @@ export default function App() {
         </nav>
         <header className="glass topbar">
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
-          <h2>{TITLES[page]}</h2>
+          <h2 className={page === 'sales-return' || page === 'purchase-return' ? 'title-return' : ''}>{TITLES[page]}</h2>
           <span className="spacer" />
-          <span className="chip"><span className="dot" />حالت آفلاین — همگام‌سازی سایت هنوز فعال نیست</span>
+          <span className="chip warn"><span className="dot" />حالت آفلاین — همگام‌سازی سایت هنوز فعال نیست</span>
           <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
           <button className="icon-btn" aria-label="جست‌وجوی سراسری" onClick={() => setGlobalSearch(true)}><Icon name="search" size={18} /></button>
           <button className="icon-btn" aria-label="اعلان‌ها" onClick={() => setPage(data?.alerts?.length ? 'cheques' : 'products')}>

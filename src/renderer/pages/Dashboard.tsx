@@ -58,7 +58,7 @@ export function Dashboard({ s }: { s: Store }) {
           <DataTable rows={s.lowStock.slice(0, 6)} emptyText="کالای کم‌موجودی ندارید"
             cols={[
               { key: 'name', title: 'کالا', render: p => p.name },
-              { key: 'stock', title: 'موجودی', render: p => <Badge kind="warn">{formatQty(p.stockQty, p.unit)}</Badge> },
+              { key: 'stock', title: 'موجودی', render: p => <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)}</Badge> },
               { key: 'price', title: 'قیمت فروشگاه', className: 'num-cell', render: p => faMoney(p.storePriceRials) },
             ]} />
         </Card>

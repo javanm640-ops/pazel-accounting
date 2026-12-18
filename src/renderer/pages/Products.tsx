@@ -93,16 +93,16 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
             <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}
         </div>
       </div>
-      <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => isLow(p) ? 'low' : ''} cols={[
+      <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
         { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div><strong>{p.name}</strong>
           <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div> },
         { key: 'unit', title: 'واحد', render: p => p.unit === 'weight' ? 'وزنی' : 'عددی' },
         { key: 'stock', title: 'موجودی', sortVal: p => p.stockQty, render: p => isLow(p)
-          ? <Badge kind="warn">{formatQty(p.stockQty, p.unit)} — کم‌موجودی</Badge> : formatQty(p.stockQty, p.unit) },
+          ? <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)} — {p.stockQty <= 0 ? 'بحرانی' : 'کم‌موجودی'}</Badge> : formatQty(p.stockQty, p.unit) },
         { key: 'avg', title: 'میانگین بهای خرید', className: 'num-cell', sortVal: p => p.avgCostScaled,
           render: p => p.avgCostScaled ? faMoney(Math.round(p.avgCostScaled / 10000 * (p.unit === 'weight' ? 1000 : 1))) : '—' },
         { key: 'store', title: 'قیمت فروشگاه', className: 'num-cell', sortVal: p => p.storePriceRials, render: p => faMoney(p.storePriceRials) },
-        { key: 'site', title: 'قیمت سایت', className: 'num-cell', sortVal: p => p.sitePriceRials, render: p => faMoney(p.sitePriceRials) },
+        { key: 'site', title: 'قیمت سایت', className: 'num-cell', sortVal: p => p.sitePriceRials, render: p => <span className="text-blue">{faMoney(p.sitePriceRials)}</span> },
         { key: 'value', title: 'ارزش موجودی', className: 'num-cell', sortVal: p => p.stockValueRials, render: p => faMoney(p.stockValueRials) },
         { key: 'ops', title: 'عملیات', render: p => <div className="row" style={{ flexWrap: 'nowrap' }}>
           <button className="icon-btn" title="جزئیات" onClick={() => setDetail(p)}><Icon name="eye" size={16} /></button>

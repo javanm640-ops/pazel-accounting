@@ -100,7 +100,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
   return (
     <div className="grid sale">
       <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-        <Card title={isSale ? 'برگشت از فروش' : 'برگشت از خرید'} icon="swap"
+        <Card className="accent-return" title={isSale ? 'برگشت از فروش' : 'برگشت از خرید'} icon="swap"
           action={<span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>}>
           <Field label={isSale ? 'فاکتور فروش اصلی' : 'فاکتور خرید اصلی'}>
             <SearchBox value={query} onChange={setQuery}
@@ -173,12 +173,12 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
             </div>)}
         </Card>
         {recentReturns.length > 0 && (
-          <Card title={isSale ? 'برگشت‌های فروش اخیر' : 'برگشت‌های خرید اخیر'} icon="book">
+          <Card className="accent-return" title={isSale ? 'برگشت‌های فروش اخیر' : 'برگشت‌های خرید اخیر'} icon="book">
             <div className="table-wrap"><table className="table">
               <thead><tr><th>شماره سند</th><th>تاریخ</th><th>{isSale ? 'مشتری' : 'تأمین‌کننده'}</th><th>مبلغ</th><th>علت</th></tr></thead>
               <tbody>{recentReturns.map(d => (
-                <tr key={d.id}>
-                  <td>{faNum(d.doc_number)}</td><td>{toShamsi(d.date_iso)}</td>
+                <tr key={d.id} className="row-return">
+                  <td><Badge kind="return">برگشتی {faNum(d.doc_number)}</Badge></td><td>{toShamsi(d.date_iso)}</td>
                   <td>{partyName(d)}</td><td className="num-cell">{faMoney(d.total_rials)}</td>
                   <td>{d.note ?? '—'}</td>
                 </tr>))}</tbody>
@@ -186,7 +186,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
           </Card>)}
       </div>
       <div>
-        <Card title={isSale ? 'بازپرداخت به مشتری' : 'دریافت از تأمین‌کننده'} icon="wallet">
+        <Card className="accent-return" title={isSale ? 'بازپرداخت به مشتری' : 'دریافت از تأمین‌کننده'} icon="wallet">
           <div className="summary-line"><span>مبلغ برگشت</span><strong>{faMoney(total)}</strong></div>
           <div className="total-bar" style={{ margin: '14px 0' }}>
             <span>{isSale ? 'قابل بازپرداخت' : 'قابل دریافت'}</span><span>{faMoney(total)}</span>
@@ -216,7 +216,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
           {remainder < 0 && <p style={{ marginTop: 12 }}><Badge kind="bad">مبلغ از مبلغ برگشت بیشتر است</Badge></p>}
           {isSale && chosen.some(l => l.condition === 'defective') && (
             <p className="muted" style={{ marginTop: 12 }}>کالای معیوب به موجودی قابل فروش برنمی‌گردد و بهای آن ضایعات ثبت می‌شود.</p>)}
-          <button className="btn primary big" style={{ marginTop: 16 }} disabled={invalid}
+          <button className="btn return big" style={{ marginTop: 16 }} disabled={invalid}
             onClick={() => setConfirm(true)}>
             <Icon name="check" size={20} />{isSale ? 'ثبت برگشت از فروش' : 'ثبت برگشت از خرید'}
           </button>

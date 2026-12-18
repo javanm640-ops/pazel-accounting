@@ -45,7 +45,7 @@ export const payBadge = (st: string | null, overdue?: boolean) =>
   overdue ? <Badge kind="bad">معوق</Badge>
     : st === 'settled' ? <Badge kind="ok">تسویه‌شده</Badge>
     : st === 'partial' ? <Badge kind="warn">تسویه جزئی</Badge>
-    : st ? <Badge>تسویه‌نشده</Badge> : <span className="muted">—</span>;
+    : st ? <Badge kind="warn">تسویه‌نشده</Badge> : <span className="muted">—</span>;
 
 /** عملیات واضح سند: پیش‌نویس حذف می‌شود؛ سند نهایی حذف نمی‌شود و فقط با سند برگشتی ابطال می‌شود. */
 export function DocActions({ s, doc, onChanged }: { s: Store; doc: any; onChanged?: () => void }) {
@@ -96,7 +96,7 @@ export function DocDetailModal({ s, docId, onClose }: { s: Store; docId: number;
         <span className="chip">تاریخ: {toShamsi(doc.date_iso)}</span>
         {doc.party_name && <span className="chip">{doc.party_type === 'supplier' ? 'تأمین‌کننده' : 'مشتری'}: {doc.party_name}</span>}
         {doc.supplier_invoice_no && <span className="chip">شماره فاکتور تأمین‌کننده: {doc.supplier_invoice_no}</span>}
-        <Badge kind={doc.status === 'posted' ? 'ok' : doc.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[doc.status] ?? doc.status}</Badge>
+        <Badge kind={doc.status === 'posted' ? 'final' : doc.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[doc.status] ?? doc.status}</Badge>
         {payBadge(doc.paymentStatus)}
       </div>
       {doc.status !== 'posted' && doc.status !== 'draft' && <p className="muted" style={{ marginTop: 10 }}>
@@ -238,7 +238,8 @@ function InvoicesPage({ s, docType }: { s: Store; docType: 'purchase' | 'sale' }
         </div>
         <p className="muted">برای باز کردن فاکتور روی ردیفش دوبار کلیک کنید؛ مرتب‌سازی با کلیک روی عنوان ستون‌هاست.</p>
         <div>
-          <DataTable rows={rows} emptyText={isPurchase ? 'فاکتور خریدی با این فیلترها نیست' : 'فاکتور فروشی با این فیلترها نیست'} onRowDoubleClick={r => setDetailId(r.id)} cols={[
+          <DataTable rows={rows} emptyText={isPurchase ? 'فاکتور خریدی با این فیلترها نیست' : 'فاکتور فروشی با این فیلترها نیست'} onRowDoubleClick={r => setDetailId(r.id)}
+            rowClass={r => r.status === 'draft' ? 'row-draft' : r.status !== 'posted' ? 'row-void' : r.overdue ? 'row-overdue' : r.paymentStatus === 'partial' || r.paymentStatus === 'unsettled' ? 'row-partial' : 'row-final'} cols={[
             { key: 'num', title: 'شماره داخلی', sortVal: r => r.doc_number,
               render: r => <button className="btn ghost" data-doc-id={r.id} onClick={() => setDetailId(r.id)}>{faNum(r.doc_number)}</button> },
             { key: 'supNo', title: 'شماره فاکتور تأمین‌کننده', render: r => r.supplier_invoice_no ?? '—' },
@@ -249,7 +250,7 @@ function InvoicesPage({ s, docType }: { s: Store; docType: 'purchase' | 'sale' }
             { key: 'bal', title: 'مانده', className: 'num-cell', sortVal: r => r.balanceRials,
               render: r => <strong>{faMoney(Math.max(0, r.balanceRials))}</strong> },
             { key: 'status', title: 'وضعیت', render: r => <span className="row" style={{ flexWrap: 'wrap' }}>
-              <Badge kind={r.status === 'posted' ? 'ok' : r.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[r.status] ?? r.status}</Badge>
+              <Badge kind={r.status === 'posted' ? 'final' : r.status === 'draft' ? 'warn' : 'bad'}>{DOC_STATUS_FA[r.status] ?? r.status}</Badge>
               {payBadge(r.paymentStatus, r.overdue)}</span> },
             { key: 'actions', title: 'عملیات', render: r => <DocActions s={s} doc={r} /> },
           ]} />
@@ -278,7 +279,7 @@ export function DashboardCards({ s }: { s: Store }) {
           action={<button className="btn ghost" onClick={() => goReport('cheque-due')}>همه سررسیدها</button>}>
           {asArray(cards?.nearCheques).length ? <DataTable rows={asArray(cards?.nearCheques).slice(0, 6)} emptyText="" cols={[
             { key: 'num', title: 'شماره چک', render: (c: any) => c.cheque_number },
-            { key: 'dir', title: 'نوع', render: (c: any) => c.direction === 'receivable' ? 'دریافتی' : 'پرداختی' },
+            { key: 'dir', title: 'نوع', render: (c: any) => <Badge kind={c.direction === 'receivable' ? 'receivable' : 'payable'}>{c.direction === 'receivable' ? 'دریافتی' : 'پرداختی'}</Badge> },
             { key: 'due', title: 'سررسید', render: (c: any) => c.due_date_iso < todayIso()
               ? <Badge kind="bad">{toShamsi(c.due_date_iso)} معوق</Badge> : toShamsi(c.due_date_iso) },
             { key: 'amount', title: 'مبلغ', className: 'num-cell', render: (c: any) => faMoney(c.amount_rials) },
@@ -299,7 +300,7 @@ export function DashboardCards({ s }: { s: Store }) {
           action={<button className="btn ghost" onClick={() => goReport('reorder')}>پیشنهاد سفارش</button>}>
           {asArray(cards?.lowStock).length ? <DataTable rows={asArray(cards?.lowStock).slice(0, 6)} emptyText="" cols={[
             { key: 'name', title: 'کالا', render: (p: any) => p.name },
-            { key: 'stock', title: 'موجودی', render: (p: any) => <Badge kind="warn">{formatQty(p.stockQty, p.unit)}</Badge> },
+            { key: 'stock', title: 'موجودی', render: (p: any) => <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)}{p.stockQty <= 0 ? ' — بحرانی' : ''}</Badge> },
             { key: 'min', title: 'حداقل', render: (p: any) => faNum(p.minStock) },
           ]} /> : <Empty text="کالای کمبودی نیست" />}
         </Card>

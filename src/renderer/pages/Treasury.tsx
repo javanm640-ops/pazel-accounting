@@ -20,8 +20,10 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
   const statusBadge = (c: any) => {
     if (c.status === 'paid') return <Badge kind="ok">پاس‌شده</Badge>;
     if (c.status === 'bounced') return <Badge kind="bad">برگشتی</Badge>;
-    if (c.status === 'cancelled') return <Badge>باطل‌شده</Badge>;
-    return c.due_date_iso < todayIso() ? <Badge kind="bad">سررسید گذشته</Badge> : <Badge kind="warn">در انتظار پاس شدن</Badge>;
+    if (c.status === 'cancelled') return <Badge kind="bad">باطل‌شده</Badge>;
+    if (c.due_date_iso < todayIso()) return <Badge kind="bad">سررسید گذشته</Badge>;
+    return c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+      ? <Badge kind="warn">سررسید نزدیک</Badge> : <Badge kind="final">در انتظار پاس شدن</Badge>;
   };
   return (
     <div>
@@ -34,7 +36,8 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}
         </div>
         <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
-          rowClass={c => c.status === 'issued' && c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) ? 'low' : ''}
+          rowClass={c => c.status === 'bounced' || c.status === 'cancelled' || (c.status === 'issued' && c.due_date_iso < todayIso()) ? 'row-overdue'
+            : c.status === 'issued' && c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) ? 'row-due-soon' : ''}
           cols={[
             { key: 'num', title: 'شماره چک', render: c => c.cheque_number, sortVal: c => c.cheque_number },
             { key: 'bank', title: 'بانک', render: c => s.banks.find(b => b.id === c.bank_account_id)?.name ?? '—' },
@@ -117,7 +120,7 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
         <DataTable rows={rows} emptyText="تراکنشی ثبت نشده است" cols={[
           { key: 'date', title: 'تاریخ', sortVal: p => p.date_iso, render: p => toShamsi(p.date_iso) },
           { key: 'desc', title: 'شرح', render: p => `${DOC_FA[p.doc_type] ?? 'تراکنش'}${partyName(s, p.party_type, p.party_id) ? ' — ' + partyName(s, p.party_type, p.party_id) : ''}` },
-          { key: 'method', title: 'نوع', render: p => <Badge kind={p.method === 'cash' ? 'ok' : 'info'}>{METHOD_FA[p.method] ?? p.method}</Badge> },
+          { key: 'method', title: 'نوع', render: p => <Badge kind={p.method === 'cash' ? 'ok' : p.method === 'cheque' ? 'warn' : 'info'}>{METHOD_FA[p.method] ?? p.method}</Badge> },
           { key: 'bank', title: 'حساب', render: p => p.bank_name ?? '—' },
           { key: 'amount', title: 'مبلغ', className: 'num-cell', sortVal: p => p.amount_rials, render: p => faMoney(p.amount_rials) },
         ]} />
@@ -213,7 +216,7 @@ export function LedgerPage({ s }: { s: Store }) {
         <div className="row" style={{ marginBottom: 12 }}>
           <span className="chip">تاریخ: {toShamsi(detail.date_iso)}</span>
           <span className="chip">مبلغ کل: {faMoney(detail.total_rials)}</span>
-          <Badge kind={detail.status === 'posted' ? 'ok' : 'bad'}>{detail.status === 'posted' ? 'ثبت‌شده' : 'برگشت‌خورده'}</Badge>
+          <Badge kind={detail.status === 'posted' ? 'final' : 'return'}>{detail.status === 'posted' ? 'ثبت‌شده' : 'برگشت‌خورده'}</Badge>
           <span style={{ flex: 1 }} />
           {detail.status === 'posted' && !String(detail.doc_type).endsWith('_reversal') &&
             <button className="btn danger" onClick={() => setConfirmReverse(detail)}>ثبت سند برگشتی</button>}

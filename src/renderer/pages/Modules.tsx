@@ -69,8 +69,10 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   const badge = (c: any) => {
     if (['paid', 'collected'].includes(c.status)) return <Badge kind="ok">{STATUS_FA[c.status]}</Badge>;
     if (c.status === 'bounced') return <Badge kind="bad">برگشتی{c.bounce_reason ? `: ${c.bounce_reason}` : ''}</Badge>;
-    if (['cancelled', 'lost'].includes(c.status)) return <Badge>{STATUS_FA[c.status]}</Badge>;
-    return c.due_date_iso < todayIso() ? <Badge kind="bad">سررسید گذشته</Badge> : <Badge kind="warn">{STATUS_FA[c.status] ?? c.status}</Badge>;
+    if (['cancelled', 'lost'].includes(c.status)) return <Badge kind="bad">{STATUS_FA[c.status]}</Badge>;
+    if (c.due_date_iso < todayIso()) return <Badge kind="bad">سررسید گذشته</Badge>;
+    const soon = c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    return <Badge kind={soon ? 'warn' : c.direction === 'receivable' ? 'receivable' : 'final'}>{STATUS_FA[c.status] ?? c.status}</Badge>;
   };
   const ask = (text: string, fn: () => Promise<any>, ok: string) => setConfirm({ text, fn, ok });
   const ops = (c: any) => {
@@ -97,8 +99,8 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   return (
     <div>
       {dash && <div className="grid kpi">
-        {[['سررسید امروز', dash.today], ['۷ روز آینده', dash.next7], ['۳۰ روز آینده', dash.next30], ['معوق', dash.overdue]].map(([label, b]: any) => (
-          <div key={label} className="glass kpi-card"><div className="kpi-icon" style={{ background: 'linear-gradient(135deg,#064E45,#10A982)' }}>
+        {[['سررسید امروز', dash.today, '#d9a420'], ['۷ روز آینده', dash.next7, '#e8a13a'], ['۳۰ روز آینده', dash.next30, '#2563eb'], ['معوق', dash.overdue, '#c0271b']].map(([label, b, color]: any) => (
+          <div key={label} className="glass kpi-card"><div className="kpi-icon" style={{ background: `linear-gradient(135deg,${color},${color}cc)` }}>
             <Icon name="cheque" size={25} /></div>
             <div><div className="label">{label}</div><div className="value">{faMoney(b.totalRials)}</div>
               <div className="sub">{faNum(b.count)} چک</div></div></div>))}
@@ -120,7 +122,10 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
               {Object.entries(STATUS_FA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select></>}
         </div>
-        {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} emptyText="چکی در این وضعیت نیست" cols={[
+        {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
+          rowClass={(c: any) => c.status === 'bounced' || ['cancelled', 'lost'].includes(c.status) || (c.due_date_iso < todayIso() && !['paid', 'collected'].includes(c.status)) ? 'row-overdue'
+            : c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) && !['paid', 'collected'].includes(c.status) ? 'row-due-soon'
+            : c.direction === 'receivable' ? 'row-info' : ''} cols={[
           { key: 'num', title: 'شماره چک', render: (c: any) => <div>{c.cheque_number}{c.series ? <div className="muted">سری {c.series}</div> : null}</div> },
           { key: 'sayad', title: 'شناسه صیادی', render: (c: any) => c.sayad_id ?? '—' },
           { key: 'bank', title: 'بانک / حساب', render: (c: any) => c.bank_name ?? s.banks.find(b => b.id === c.bank_account_id)?.name ?? '—' },
@@ -319,7 +324,7 @@ export function ReportsExtra({ s }: { s: Store }) {
             { key: 'doc', title: 'سند', render: (r: any) => faNum(r.doc_number) },
             { key: 'due', title: 'سررسید', render: (r: any) => r.due_date_iso ? toShamsi(r.due_date_iso) : '—' },
             { key: 'bal', title: 'مانده', className: 'num-cell', render: (r: any) => <strong>{faMoney(r.balanceRials)}</strong> },
-            { key: 'st', title: 'وضعیت', render: (r: any) => r.overdue ? <Badge kind="bad">معوق</Badge> : r.status === 'partial' ? <Badge kind="warn">جزئی</Badge> : <Badge>تسویه‌نشده</Badge> },
+            { key: 'st', title: 'وضعیت', render: (r: any) => r.overdue ? <Badge kind="bad">معوق</Badge> : r.status === 'partial' ? <Badge kind="warn">جزئی</Badge> : <Badge kind="warn">تسویه‌نشده</Badge> },
           ]} />
           <p className="muted" style={{ marginTop: 10 }}>
             سن بدهی: جاری {faMoney(data.aging.current)} — ۱ تا ۳۰ روز {faMoney(data.aging.d1_30)} —

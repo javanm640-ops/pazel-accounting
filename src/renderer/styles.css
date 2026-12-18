@@ -356,3 +356,75 @@ img,svg,canvas{max-width:100%}
   .table td{padding:7px 10px}.empty{padding:20px 10px}
 }
 @media print{.modal{max-height:none;overflow:visible}.modal-body{overflow:visible}}
+
+/* ---- رنگ‌بندی معنایی سراسری (قرمز/زرد/آبی/مشکی) ----
+   قرمز: برگشت، ابطال، چک برگشتی، معوق، خطر، موجودی بحرانی
+   زرد: هشدار، پیش‌نویس، سررسید نزدیک، تسویه جزئی/نشده، کم‌موجودی
+   آبی: اطلاعات، چک دریافتی، سایت، پرداخت بانکی
+   مشکی: متن اصلی، سربرگ‌ها، سند نهایی، چک پرداختی */
+:root{
+  --red:#c0271b; --red-bg:#fde3df; --red-border:rgba(192,39,27,.45);
+  --yellow:#8a5c07; --yellow-bg:#fdeecb; --yellow-border:rgba(217,164,32,.55);
+  --blue:#1d4ed8; --blue-bg:#dbeafe; --blue-border:rgba(37,99,235,.4);
+  --black:#111827; --black-bg:#e5e7eb;
+}
+.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent}
+.badge::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.badge.bad,.badge.return,.badge.overdue{background:var(--red-bg);color:var(--red);border-color:var(--red-border)}
+.badge.return{font-weight:800}
+.badge.warn,.badge.draft,.badge.partial{background:var(--yellow-bg);color:var(--yellow);border-color:var(--yellow-border)}
+.badge.info,.badge.site,.badge.receivable{background:var(--blue-bg);color:var(--blue);border-color:var(--blue-border)}
+.badge.final,.badge.payable{background:var(--black);color:#fff;border-color:var(--black)}
+.badge.ok{border-color:rgba(8,127,101,.35)}
+.chip.warn{background:var(--yellow-bg);color:var(--yellow);border-color:var(--yellow-border)}
+.chip.warn .dot{background:#d9a420;box-shadow:0 0 0 3px rgba(217,164,32,.25)}
+.chip.info{background:var(--blue-bg);color:var(--blue);border-color:var(--blue-border)}
+.chip.info .dot{background:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.2)}
+.text-red{color:var(--red);font-weight:700}.text-yellow{color:var(--yellow);font-weight:700}
+.text-blue{color:var(--blue);font-weight:700}.text-black{color:var(--black);font-weight:800}
+/* ردیف‌های جدول: نوار رنگی کنار ردیف + پس‌زمینهٔ ملایم */
+.table tr.row-return td,.table tr.row-void td,.table tr.row-overdue td,.table tr.row-critical td{background:rgba(192,39,27,.07)}
+.table tr.row-draft td,.table tr.row-partial td,.table tr.row-due-soon td{background:rgba(217,164,32,.10)}
+.table tr.row-info td{background:rgba(37,99,235,.06)}
+.table tr.row-return td:first-child,.table tr.row-void td:first-child,.table tr.row-overdue td:first-child,.table tr.row-critical td:first-child{box-shadow:inset -4px 0 0 var(--red)}
+.table tr.row-draft td:first-child,.table tr.row-partial td:first-child,.table tr.row-due-soon td:first-child,.table tr.low td:first-child{box-shadow:inset -4px 0 0 #d9a420}
+.table tr.row-info td:first-child{box-shadow:inset -4px 0 0 #2563eb}
+.table tr.row-final td:first-child{box-shadow:inset -4px 0 0 var(--black)}
+/* منوی کناری: برگشت‌ها قرمز و متمایز، هشدار زرد، اطلاعات آبی */
+.sub-item.tone-return{color:#ffb4a6;font-weight:700}
+.sub-item.tone-return svg,.sub-item.tone-return .sub-dot{color:#ff8a7a;background:#ff8a7a}
+.sub-item.tone-return:hover{background:rgba(192,39,27,.22);color:#fff}
+.sub-item.tone-return.active{background:rgba(192,39,27,.45);color:#fff}
+.sub-item.tone-warn{color:#ffd98a}.sub-item.tone-warn .sub-dot{background:#e8a13a}
+.sub-item.tone-warn:hover{background:rgba(217,164,32,.18);color:#fff}
+.sub-item.tone-warn.active{background:rgba(217,164,32,.35);color:#fff}
+.sub-item.tone-info{color:#a8cdf5}.sub-item.tone-info .sub-dot{background:#5b9cf5}
+.sub-item.tone-info:hover{background:rgba(37,99,235,.20);color:#fff}
+.sub-item.tone-info.active{background:rgba(37,99,235,.40);color:#fff}
+.topbar h2.title-return{color:var(--red)}
+/* کارت‌ها و نوارهای هشدار */
+.card.accent-return{border-inline-start:5px solid var(--red)}
+.card.accent-return .card-head h3{color:var(--red)}
+.card.accent-warn{border-inline-start:5px solid #d9a420}
+.card.accent-info{border-inline-start:5px solid #2563eb}
+.alert-strip.danger{background:rgba(253,227,223,.85);border-color:var(--red-border);color:#8c1d13}
+.alert-strip.info{background:rgba(219,234,254,.85);border-color:var(--blue-border);color:#1e3a8a}
+.btn.danger{color:var(--red);border-color:var(--red-border)}
+.btn.danger:hover{background:var(--red-bg)}
+.btn.return{background:linear-gradient(120deg,#d9534a,var(--red));color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(192,39,27,.35)}
+/* تم تیره */
+html[data-theme="dark"]{
+  --red:#ffb4a6; --red-bg:#4a1d17; --yellow:#ffd98a; --yellow-bg:#4a380d;
+  --blue:#a8cdf5; --blue-bg:#16324f; --black:#f3f4f6; --black-bg:#1f2937;
+}
+html[data-theme="dark"] .badge.final,html[data-theme="dark"] .badge.payable{background:#e5e7eb;color:#111827;border-color:#e5e7eb}
+html[data-theme="dark"] .table tr.row-return td,html[data-theme="dark"] .table tr.row-void td,
+html[data-theme="dark"] .table tr.row-overdue td,html[data-theme="dark"] .table tr.row-critical td{background:rgba(217,83,74,.13)}
+html[data-theme="dark"] .table tr.row-draft td,html[data-theme="dark"] .table tr.row-partial td,
+html[data-theme="dark"] .table tr.row-due-soon td{background:rgba(217,164,32,.13)}
+html[data-theme="dark"] .table tr.row-info td{background:rgba(91,156,245,.10)}
+html[data-theme="dark"] .table tr.row-final td:first-child{box-shadow:inset -4px 0 0 #e5e7eb}
+html[data-theme="dark"] .alert-strip.danger{background:rgba(74,29,23,.6);color:#ffb4a6}
+html[data-theme="dark"] .alert-strip.info{background:rgba(22,50,79,.6);color:#a8cdf5}
+html[data-theme="dark"] .btn.danger:hover{background:#4a1d17}
+@media print{.badge::before{display:none}}
