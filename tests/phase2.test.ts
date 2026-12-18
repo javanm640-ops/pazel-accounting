@@ -173,7 +173,7 @@ describe('phase2 UI guards', () => {
   it('navigation submenus complete incl. purchase six items', () => {
     const app = read('src/renderer/App.tsx');
     for (const label of ['فاکتور خرید جدید', 'لیست فاکتورهای خرید', 'برگشت از خرید', 'تأمین‌کنندگان', 'پرداخت‌ها', 'چک‌ها',
-      'فاکتور فروش جدید', 'تقویم سررسید چک', 'پشتیبان رمزشده', 'کاربران و رمز عبور'])
+      'فاکتور فروش جدید', 'تقویم سررسید چک', 'پشتیبان رمزشده', 'کاربران و دسترسی', 'همگام‌سازی سایت', 'ظاهر و صدا', 'مالیات و تنظیمات مالی'])
       expect(app, label).toContain(label);
     expect(app).toContain('openGroup === item.key && item.subs.map');
     expect(app).not.toContain('AuthSetup');
@@ -181,6 +181,18 @@ describe('phase2 UI guards', () => {
     expect(app).toContain('defaultsNotice');
     expect(app).toContain('AuthLogin');
     expect(app).toContain('قفل / خروج');
+  });
+  it('settings: separate page per section, not all crammed in one page', () => {
+    const app = read('src/renderer/App.tsx');
+    const shell = read('src/renderer/pages/Settings.tsx');
+    expect(app).toContain('SettingsShell');
+    expect(app).not.toContain('<SiteSyncSettings');
+    expect(app).not.toContain('<SettingsExtra');
+    for (const label of ['کاربران و دسترسی', 'همگام‌سازی سایت', 'پشتیبان رمزشده', 'یادآوری سررسید چک',
+      'بررسی به‌روزرسانی', 'امنیت و وضعیت برنامه', 'ظاهر و صدا', 'مالیات و تنظیمات مالی'])
+      expect(shell, label).toContain(label);
+    expect(shell).toContain('settings-nav');
+    expect(shell).toContain("section === 'users'");
   });
   it('purchase page links invoice list and shows last five', () => {
     const purchase = read('src/renderer/pages/Purchase.tsx');

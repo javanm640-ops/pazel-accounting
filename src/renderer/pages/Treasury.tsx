@@ -241,7 +241,8 @@ export function LedgerPage({ s }: { s: Store }) {
   );
 }
 
-export function SettingsPage({ s, version, updateState }: { s: Store; version: string; updateState: UpdateState | null }) {
+export function SettingsPage({ s, version, updateState, section }: { s: Store; version: string; updateState: UpdateState | null; section?: 'users' | 'backup' | 'security' | 'update' }) {
+  const show = (k: string) => !section || section === k;
   const [users, setUsers] = useState<any[]>(s.users);
   const [userPw, setUserPw] = useState<Record<number, { next: string; confirm: string }>>({});
   const [backupPw, setBackupPw] = useState('');
@@ -252,8 +253,8 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
   const reloadUsers = () => api().listUsers().then(setUsers).catch(() => {});
   useEffect(() => { reloadUsers(); }, [s.users]);
   return (
-    <div className="grid two">
-      <Card title="کاربران و دسترسی" icon="users">
+    <div className="settings-section">
+      {show('users') && <Card title="کاربران و دسترسی" icon="users">
         <p className="muted" style={{ marginTop: 0 }}>
           پیش‌فرض برنامه: «کاربر ۱» و «کاربر ۲» هر دو <strong>مدیر کامل</strong> و بدون رمزند و ورود اجباری نیست.
           نام، نقش و رمز هر کاربر را همین‌جا عوض کنید؛ تغییرها فقط با مدیر کامل ممکن است.
@@ -344,9 +345,8 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
           بازیابی رمز فراموش‌شده: مدیر کامل دیگر از همین صفحه برای کاربر رمز تازه می‌گذارد یا رمزش را حذف می‌کند؛
           اگر رمز هر دو مدیر فراموش شد، از پشتیبان رمزشده یا پشتیبانی فنی کمک بگیرید.
         </p>
-      </Card>
-      <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-      <Card title="پشتیبان رمزشده" icon="shield">
+      </Card>}
+      {show('backup') && <Card title="پشتیبان رمزشده" icon="shield">
         <p className="muted">فایل پشتیبان با رمز شما رمزنگاری می‌شود (AES-256). رمز را جدا نگه دارید؛ بدون رمز، فایل باز نمی‌شود.</p>
         <div className="row">
           <Field label="رمز پشتیبان"><input className="input" type="password" value={backupPw} autoComplete="new-password"
@@ -383,19 +383,21 @@ export function SettingsPage({ s, version, updateState }: { s: Store; version: s
           <button className="btn primary" onClick={() => void fileApi()?.relaunch()}>بستن و باز کردن دوبارهٔ برنامه</button>
         </div>}
         {!isManager && <p className="muted">بازیابی پشتیبان فقط با مدیر کامل ممکن است.</p>}
-      </Card>
-      <Card title="امنیت و وضعیت برنامه" icon="shield">
+      </Card>}
+      {show('security') && <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>
         <div className="summary-line"><span>حالت کار</span><strong>آفلاین‌اول روی همین کامپیوتر</strong></div>
-        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>از کارت همگام‌سازی سایت در همین صفحه</strong></div>
+        <div className="summary-line"><span>همگام‌سازی سایت</span><strong>از صفحهٔ «همگام‌سازی سایت» در تنظیمات</strong></div>
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
-        <div className="summary-line"><span>بکاپ رمزشده</span><strong>فعال — از همین صفحه</strong></div>
-        <div style={{ marginTop: 14 }}><UpdateCard state={updateState} currentVersion={version} /></div>
+        <div className="summary-line"><span>بکاپ رمزشده</span><strong>فعال — از صفحهٔ «پشتیبان رمزشده»</strong></div>
         <p className="muted" style={{ marginTop: 12 }}>
           میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور،
           {' '}<span className="kbd">Ctrl+K</span> جست‌وجوی سراسری، <span className="kbd">Esc</span> بستن پنجره‌ها.</p>
-      </Card>
-      </div>
+      </Card>}
+      {show('update') && <Card title="بررسی به‌روزرسانی" icon="refresh">
+        <p className="muted" style={{ marginTop: 0 }}>نسخهٔ فعلی برنامه: <strong>{versionLabel()}</strong>. به‌روزرسانی خودکار فقط در نسخهٔ نصبی کار می‌کند و داده‌های شما دست نمی‌خورد.</p>
+        <UpdateCard state={updateState} currentVersion={version} />
+      </Card>}
     </div>
   );
 }

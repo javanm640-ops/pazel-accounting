@@ -517,8 +517,8 @@ export function ReportsExtra({ s }: { s: Store }) {
   );
 }
 
-/** تنظیمات ماژول: آستانه هشدار قیمت، یادآوری چک، موجودی اطمینان، صف همگام‌سازی و لاگ */
-export function SettingsExtra({ s }: { s: Store }) {
+/** بخش‌های تنظیمات ماژول: هر بخش صفحهٔ جدا دارد (یادآوری چک، مالیات و مالی، صف همگام‌سازی، لاگ) */
+export function SettingsExtra({ s, section }: { s: Store; section?: 'reminder' | 'finance' | 'site-sync' | 'security' }) {
   const [settings, setSettings] = useState<any[]>([]);
   const [sync, setSync] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
@@ -533,15 +533,20 @@ export function SettingsExtra({ s }: { s: Store }) {
   useEffect(reload, [s.documents]);
   const get = (k: string) => settings.find(x => x.key === k)?.value ?? '';
   const set = async (k: string, v: string) => { await s.act(() => api().setSetting(k, v), 'تنظیم ذخیره شد'); reload(); };
+  const show = (k: string) => !section || section === k;
   return (
-    <div className="grid two">
-      <Card title="تنظیمات خرید و چک و سایت" icon="settings">
+    <div className="settings-section">
+      {show('reminder') && <Card title="یادآوری سررسید چک" icon="alert">
+        <p className="muted" style={{ marginTop: 0 }}>چک‌ها و فاکتورهایی که سررسیدشان نزدیک است، این تعداد روز قبل در داشبورد و هنگام باز شدن برنامه یادآوری می‌شوند.</p>
+        <Field label="یادآوری چک و فاکتور (روز قبل از سررسید)">
+          <input className="input num" type="number" min={0} defaultValue={get('cheque_reminder_days') || '3'}
+            onBlur={e => void set('cheque_reminder_days', e.target.value)} /></Field>
+      </Card>}
+      {show('finance') && <Card title="مالیات و تنظیمات مالی" icon="wallet">
+        <p className="muted" style={{ marginTop: 0 }}>نرخ مالیات بر ارزش افزوده و شناسهٔ مالیاتی روی هر کالا در فرم کالا تنظیم می‌شود (صفر یعنی معاف) و در فاکتور خرید محاسبه می‌شود. تنظیمات مالی عمومی اینجاست:</p>
         <Field label="آستانه هشدار افزایش قیمت خرید (درصد)">
           <input className="input num" type="number" defaultValue={Number(get('price_alert_threshold_bp') || 500) / 100}
             onBlur={e => void set('price_alert_threshold_bp', String(Math.round(Number(e.target.value) * 100)))} /></Field>
-        <Field label="یادآوری چک و فاکتور (روز قبل از سررسید)">
-          <input className="input num" type="number" defaultValue={get('cheque_reminder_days') || '3'}
-            onBlur={e => void set('cheque_reminder_days', e.target.value)} /></Field>
         <Field label="موجودی اطمینان پیش‌فرض سایت (عدد؛ وزنی کیلو)">
           <input className="input num" type="number" defaultValue={get('safety_stock_default') || '2'}
             onBlur={e => void set('safety_stock_default', e.target.value)} /></Field>
@@ -561,16 +566,18 @@ export function SettingsExtra({ s }: { s: Store }) {
             <button className="btn" disabled={!unitForm.name.trim() || unitForm.baseFactor <= 0}
               onClick={async () => { await s.act(() => api().createUnit(unitForm), 'واحد ثبت شد'); setUnitForm({ name: '', kind: 'pack', baseFactor: 1 }); reload(); }}>ثبت واحد</button></div>
         </div>
-      </Card>
-      <Card title="صف همگام‌سازی سایت و لاگ تغییرات" icon="swap">
-        <p className="muted">رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد. تنظیم اتصال در کارت «همگام‌سازی با سایت» بالای همین صفحه است.</p>
+      </Card>}
+      {show('site-sync') && <Card title="صف همگام‌سازی سایت" icon="swap">
+        <p className="muted" style={{ marginTop: 0 }}>رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد. تنظیم اتصال در بالای همین صفحه است.</p>
         <DataTable rows={sync.slice(0, 15)} emptyText="رویدادی در صف نیست" cols={[
           { key: 'type', title: 'رویداد', render: (e: any) => e.event_type },
           { key: 'entity', title: 'موجودیت', render: (e: any) => `${e.entity_type} ${e.entity_id ?? ''}` },
           { key: 'status', title: 'وضعیت', render: (e: any) => <Badge kind={e.status === 'acked' ? 'ok' : e.status === 'failed' ? 'bad' : 'warn'}>{e.status}</Badge> },
           { key: 'att', title: 'تلاش', render: (e: any) => faNum(e.attempts) },
         ]} />
-        <h4 style={{ margin: '14px 0 8px' }}>آخرین تغییرات (چه کسی، چه زمانی، چه چیزی)</h4>
+      </Card>}
+      {show('security') && <Card title="لاگ تغییرات" icon="book">
+        <p className="muted" style={{ marginTop: 0 }}>آخرین تغییرات: چه کسی، چه زمانی، چه چیزی و مقدار قبلی ← بعدی.</p>
         <DataTable rows={audit.slice(0, 15)} emptyText="لاگی ثبت نشده است" cols={[
           { key: 'at', title: 'زمان', render: (a: any) => toShamsi(String(a.created_at).slice(0, 10)) },
           { key: 'user', title: 'چه کسی', render: (a: any) => a.user_name ?? (a.user_id ? faNum(a.user_id) : '—') },
@@ -579,7 +586,7 @@ export function SettingsExtra({ s }: { s: Store }) {
           { key: 'field', title: 'فیلد', render: (a: any) => a.field ?? '—' },
           { key: 'vals', title: 'قبلی ← بعدی', render: (a: any) => `${a.old_value ?? '—'} ← ${a.new_value ?? '—'}` },
         ]} />
-      </Card>
+      </Card>}
     </div>
   );
 }

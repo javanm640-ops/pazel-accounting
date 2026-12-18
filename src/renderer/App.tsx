@@ -9,9 +9,10 @@ import { ReceiptPreview, SalePage } from './pages/Sale';
 import { PurchasePage } from './pages/Purchase';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
-import { LedgerPage, PaymentsPage, SettingsPage } from './pages/Treasury';
-import { AllocationCard, ChequesFullPage, RemindersCard, SettingsExtra } from './pages/Modules';
-import { SiteOrdersPanel, SiteSyncSettings } from './pages/SiteSync';
+import { LedgerPage, PaymentsPage } from './pages/Treasury';
+import { AllocationCard, ChequesFullPage, RemindersCard } from './pages/Modules';
+import { SiteOrdersPanel } from './pages/SiteSync';
+import { SettingsShell } from './pages/Settings';
 import { toShamsi } from '../shared/format';
 import { APP_VERSION, versionLabel } from './buildInfo';
 import { normalizeStoreData } from '../shared/reportRows';
@@ -94,11 +95,13 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   })) },
   { title: 'سیستم', items: [
     { key: 'settings', label: 'تنظیمات', icon: 'settings', subs: [
-      { label: 'کاربران و رمز عبور', page: 'settings', intent: 'users' },
+      { label: 'کاربران و دسترسی', page: 'settings', intent: 'users' },
+      { label: 'همگام‌سازی سایت', page: 'settings', intent: 'site-sync', tone: 'info' },
       { label: 'پشتیبان رمزشده', page: 'settings', intent: 'backup' },
       { label: 'یادآوری سررسید چک', page: 'settings', intent: 'reminder', tone: 'warn' },
+      { label: 'مالیات و تنظیمات مالی', page: 'settings', intent: 'finance' },
+      { label: 'ظاهر و صدا', page: 'settings', intent: 'appearance' },
       { label: 'بررسی به‌روزرسانی', page: 'settings', intent: 'update' },
-      { label: 'همگام‌سازی سایت', page: 'settings', intent: 'site-sync', tone: 'info' },
       { label: 'امنیت و وضعیت برنامه', page: 'settings', intent: 'security' },
     ] },
   ] },
@@ -369,7 +372,7 @@ export default function App() {
         {auth?.defaultsNotice && (
           <div className="alert-strip defaults-notice">
             <span>کاربران پیش‌فرض فعال‌اند: «کاربر ۱» و «کاربر ۲» هر دو مدیر کامل و بدون رمز.
-              هر وقت خواستید از <button type="button" className="link-btn" onClick={() => setPage('settings')}>تنظیمات ← کاربران و دسترسی</button> نام، نقش و رمز را عوض کنید.</span>
+              هر وقت خواستید از <button type="button" className="link-btn" onClick={() => goIntent('settings', 'users')}>تنظیمات ← کاربران و دسترسی</button> نام، نقش و رمز را عوض کنید.</span>
             <button className="btn ghost" onClick={async () => setAuth(await api().dismissDefaultUsersNotice())}>متوجه شدم</button>
           </div>)}
         <main className="content" key={page}>
@@ -391,7 +394,7 @@ export default function App() {
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
-            : <><SiteSyncSettings s={store} /><SettingsPage s={store} version={APP_VERSION} updateState={updateState} /><SettingsExtra s={store} /></>}
+            : <SettingsShell s={store} version={APP_VERSION} updateState={updateState} intent={intent} theme={theme} scanSound={scanSound} onToggleTheme={toggleTheme} onToggleScanSound={toggleScanSound} />}
           </ErrorBoundary>
         </main>
       </div>
