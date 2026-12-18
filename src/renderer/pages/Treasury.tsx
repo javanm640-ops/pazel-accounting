@@ -249,7 +249,7 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
   const [restorePw, setRestorePw] = useState('');
   const [restoreFile, setRestoreFile] = useState<{ path: string; data: string } | null>(null);
   const [staged, setStaged] = useState(false);
-  const isManager = !s.currentUser || s.currentUser.role === 'manager';
+  const isManager = !s.currentUser || (s.auth?.permissions ?? []).includes('backup.approve');
   const reloadUsers = () => api().listUsers().then(setUsers).catch(() => {});
   useEffect(() => { reloadUsers(); }, [s.users]);
   return (
@@ -382,7 +382,7 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
           <span>بازیابی در شروع بعدی برنامه انجام می‌شود و نسخهٔ فعلی داده‌ها هم نگه داشته می‌شود.</span>
           <button className="btn primary" onClick={() => void fileApi()?.relaunch()}>بستن و باز کردن دوبارهٔ برنامه</button>
         </div>}
-        {!isManager && <p className="muted">بازیابی پشتیبان فقط با مدیر کامل ممکن است.</p>}
+        {!isManager && <p className="muted">بازیابی پشتیبان نیازمند مجوز «تأیید» در پشتیبان‌گیری است.</p>}
       </Card>}
       {show('security') && <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>

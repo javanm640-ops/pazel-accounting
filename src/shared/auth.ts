@@ -64,7 +64,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       dashboard: V, parties: V, products: V, sales: ['view', 'create', 'finalize', 'print'],
       purchases: [], payments: ['view', 'create', 'edit', 'print'],
       cashbox: ['view', 'create', 'edit', 'print'], bank: V, cheques: ['view', 'create', 'edit'],
-      accounting: [], journal_docs: [], warehouse: V, reports: V,
+      accounting: [], journal_docs: [], warehouse: V, reports: [],
       users_roles: [], settings: [], backup: [],
     } },
 ];

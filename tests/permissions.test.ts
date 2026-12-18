@@ -33,10 +33,8 @@ describe('users, roles and granular permissions (backend enforced)', () => {
     expect(() => s.createUser({ username: 'x1', name: 'x' })).toThrow(/اجازه/);
     expect(() => s.listUsers()).toThrow(/اجازه/);
     expect(() => s.purchaseReport()).toThrow(/اجازه/);
-    console.log('DBG', s.authStatus().currentUser?.username, s.currentPermissions());
     expect(() => s.exportEncryptedBackup('1234')).toThrow(/اجازه/);
     // فروش مجاز است (موجودی صفر هم سند می‌خورد؛ فقط مجوز سنجیده می‌شود)
-    console.log('PERMS', s.authStatus().currentUser, s.currentPermissions().filter((x: string) => x.startsWith('backup')));
     expect(s.postSale({ lines: [{ productId: p.id, qty: 1 }], payments: [{ method: 'cash', amountRials: 100000 }] })).toBeGreaterThan(0);
   });
 

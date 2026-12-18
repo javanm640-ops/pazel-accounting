@@ -597,3 +597,11 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
   border-bottom:1px dashed rgba(8,127,101,.18)}
 .settings-row:last-child{border-bottom:0}
 .settings-row p{margin:4px 0 0}
+
+/* مدیریت کاربران و ماتریس مجوزها */
+.perm-matrix-wrap{margin-top:6px}
+.perm-matrix{max-height:46vh;overflow:auto}
+.perm-matrix th.perm-col,.perm-matrix td.perm-col{text-align:center;white-space:nowrap;width:64px}
+.perm-matrix input[type="checkbox"]{width:17px;height:17px;accent-color:var(--green);cursor:pointer}
+.check-line{display:inline-flex;align-items:center;gap:7px;min-height:38px;cursor:pointer;font-weight:600}
+.check-line input{width:17px;height:17px;accent-color:var(--green)}

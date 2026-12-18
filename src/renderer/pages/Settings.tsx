@@ -4,13 +4,14 @@ import { Card, Icon } from '../ui';
 import { SettingsPage } from './Treasury';
 import { SettingsExtra } from './Modules';
 import { SiteSyncSettings } from './SiteSync';
+import { UsersPage } from './Users';
 
 export type SettingsSection =
   | 'users' | 'site-sync' | 'backup' | 'reminder'
   | 'update' | 'security' | 'appearance' | 'finance';
 
 export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: string; desc: string }[] = [
-  { key: 'users', label: 'کاربران و دسترسی', icon: 'users', desc: 'نام، نقش، رمز و الزام ورود دو صاحب کار' },
+  { key: 'users', label: 'کاربران و دسترسی', icon: 'users', desc: 'کاربران، نقش‌ها و مجوزهای دسترسی' },
   { key: 'site-sync', label: 'همگام‌سازی سایت', icon: 'swap', desc: 'اتصال به سایت، صف رویدادها و سفارش‌ها' },
   { key: 'backup', label: 'پشتیبان رمزشده', icon: 'shield', desc: 'ساخت و بازیابی پشتیبان با رمز' },
   { key: 'reminder', label: 'یادآوری سررسید چک', icon: 'alert', desc: 'چند روز قبل از سررسید یادآوری شود' },
@@ -43,8 +44,7 @@ export function SettingsShell({ s, version, updateState, intent, theme, scanSoun
           <h3>{active.label}</h3>
           <p className="muted">{active.desc}</p>
         </div>
-        {section === 'users' &&
-          <SettingsPage s={s} version={version} updateState={updateState} section="users" />}
+        {section === 'users' && <UsersPage s={s} />}
         {section === 'site-sync' && <>
           <SiteSyncSettings s={s} />
           <SettingsExtra s={s} section="site-sync" />

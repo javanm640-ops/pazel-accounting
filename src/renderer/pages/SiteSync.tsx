@@ -19,7 +19,7 @@ export function SiteSyncSettings({ s }: { s: Store }) {
   const [apiKey, setApiKey] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState('');
-  const isManager = !s.currentUser || s.currentUser.role === 'manager';
+  const isManager = !s.currentUser || (s.auth?.permissions ?? []).includes('settings.edit');
   const reload = () => { void api().getSyncSettings().then((d: any) => {
     setSt(d); setBaseUrl(d.baseUrl ?? ''); setEnabled(!!d.enabled);
   }).catch(() => {}); };
@@ -84,7 +84,7 @@ export function SiteSyncSettings({ s }: { s: Store }) {
         تا وقتی سمت سایت آماده نشده، همگام‌سازی را غیرفعال نگه دارید؛ رویدادها در صف می‌مانند و گم نمی‌شوند.
         سفارش پرداخت‌شدهٔ سایت اول اینجا در «سفارش‌های سایت» می‌نشیند و فقط با تأیید شما سند فروش می‌شود
         تا موجودی دقیقاً یک بار کم شود.</p>
-      {!isManager && <p className="muted">تغییر تنظیمات همگام‌سازی فقط با مدیر کامل ممکن است.</p>}
+      {!isManager && <p className="muted">تغییر تنظیمات همگام‌سازی نیازمند مجوز ویرایش تنظیمات است.</p>}
     </Card>
   );
 }

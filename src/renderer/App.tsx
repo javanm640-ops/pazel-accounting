@@ -150,11 +150,15 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async () => {
+    // نبود مجوز مشاهدهٔ یک بخش نباید کل برنامه را بیندازد؛ آن بخش خالی می‌ماند.
+    const safe = (p: Promise<any>, fallback: any) => p.catch(() => fallback);
     const [products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents] =
       await Promise.all([
-        api().listProducts(), api().listCustomers(), api().listSuppliers(), api().listBankAccounts(),
-        api().listCheques(), api().chequeAlerts(7), api().lowStock(), api().dashboardStats(),
-        api().salesSeries(30), api().listUsers(), api().listPayments(300), api().journalList(500), api().listDocuments(100),
+        safe(api().listProducts(), []), safe(api().listCustomers(), []), safe(api().listSuppliers(), []),
+        safe(api().listBankAccounts(), []), safe(api().listCheques(), []), safe(api().chequeAlerts(7), []),
+        safe(api().lowStock(), []), safe(api().dashboardStats(), {}), safe(api().salesSeries(30), []),
+        safe(api().listUsers(), []), safe(api().listPayments(300), []), safe(api().journalList(500), []),
+        safe(api().listDocuments(100), []),
       ]);
     setData(normalizeStoreData({ products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents }));
   }, []);
@@ -355,11 +359,11 @@ export default function App() {
           <div className="user-chip">
             <div className="avatar">{(auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'ک').slice(0, 1)}</div>
             <div><div style={{ fontWeight: 700, fontSize: 13 }}>{auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'کاربر'}</div>
-              <div className="muted">{auth?.currentUser ? ROLE_FA[auth.currentUser.role as 'manager' | 'limited'] ?? 'صاحب کار' : 'کاربر پیش‌فرض'}</div></div>
+              <div className="muted">{auth?.currentUser ? (auth.currentUser.role_name ?? ROLE_FA[auth.currentUser.role] ?? 'صاحب کار') : 'کاربر پیش‌فرض'}</div></div>
             {!auth?.loginRequired && (auth?.users?.length ?? 0) > 1 &&
               <select className="input user-switch" aria-label="کاربر جاری" value={auth?.currentUser?.id ?? 1}
                 onChange={async e => { try { setAuth(await api().selectUser(+e.target.value)); await refresh(); } catch (err: any) { toast(err.message, 'err'); } }}>
-                {(auth.users as any[]).filter((u: any) => u.active).map((u: any) =>
+                {(auth.users as any[]).filter((u: any) => u.active && !u.has_password).map((u: any) =>
                   <option key={u.id} value={u.id}>{u.name}</option>)}
               </select>}
             {auth?.loginRequired && auth?.currentUser &&
