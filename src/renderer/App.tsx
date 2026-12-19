@@ -10,6 +10,7 @@ import { PurchasePage } from './pages/Purchase';
 import { ReturnPage } from './pages/Returns';
 import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage } from './pages/Treasury';
+import { LedgerStandardPage } from './pages/LedgerStandard';
 import { AllocationCard, ChequesFullPage, RemindersCard } from './pages/Modules';
 import { SiteOrdersPanel } from './pages/SiteSync';
 import { SiteConnectionPage, SiteDiscountsPage, SiteReturnsPage, SiteSettlementsPage, SiteShippingPage } from './pages/SiteSection';
@@ -92,7 +93,12 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     ] },
     { key: 'ledger', label: 'حسابداری', icon: 'book', subs: [
       { label: 'دفتر کل و معین', page: 'ledger' },
-      { label: 'تراز آزمایشی', page: 'ledger', intent: 'trial' },
+      { label: 'سرفصل حساب‌ها', page: 'ledger-std', intent: 'ledger:accounts' },
+      { label: 'سند دستی', page: 'ledger-std', intent: 'ledger:vouchers' },
+      { label: 'تراز سطحی', page: 'ledger-std', intent: 'ledger:trial', tone: 'info' },
+      { label: 'حساب‌های پیش‌فرض', page: 'ledger-std', intent: 'ledger:defaults' },
+      { label: 'دسته‌های هزینه', page: 'ledger-std', intent: 'ledger:expenses' },
+      { label: 'اشخاص تفصیلی', page: 'ledger-std', intent: 'ledger:persons' },
       { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
       { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },
@@ -120,7 +126,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'reports': 'گزارشات', 'site-orders': 'سفارش‌های سایت', 'site-shipping': 'ارسال و کد رهگیری', 'site-returns': 'مرجوعی‌های سایت', 'site-discounts': 'تخفیف‌های سایت', 'site-settlements': 'تسویهٔ زرین‌پال', 'site-connection': 'وضعیت اتصال سایت', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
+  'reports': 'گزارشات', 'site-orders': 'سفارش‌های سایت', 'site-shipping': 'ارسال و کد رهگیری', 'site-returns': 'مرجوعی‌های سایت', 'site-discounts': 'تخفیف‌های سایت', 'site-settlements': 'تسویهٔ زرین‌پال', 'site-connection': 'وضعیت اتصال سایت', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش', 'ledger-std': 'دفتر استاندارد',
 };
 
 export default function App() {
@@ -443,6 +449,7 @@ export default function App() {
             : page === 'payments' ? <><PaymentsPage s={store} intent={intent} /><AllocationCard s={store} /></>
             : page === 'cheques' ? <ChequesFullPage s={store} intent={intent} />
             : page === 'ledger' ? <LedgerPage s={store} />
+            : page === 'ledger-std' ? <LedgerStandardPage s={store} intent={intent} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
             : <SettingsShell s={store} version={APP_VERSION} updateState={updateState} intent={intent} theme={theme} scanSound={scanSound} onToggleTheme={toggleTheme} onToggleScanSound={toggleScanSound} />}
           </ErrorBoundary>
