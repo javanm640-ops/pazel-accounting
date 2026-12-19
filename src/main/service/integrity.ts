@@ -4,7 +4,20 @@ import { ServiceCore, today } from './core';
  * روی دادهٔ سالم همه سبز است؛ تست‌ها هر بند را با خرابی عمدی روی دیتابیس آزمایشی قرمز می‌کنند. */
 
 export type CheckLevel = 'ok' | 'warn' | 'error';
-export interface CheckResult { key: string; title: string; level: CheckLevel; message: string; samples: any[] }
+export interface CheckResult { key: string; title: string; level: CheckLevel; message: string; samples: any[]; fix?: string }
+/** مقصد کلیک برای رفتن به جای مشکل. UI هر kind را به صفحهٔ خودش می‌برد. */
+export type IssueLink =
+  | { kind: 'document'; documentId: number }
+  | { kind: 'account'; code: string; tafziliType?: string | null; tafziliId?: number | null; fromIso?: string; toIso?: string }
+  | { kind: 'product'; productId: number }
+  | { kind: 'cheque'; chequeId: number }
+  | { kind: 'party'; partyType: 'customer' | 'supplier'; partyId: number }
+  | { kind: 'asset'; assetId?: number }
+  | { kind: 'recurring'; templateId?: number; runId?: number }
+  | { kind: 'opening' } | { kind: 'bankRecon'; bankAccountId: number } | { kind: 'vat'; jy: number; quarter?: number }
+  | { kind: 'fiscal'; jy?: number } | { kind: 'sync' } | { kind: 'backup' };
+/** اصلاح خودکار امن که UI می‌تواند دکمه‌اش را نشان دهد (همان متدهای عادی سرویس). */
+export interface AutoFix { label: string; method: string; args: any[] }
 const CLOSING = "('closing_pnl','closing_result','closing_balance','opening')";
 const SAMPLE = 20;
 
@@ -105,7 +118,7 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
           const neg = this.all(`SELECT b.id bankAccountId, b.name, SUM(jl.debit_rials-jl.credit_rials) balance FROM journal_lines jl
             JOIN bank_accounts b ON b.id=jl.tafzili_id WHERE jl.tafzili_type='bank' AND jl.account_code=? GROUP BY b.id HAVING SUM(jl.debit_rials-jl.credit_rials)<0`, this.acc('cash'));
           add('cash_negative', 'ماندهٔ صندوق', neg, 'warn', 'هیچ صندوقی منفی نیست', n => `${n} صندوق ماندهٔ منفی دارد`);
-          const badMatch = this.all(`SELECT m.id matchId, s.amount_rials statementRials, jl.debit_rials-jl.credit_rials ledgerRials FROM bank_recon_matches m
+          const badMatch = this.all(`SELECT m.id matchId, s.bank_account_id bankAccountId, s.amount_rials statementRials, jl.debit_rials-jl.credit_rials ledgerRials FROM bank_recon_matches m
             JOIN bank_statement_lines s ON s.id=m.statement_line_id LEFT JOIN journal_lines jl ON jl.id=m.journal_line_id
             WHERE jl.id IS NULL OR s.amount_rials<>jl.debit_rials-jl.credit_rials LIMIT 50`);
           add('bank_matches', 'تطبیق‌های بانکی', badMatch, 'error', 'همهٔ تطبیق‌های بانکی هم‌مبلغ‌اند', n => `${n} تطبیق بانکی نادرست`);
@@ -159,19 +172,127 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
           add('sync', 'صف همگام‌سازی سایت', bad, 'warn', 'صف همگام‌سازی گیر نکرده', n => `${n} رویداد ناموفق یا بیش از یک روز در صف`);
         });
       });
+      this.withBypass(() => { for (const c of checks) this.decorateCheck(c); });
       const counts = { ok: 0, warn: 0, error: 0 } as Record<CheckLevel, number>;
       for (const c of checks) counts[c.level]++;
       return { ranAt: new Date().toISOString(), ms: Date.now() - t0, level: counts.error ? 'error' : counts.warn ? 'warn' : 'ok', counts, checks };
+    }
+    entryDoc(entryId: number): number | null { return this.one('SELECT document_id d FROM journal_entries WHERE id=?', entryId)?.d ?? null; }
+    docLabel(documentId: number | null): string | null {
+      if (!documentId) return null;
+      const d = this.one('SELECT doc_type, doc_number, date_iso FROM documents WHERE id=?', documentId);
+      return d ? `${d.doc_type} شمارهٔ ${d.doc_number} (${d.date_iso})` : null;
+    }
+    /** اولین سندی که ماندهٔ صندوق را منفی کرد. */
+    cashCulprit(bankAccountId: number) {
+      let run = 0;
+      for (const l of this.all(`SELECT je.document_id doc, je.date_iso date, jl.debit_rials-jl.credit_rials amt FROM journal_lines jl
+        JOIN journal_entries je ON je.id=jl.entry_id WHERE jl.account_code=? AND jl.tafzili_type='bank' AND jl.tafzili_id=? ORDER BY je.date_iso, je.id`, this.acc('cash'), bankAccountId)) {
+        run += Number(l.amt);
+        if (run < 0) return { documentId: l.doc, dateIso: l.date, balanceAfter: run };
+      }
+      return null;
+    }
+    /** اولین سندی که موجودی کالا را منفی کرد. */
+    stockCulprit(productId: number) {
+      let run = 0;
+      for (const m of this.all(`SELECT sm.document_id doc, d.date_iso date, sm.qty FROM stock_movements sm JOIN documents d ON d.id=sm.document_id
+        WHERE sm.product_id=? ORDER BY d.date_iso, sm.id`, productId)) {
+        run += Number(m.qty);
+        if (run < 0) return { documentId: m.doc, dateIso: m.date, qtyAfter: run };
+      }
+      return null;
+    }
+    /** به هر نمونه مقصد کلیک (link)، توضیح اصلاح (fix)، سند شروع مشکل و در صورت امکان اصلاح خودکار امن (autoFix) می‌دهد. */
+    decorateCheck(c: CheckResult) {
+      const FIX: Record<string, string> = {
+        db: 'فایل دیتابیس آسیب دیده؛ از آخرین پشتیبان سالم بازیابی کنید و دوباره چکاپ بزنید.',
+        balance: 'سندها با قفل ضدتغییر ثبت می‌شوند؛ سند ناتراز یعنی فایل بیرون از برنامه دستکاری شده. پشتیبان سالم را بازیابی کنید.',
+        accounts: 'سند را باز کنید و با سند برگشتی/اصلاحی روی حساب معین و تفصیلی درست ثبت کنید.',
+        documents: 'سند را باز کنید؛ اگر ثبت ناقص است برگشتش بزنید و دوباره ثبت کنید.',
+        stock: 'دفتر حساب موجودی کالا را با گردش انبار مقایسه کنید؛ سند دستی روی این حساب مجاز نیست.',
+        stock_negative: 'سندی که موجودی را منفی کرد باز کنید: یا خرید قبلش جا مانده، یا مقدار فروش/برگشت اشتباه است.',
+        cheques: 'چک‌های این شخص را با دفتر اسناد دریافتنی/پرداختنی مقایسه کنید؛ چکی که وضعیتش بدون سند عوض شده را اصلاح کنید.',
+        parties: 'پرداخت‌های این شخص را باز کنید و به فاکتورهای باز تخصیص دهید.',
+        cash_negative: 'سندی که صندوق را منفی کرد باز کنید: یا ماندهٔ اول صندوق در افتتاحیه نیامده، یا روش پرداخت آن سند باید بانک باشد.',
+        bank_matches: 'در مغایرت بانکی این تطبیق را لغو و دوباره تطبیق دهید.',
+        fiscal: 'سند را باز کنید؛ اگر بعد از قفل ثبت شده، ماه را با دلیل باز و تکلیفش را روشن کنید.',
+        vat: 'عدد فصل بعد از تسویه عوض شده؛ اختلاف را با سند اصلاحی در فصل باز ثبت کنید.',
+        assets: 'دفتر دارایی را با دفتر کل مقایسه کنید؛ دارایی‌ای که با سند دستی آمده را در دفتر دارایی ثبت کنید.',
+        depreciation_due: 'استهلاک ماه‌های گذشته ثبت نشده؛ با دکمهٔ اجرا ثبت می‌شود.',
+        recurring: 'نوبت جامانده را با تاریخ دورهٔ باز ثبت کنید.',
+        opening: 'فقط یک افتتاحیه باید فعال باشد؛ اضافه را برگشت بزنید.',
+        sync: 'تنظیمات همگام‌سازی سایت و اتصال اینترنت را بررسی کنید.',
+      };
+      c.fix = FIX[c.key];
+      c.samples = c.samples.map((smp: any) => {
+        const out: any = { ...smp };
+        const set = (link: IssueLink, label?: string | null) => { out.link = link; if (label) out.linkLabel = label; };
+        let doc: number | null = smp.documentId ?? (smp.entryId ? this.entryDoc(smp.entryId) : null);
+        switch (c.key) {
+          case 'db': set({ kind: 'backup' }); break;
+          case 'balance': case 'accounts': case 'documents': case 'fiscal':
+            if (doc) set({ kind: 'document', documentId: doc }, this.docLabel(doc));
+            else if (smp.jy) set({ kind: 'fiscal', jy: smp.jy });
+            break;
+          case 'stock':
+            if (doc) set({ kind: 'document', documentId: doc }, this.docLabel(doc));
+            else set({ kind: 'account', code: this.acc('inventory') }, 'دفتر حساب موجودی کالا');
+            break;
+          case 'stock_negative': {
+            const cul = this.stockCulprit(smp.productId);
+            if (cul) { out.culprit = cul; set({ kind: 'document', documentId: cul.documentId }, this.docLabel(cul.documentId)); }
+            else set({ kind: 'product', productId: smp.productId });
+            out.secondaryLink = { kind: 'product', productId: smp.productId };
+            break;
+          }
+          case 'cheques': {
+            const [pt, pid] = String(smp.party).split(':');
+            if (pt === 'customer' || pt === 'supplier') set({ kind: 'party', partyType: pt, partyId: Number(pid) });
+            out.secondaryLink = { kind: 'account', code: this.acc(String(smp.problem).includes('دریافتنی') ? 'cheques_receivable' : 'cheques_payable'), tafziliType: pt, tafziliId: Number(pid) };
+            break;
+          }
+          case 'parties': set({ kind: 'party', partyType: smp.partyType, partyId: smp.partyId }); break;
+          case 'cash_negative': {
+            const cul = this.cashCulprit(smp.bankAccountId);
+            if (cul) { out.culprit = cul; set({ kind: 'document', documentId: cul.documentId }, this.docLabel(cul.documentId)); }
+            out.secondaryLink = { kind: 'account', code: this.acc('cash'), tafziliType: 'bank', tafziliId: smp.bankAccountId };
+            if (!cul) set(out.secondaryLink);
+            if (!this.one("SELECT 1 FROM opening_runs WHERE status='posted'")) out.tertiaryLink = { kind: 'opening' };
+            break;
+          }
+          case 'bank_matches': if (smp.bankAccountId) set({ kind: 'bankRecon', bankAccountId: smp.bankAccountId }); break;
+          case 'vat': set({ kind: 'vat', jy: smp.jy, quarter: smp.quarter }); break;
+          case 'assets': set({ kind: 'asset' }); break;
+          case 'depreciation_due': {
+            const a = this.one('SELECT id FROM fixed_assets WHERE name=? ORDER BY id LIMIT 1', smp.asset);
+            set({ kind: 'asset', assetId: a?.id });
+            if (!smp.problem) out.autoFix = { label: 'ثبت استهلاک‌های جامانده', method: 'runScheduledAccounting', args: [] } as AutoFix;
+            break;
+          }
+          case 'recurring':
+            set({ kind: 'recurring', runId: smp.runId });
+            out.autoFix = { label: 'ثبت با تاریخ امروز', method: 'postMissedRecurring', args: [smp.runId] } as AutoFix;
+            break;
+          case 'opening': set({ kind: 'opening' }); break;
+          case 'sync': set({ kind: 'sync' }); break;
+        }
+        if (out.culprit) out.culprit.label = this.docLabel(out.culprit.documentId);
+        return out;
+      });
     }
     /** خروجی CSV چکاپ (با BOM برای اکسل). */
     exportIntegrityCsv(): string {
       const r = this.integrityCheck();
       const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const fa = { ok: 'درست', warn: 'هشدار', error: 'خطا' } as const;
-      const rows = [['بند', 'وضعیت', 'پیام', 'نمونه'].map(esc).join(',')];
+      const rows = [['بند', 'وضعیت', 'پیام', 'سند شروع مشکل', 'راه اصلاح', 'نمونه'].map(esc).join(',')];
       for (const c of r.checks) {
-        if (!c.samples.length) rows.push([c.title, fa[c.level], c.message, ''].map(esc).join(','));
-        for (const s of c.samples) rows.push([c.title, fa[c.level], c.message, JSON.stringify(s)].map(esc).join(','));
+        if (!c.samples.length) rows.push([c.title, fa[c.level], c.message, '', c.level === 'ok' ? '' : c.fix ?? '', ''].map(esc).join(','));
+        for (const s of c.samples) {
+          const { link, secondaryLink, tertiaryLink, autoFix, culprit, linkLabel, ...rest } = s;
+          rows.push([c.title, fa[c.level], c.message, culprit?.label ?? linkLabel ?? '', c.fix ?? '', JSON.stringify(rest)].map(esc).join(','));
+        }
       }
       return '\uFEFF' + rows.join('\r\n');
     }

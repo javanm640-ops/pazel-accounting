@@ -117,6 +117,37 @@ describe('چکاپ سلامت دفاتر', () => {
   });
 });
 
+describe('چکاپ: رفتن به جای مشکل', () => {
+  it('صندوق منفی: سند شروع مشکل، دفتر صندوق، افتتاحیه؛ نوبت جامانده با اصلاح خودکار', () => {
+    s.postVoucherDirect({ dateIso: '2026-12-01', description: 'ورود', lines: [{ accountCode: '1010', tafziliType: 'bank', tafziliId: 3, debitRials: 1000 }, { accountCode: '3010', creditRials: 1000 }] });
+    const bad = s.postVoucherDirect({ dateIso: '2026-12-05', description: 'برداشت زیاد', lines: [{ accountCode: '6010', debitRials: 2500 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 2500 }] });
+    s.postVoucherDirect({ dateIso: '2026-12-06', description: 'بعدی', lines: [{ accountCode: '6010', debitRials: 10 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 10 }] });
+    const c = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative');
+    expect(c.level).toBe('warn');
+    expect(c.fix).toMatch(/افتتاحیه/);
+    const smp = c.samples[0];
+    expect(smp.link).toEqual({ kind: 'document', documentId: bad });
+    expect(smp.culprit).toMatchObject({ documentId: bad, dateIso: '2026-12-05', balanceAfter: -1500 });
+    expect(smp.secondaryLink).toMatchObject({ kind: 'account', code: '1010', tafziliType: 'bank', tafziliId: 3 });
+    expect(smp.tertiaryLink).toEqual({ kind: 'opening' });
+    const t = s.saveRecurring({ name: 'x', description: 'x', lines: [{ accountCode: '6040', debitRials: 5 }, { accountCode: '1020', tafziliType: 'bank', tafziliId: 1, creditRials: 5 }], dayOfMonth: 1, startIso: '2026-03-21' });
+    db.prepare("INSERT INTO recurring_runs(template_id,due_iso,status) VALUES (?,'2026-03-21','missed')").run(t);
+    const rc = s.integrityCheck().checks.find((x: any) => x.key === 'recurring').samples[0];
+    expect(rc.autoFix.method).toBe('postMissedRecurring');
+    (s as any)[rc.autoFix.method](...rc.autoFix.args);
+    expect(s.integrityCheck().checks.find((x: any) => x.key === 'recurring').level).toBe('ok');
+    expect(s.exportIntegrityCsv()).toMatch(/سند شروع مشکل/);
+  });
+  it('خرابی سند: کلیک به خود سند', () => {
+    realistic(4);
+    dropGuards();
+    const l = db.prepare("SELECT jl.id, je.document_id d FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.document_id IS NOT NULL AND jl.debit_rials>0 LIMIT 1").get() as any;
+    db.prepare('UPDATE journal_lines SET debit_rials=debit_rials+1 WHERE id=?').run(l.id);
+    const b = s.integrityCheck().checks.find((x: any) => x.key === 'balance');
+    expect(b.samples.some((x: any) => x.link?.kind === 'document' && x.link.documentId === l.d)).toBe(true);
+  });
+});
+
 describe.runIf(process.env.PERF === '1')('سرعت روی ۵۰ هزار سند', () => {
   it('گزارش‌ها زیر یک ثانیه', () => {
     const cus = s.createCustomer({ name: 'م' });

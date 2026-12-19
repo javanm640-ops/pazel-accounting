@@ -124,3 +124,5 @@
 - closeFiscalYear با خطای پایه (db، balance، accounts، stock) رد می‌شود. بعد از بازیابی پشتیبان، main.ts چکاپ را اجرا و خلاصه را در تنظیم integrity_after_restore می‌گذارد.
 - سند cheque_deposit عمداً ردیف دفتر ندارد.
 - سرعت: ایندکس‌های idx_jl_entry، idx_je_doc، idx_docs_type_date، idx_docs_date، idx_cheques_doc. آزمون سرعت با PERF=1 (و PERF_K هزار سند) اجرا می‌شود؛ روی ۵۰ هزار فروش: ثبت فروش ۱۸ms، گزارش‌ها زیر ۲۱۰ms، چکاپ حدود ۵ ثانیه.
+- رفتن به جای مشکل (۲۸ آذر ۱۴۰۵): هر بند `fix` (راه اصلاح فارسی) دارد و هر نمونه `link` (مقصد کلیک)، و در صورت وجود `linkLabel`، `culprit` (اولین سندی که مشکل از آن شروع شد، با برچسب)، `secondaryLink`/`tertiaryLink` و `autoFix` ({label, method, args} — همان متد عادی سرویس؛ UI دکمه نشان دهد و بعدش چکاپ را دوباره بزند).
+- انواع link: document{documentId} → صفحهٔ سند؛ account{code,tafziliType?,tafziliId?} → دفتر حساب/تفصیلی؛ product{productId}؛ cheque{chequeId}؛ party{partyType,partyId}؛ asset{assetId?}؛ recurring{templateId?,runId?}؛ opening؛ bankRecon{bankAccountId}؛ vat{jy,quarter?}؛ fiscal{jy?}؛ sync؛ backup.
