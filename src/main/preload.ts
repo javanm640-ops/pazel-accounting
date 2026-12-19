@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 const methods = [
-  'listProducts', 'listCategories', 'createCategory', 'assignProductsCategory', 'categoryReport', 'createProduct', 'listCustomers', 'createCustomer', 'listSuppliers', 'createSupplier',
+  'listNotes','createNote','completeNote','snoozeNote','deleteNote','dueNoteAlarms',
+    'listProducts', 'listCategories', 'createCategory', 'assignProductsCategory', 'categoryReport', 'createProduct', 'listCustomers', 'createCustomer', 'listSuppliers', 'createSupplier',
   'listBankAccounts', 'postSale', 'postPurchase', 'postSalesReturn', 'postPurchaseReturn', 'reverseDocument',
   'issueCheque', 'payCheque', 'listCheques', 'chequeAlerts', 'recordExpense', 'recordPartyPayment',
   'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',

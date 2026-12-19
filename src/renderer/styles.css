@@ -664,3 +664,28 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .product-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .product-cell{display:flex;align-items:center;gap:10px;min-width:0}
 .suggest-item .product-cell{flex:1}
+
+/* ساعت داشبورد + روز و تاریخ زیر آن (تقویم و دسته‌بندی از داشبورد حذف شد) */
+.clock-row{max-width:340px;margin:0 auto 14px}
+.clock-date{font-size:17px;font-weight:800;color:var(--green-dark,#064E45);text-align:center}
+html[data-theme="dark"] .clock-date{color:#7fd8bd}
+
+/* یادداشت و یادآوری */
+.notes-shortcut{position:relative}
+.notes-count{position:static;background:#c0271b;color:#fff;border-radius:999px;
+  min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:900}
+.notes-form{display:grid;gap:10px;margin-bottom:16px}
+.notes-alarm-toggle{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
+.notes-when{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.notes-time{width:130px}
+.notes-list{display:grid;gap:8px;max-height:46vh;overflow-y:auto}
+.note-row{display:flex;align-items:center;gap:9px;padding:11px 13px;border-radius:13px;
+  border:1px solid var(--border-soft,rgba(0,0,0,.08));background:rgba(255,255,255,.55)}
+html[data-theme="dark"] .note-row{background:rgba(255,255,255,.05)}
+.note-row.overdue{border-color:#e5a49e;background:rgba(192,39,27,.07)}
+.note-row.done{opacity:.55}
+.note-row.done .note-main strong{text-decoration:line-through}
+.note-main{flex:1;min-width:0}
+.note-overdue-text{color:#c0271b;font-weight:800}
+.btn.ghost.danger{color:#c0271b}

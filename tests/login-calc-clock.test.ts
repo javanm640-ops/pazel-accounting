@@ -42,7 +42,7 @@ describe('simple sale calculator', () => {
   });
 });
 
-describe('dashboard clock and Shamsi calendar', () => {
+describe('dashboard clock (calendar removed at owner request)', () => {
   it('calendar grid covers the current Shamsi month with today inside', () => {
     const today = new Date().toISOString().slice(0, 10);
     const { jy, jm, jd } = jalaliParts(today);
@@ -51,10 +51,13 @@ describe('dashboard clock and Shamsi calendar', () => {
     expect(cells.some(c => c.jd === jd && c.iso === today)).toBe(true);
     expect(leadingBlanks).toBe(cells[0].weekday);
   });
-  it('dashboard renders analog clock and calendar', () => {
+  it('dashboard renders analog clock with weekday+date, no calendar, no categories card', () => {
     const dash = readFileSync('src/renderer/pages/Dashboard.tsx', 'utf8');
     expect(dash).toContain('AnalogClock');
-    expect(dash).toContain('ShamsiCalendar');
     expect(dash).toContain('fill="#ffffff"');
+    expect(dash).toContain('clock-date');
+    expect(dash).not.toContain('ShamsiCalendar');
+    expect(dash).not.toContain('تقویم شمسی');
+    expect(dash).not.toContain('دسته‌بندی‌ها');
   });
 });

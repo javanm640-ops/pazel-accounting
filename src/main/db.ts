@@ -239,6 +239,16 @@ function migrate(db: Db): void {
     WHERE category_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_products_category_id ON products(category_id);
   `);
+  // یادداشت و یادآوری با آلارم: زمان‌ها میلی‌ثانیهٔ epoch (ساعت محلی کاربر در رابط ساخته می‌شود).
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT,
+    remind_at_ms INTEGER, snoozed_until_ms INTEGER, last_alarmed_at_ms INTEGER,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','done')),
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), done_at TEXT);
+  CREATE INDEX IF NOT EXISTS idx_notes_status_remind ON notes(status, remind_at_ms);
+  `);
   addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
   addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)

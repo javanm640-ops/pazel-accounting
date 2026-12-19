@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
-import { Badge, Card, DataTable, Empty, Icon, ProductThumb } from '../ui';
+import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
-import { jalaliCalendarGrid, jalaliParts, JALALI_MONTHS, JALALI_WEEKDAYS } from '../../shared/jalali';
+import { jalaliParts, jalaliWeekday, JALALI_MONTHS, JALALI_WEEKDAYS } from '../../shared/jalali';
 
 const Kpi = ({ icon, color, label, value, sub }: any) => (
   <div className="glass kpi-card">
@@ -26,9 +26,8 @@ export function Dashboard({ s }: { s: Store }) {
           <span className="spacer" style={{ flex: 1 }} />
           <button className="btn ghost" onClick={() => s.go(s.alerts.length ? 'cheques' : 'products')}>مشاهده</button>
         </div>)}
-      <div className="grid two clock-cal">
+      <div className="clock-row">
         <Card title="ساعت" icon="trend"><AnalogClock /></Card>
-        <Card title="تقویم شمسی" icon="chart"><ShamsiCalendar /></Card>
       </div>
       <div className="grid kpi">
         <Kpi icon="cart" color="#087F65" label="فروش امروز" value={faMoney(st?.salesToday ?? 0)} sub={`${faNum(st?.salesCountToday ?? 0)} فاکتور`} />
@@ -48,18 +47,6 @@ export function Dashboard({ s }: { s: Store }) {
           <p className="muted" style={{ textAlign: 'center' }}>فروش اینترنتی پس از اتصال همگام‌سازی سایت در این نمودار می‌آید.</p>
         </Card>
       </div>
-      {(s.categories ?? []).length > 0 && (
-        <Card title="دسته‌بندی‌ها" icon="box" action={<button className="btn ghost" onClick={() => s.goIntent?.('products', 'categories')}>همهٔ دسته‌ها</button>}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 12 }}>
-            {(s.categories ?? []).filter((c: any) => c.active !== 0).map((c: any) => (
-              <button key={c.id} className="glass" style={{ padding: 12, borderRadius: 14, textAlign: 'center', cursor: 'pointer', border: 'none', font: 'inherit', color: 'inherit' }}
-                onClick={() => s.goIntent?.('products', 'categories')}>
-                <ProductThumb product={c} size={64} />
-                <div style={{ marginTop: 8 }}><strong>{c.name}</strong></div>
-                <div className="muted">{faNum(c.productCount ?? 0)} کالا</div>
-              </button>))}
-          </div>
-        </Card>)}
       <div className="grid two">
         <Card title="خلاصه وضعیت مالی" icon="wallet">
           {trial.length ? <>
@@ -129,31 +116,11 @@ function AnalogClock() {
       <div className="clock-digital">
         {faDigits(String(now.getHours()).padStart(2, '0'))}:{faDigits(String(now.getMinutes()).padStart(2, '0'))}:{faDigits(String(now.getSeconds()).padStart(2, '0'))}
       </div>
-    </div>
-  );
-}
-
-/** تقویم ماه جاری شمسی با برجسته‌سازی امروز. */
-function ShamsiCalendar() {
-  const today = todayIso();
-  const { jy, jm, jd } = jalaliParts(today);
-  const { leadingBlanks, cells } = jalaliCalendarGrid(jy, jm);
-  return (
-    <div className="shamsi-cal">
-      <div className="shamsi-cal-title">{JALALI_MONTHS[jm - 1]} {faDigits(jy)}</div>
-      <div className="shamsi-cal-grid shamsi-cal-head">
-        {JALALI_WEEKDAYS.map(d => <span key={d}>{d}</span>)}
-      </div>
-      <div className="shamsi-cal-grid">
-        {Array.from({ length: leadingBlanks }, (_, i) => <span key={`b${i}`} />)}
-        {cells.map(c => (
-          <span key={c.jd} className={`shamsi-cal-day ${c.jd === jd ? 'today' : ''} ${c.weekday === 6 ? 'friday' : ''}`}>
-            {faDigits(c.jd)}
-          </span>))}
-      </div>
-      <div className="muted" style={{ textAlign: 'center', marginTop: 8 }}>
-        امروز: {JALALI_WEEKDAYS[cells.find(c => c.jd === jd)?.weekday ?? 0]} {faDigits(jd)} {JALALI_MONTHS[jm - 1]} {faDigits(jy)}
-      </div>
+      <div className="clock-date">{(() => {
+        const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const { jy, jm, jd } = jalaliParts(iso);
+        return `${JALALI_WEEKDAYS[jalaliWeekday(iso)]} ${faDigits(jd)} ${JALALI_MONTHS[jm - 1]} ${faDigits(jy)}`;
+      })()}</div>
     </div>
   );
 }

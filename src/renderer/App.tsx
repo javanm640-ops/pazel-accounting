@@ -18,6 +18,7 @@ import { APP_VERSION, versionLabel } from './buildInfo';
 import { normalizeStoreData } from '../shared/reportRows';
 import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
+import { NotesShortcut } from './pages/Notes';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -346,6 +347,7 @@ export default function App() {
             <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
               <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
             </button>))}
+          <NotesShortcut toast={toast} />
         </nav>
         <header className="glass topbar">
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
