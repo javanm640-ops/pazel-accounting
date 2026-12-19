@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { openDb } from './db';
 import { AccountingService } from './service';
+import { validateIpcArgs } from './ipcValidation';
 import { checkForUpdates, registerUpdaterIpc } from './updater';
 
 let service: AccountingService;
@@ -35,7 +36,7 @@ function registerIpc(): void {
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
   ] as const;
   for (const m of methods) {
-    ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => (service as any)[m](...args));
+    ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => { validateIpcArgs(m, args); return (service as any)[m](...args); });
   }
   // پیوست‌ها (تصویر فاکتور): فایل داخل پوشهٔ دادهٔ برنامه کپی می‌شود تا با جابه‌جایی
   // فایل اصلی از بین نرود؛ مسیر برگشتی در سند ذخیره می‌شود.
