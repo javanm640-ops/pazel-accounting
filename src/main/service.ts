@@ -9,6 +9,7 @@ import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './ba
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../shared/auth';
 import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../shared/reminders';
 import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../shared/siteSync';
+import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements } from '../shared/siteSection';
 
 export interface SyncFetchResponse {
   ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>;
@@ -961,7 +962,16 @@ export class AccountingService {
         .map((l: any) => ({ productId: l.product_id, name: l.product_name ?? l.name, needQty: l.qty, stockQty: l.stockQty }));
       const effectiveStatus = ['pending', 'needs_decision'].includes(o.status) && paid && (unknown || shortage.length)
         ? 'needs_decision' : o.status;
-      return { ...o, payload_json: undefined, lines, paid, unknownProduct: unknown, shortage, effectiveStatus };
+      // روش ارسال و کد رهگیری داخل payload سایت است؛ دفاعی خوانده می‌شود.
+      let payload: any = {};
+      try { payload = JSON.parse(o.payload_json || '{}'); } catch { payload = {}; }
+      const shippingMethod = payload.shippingMethod ?? payload.shipping?.method
+        ?? payload.deliveryMethod ?? payload.shippingType ?? null;
+      const trackingCode = payload.trackingCode ?? payload.shipping?.trackingCode
+        ?? payload.shippingTrackingCode ?? null;
+      return { ...o, payload_json: undefined, lines, paid, unknownProduct: unknown, shortage, effectiveStatus,
+        shippingMethod: shippingMethod ? String(shippingMethod) : null,
+        trackingCode: trackingCode ? String(trackingCode) : null };
     });
   }
   /**
@@ -1037,6 +1047,168 @@ export class AccountingService {
         .run(reason?.trim() || 'با تصمیم مدیر رد شد', o.id);
       this.audit(this.actor(), 'dismiss', 'site_order', o.id, 'status', o.status, 'dismissed');
     });
+  }
+
+  // ---------- بخش «سایت»: کارهای روزانهٔ سایت (سفارش/ارسال/مرجوعی/تخفیف/تسویه) ----------
+  /** خطای درخواست سایت به فارسی روشن؛ متن فارسی خود سایت حفظ می‌شود. */
+  private siteApiError(e: any, cfg: { apiKey: string }, whatFa: string): Error {
+    if (e?.status === 401 || e?.status === 403)
+      return new Error('کلید API سایت اشتباه یا باطل است؛ کلید درست را در تنظیمات همگام‌سازی وارد کنید');
+    if (e?.kind === 'network')
+      return new Error('اتصال به سایت برقرار نشد؛ اینترنت و نشانی سایت را بررسی کنید');
+    const msg = this.sanitizeSyncError(String(e?.message ?? ''), cfg.apiKey);
+    if (/[؀-ۿ]/.test(msg)) return new Error(msg);
+    return new Error(e?.status ? `${whatFa} ناموفق بود (پاسخ سایت: ${e.status})` : `${whatFa} ناموفق بود`);
+  }
+  private async siteApi(path: string, whatFa: string,
+    init: { method?: string; body?: unknown } = {}, opts: SyncRunOptions = {}): Promise<any> {
+    const cfg = this.syncConfig();
+    try {
+      return await this.syncRequest(cfg, path, init, opts.fetchFn);
+    } catch (e: any) { throw this.siteApiError(e, cfg, whatFa); }
+  }
+  /**
+   * دریافت سفارش‌های سایت با دکمهٔ دستی؛ همان pull همگام‌سازی است ولی فعال بودن
+   * همگام‌سازی خودکار شرط نیست (مثل دریافت کاتالوگ). صف ارسال دست نمی‌خورد.
+   */
+  async pullSiteOrdersNow(opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'view');
+    const cfg = this.syncConfig();
+    let pulled: { created: number; updated: number; skipped: number };
+    try {
+      pulled = await this.pullSiteOrders(cfg, opts);
+    } catch (e: any) { throw this.siteApiError(e, cfg, 'دریافت سفارش‌های سایت'); }
+    this.writeSetting('sync_last_at', new Date().toISOString());
+    this.writeSetting('sync_last_status', 'ok');
+    this.writeSetting('sync_last_error', '');
+    this.writeSetting('sync_last_error_kind', '');
+    return { ok: true, ...pulled, ...this.getSyncSettings() };
+  }
+  /**
+   * ثبت کد رهگیری ارسال روی سایت و به‌روز کردن نسخهٔ محلی سفارش.
+   * اول سایت تأیید می‌کند، بعد payload محلی عوض می‌شود؛ خطای سایت یعنی هیچ تغییری.
+   */
+  async registerSiteTrackingCode(siteOrderId: string, trackingCode: string, opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'edit');
+    const code = String(trackingCode ?? '').trim();
+    if (!code) throw new Error('کد رهگیری را وارد کنید');
+    const o = this.one('SELECT * FROM site_orders WHERE site_order_id=?', String(siteOrderId));
+    if (!o) throw new Error('سفارش سایت پیدا نشد؛ اول سفارش‌ها را از سایت دریافت کنید');
+    const data = await this.siteApi(
+      `/api/accounting-sync/orders/${encodeURIComponent(String(siteOrderId))}/shipping`,
+      'ثبت کد رهگیری روی سایت', { method: 'POST', body: { trackingCode: code } }, opts);
+    const remote = (data && typeof data === 'object') ? (data.order ?? data) : {};
+    const newStatus = String(remote.status ?? remote.orderStatus ?? remote.shippingStatus ?? '').trim() || null;
+    let payload: any = {};
+    try { payload = JSON.parse(o.payload_json || '{}'); } catch { payload = {}; }
+    payload.trackingCode = String(remote.trackingCode ?? code);
+    if (newStatus) { payload.status = newStatus; payload.shippingStatus = newStatus; }
+    if (remote.shippingMethod) payload.shippingMethod = remote.shippingMethod;
+    this.tx(() => {
+      this.db.prepare('UPDATE site_orders SET payload_json=?, order_status=COALESCE(?,order_status) WHERE id=?')
+        .run(JSON.stringify(payload), newStatus, o.id);
+      this.audit(this.actor(), 'update', 'site_order', o.id, 'tracking_code', null, payload.trackingCode);
+    });
+    return this.listSiteOrders().find((x: any) => x.site_order_id === String(siteOrderId)) ?? null;
+  }
+  /** مرجوعی‌های سایت، زنده از سایت؛ چیزی در برنامه ذخیره نمی‌شود. */
+  async listSiteReturns(opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'view');
+    const data = await this.siteApi('/api/accounting-sync/returns', 'دریافت مرجوعی‌های سایت', {}, opts);
+    return { ok: true, returns: normalizeSiteReturns(data) };
+  }
+  /** تخفیف‌های سایت: قیمت خط‌خورده/پازل تایم کالاها، کوپن‌ها و تنظیم پازل تایم. */
+  async getSiteDiscounts(opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'view');
+    const data = await this.siteApi('/api/accounting-sync/discounts', 'دریافت تخفیف‌های سایت', {}, opts);
+    return { ok: true, ...normalizeSiteDiscounts(data) };
+  }
+  /**
+   * ویرایش قیمت خط‌خورده (تومان؛ null یعنی حذف تخفیف) و نشان پازل تایم یک کالا روی سایت.
+   * بعد از تأیید سایت، قیمت خط‌خوردهٔ محلی همان کالا هم به‌روز می‌شود.
+   */
+  async updateSiteDiscountProduct(
+    input: { siteProductId?: string | number; productId?: string | number;
+      compareAtPrice?: number | null; isPuzzleTime?: boolean },
+    opts: SyncRunOptions = {}) {
+    this.requirePerm('products', 'edit');
+    const siteProductId = String(input?.siteProductId ?? input?.productId ?? '').trim();
+    if (!siteProductId) throw new Error('کالای سایت مشخص نیست');
+    let compareAtPrice: number | null = null;
+    if (input.compareAtPrice !== null && input.compareAtPrice !== undefined) {
+      compareAtPrice = Number(input.compareAtPrice);
+      if (!Number.isFinite(compareAtPrice) || compareAtPrice < 0)
+        throw new Error('قیمت خط‌خورده باید عددی مثبت به تومان باشد یا خالی بماند');
+      compareAtPrice = Math.round(compareAtPrice);
+      if (compareAtPrice === 0) compareAtPrice = null;
+    }
+    const body: Record<string, unknown> = {
+      productId: siteProductId, siteProductId, compareAtPrice,
+    };
+    if (input.isPuzzleTime !== undefined) body.isPuzzleTime = !!input.isPuzzleTime;
+    const data = await this.siteApi('/api/accounting-sync/discounts/product',
+      'ثبت تخفیف کالا روی سایت', { method: 'POST', body }, opts);
+    const local = this.one('SELECT id FROM products WHERE site_product_id=?', siteProductId);
+    if (local)
+      this.db.prepare('UPDATE products SET site_compare_at_price_rials=? WHERE id=?')
+        .run(compareAtPrice === null ? null : compareAtPrice * 10, local.id);
+    this.audit(this.actor(), 'update', 'site_discount_product', local?.id ?? null,
+      'compare_at_price_toman', null, compareAtPrice === null ? 'حذف' : String(compareAtPrice));
+    return { ok: true, siteProductId, compareAtPrice, isPuzzleTime: body.isPuzzleTime ?? null, response: data ?? null };
+  }
+  /** ساخت/ویرایش کوپن تخفیف سایت؛ id داشته باشد ویرایش است، نداشته باشد ساخت. */
+  async saveSiteCoupon(input: {
+    id?: string | number | null; code?: string; type?: string; value?: number;
+    minOrderAmount?: number | null; maxDiscount?: number | null;
+    usageLimit?: number | null; expiresAt?: string | null; isActive?: boolean;
+  }, opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'edit');
+    const code = String(input?.code ?? '').trim();
+    if (!code) throw new Error('کد کوپن را وارد کنید');
+    const type = ['percent', 'percentage'].includes(String(input.type ?? '').toLowerCase()) ? 'percent' : 'fixed';
+    const value = Number(input.value);
+    if (!Number.isFinite(value) || value <= 0)
+      throw new Error(type === 'percent' ? 'درصد تخفیف کوپن را وارد کنید' : 'مبلغ تخفیف کوپن را به تومان وارد کنید');
+    if (type === 'percent' && value > 100) throw new Error('درصد تخفیف کوپن نمی‌تواند از ۱۰۰ بیشتر باشد');
+    const optNum = (v: unknown): number | null => {
+      const n = Number(v);
+      return v === null || v === undefined || v === '' || !Number.isFinite(n) || n <= 0 ? null : Math.round(n);
+    };
+    const body: Record<string, unknown> = {
+      code, type, value: Math.round(value),
+      minOrderAmount: optNum(input.minOrderAmount),
+      maxDiscount: type === 'percent' ? optNum(input.maxDiscount) : null,
+      usageLimit: optNum(input.usageLimit),
+      expiresAt: String(input.expiresAt ?? '').trim() || null,
+      isActive: input.isActive === undefined ? true : !!input.isActive,
+    };
+    if (input.id !== null && input.id !== undefined && String(input.id).trim() !== '')
+      body.id = /^\d+$/.test(String(input.id).trim()) ? Number(input.id) : String(input.id).trim();
+    const data = await this.siteApi('/api/accounting-sync/discounts/coupon',
+      'ثبت کوپن روی سایت', { method: 'POST', body }, opts);
+    this.audit(this.actor(), body.id ? 'update' : 'create', 'site_coupon', null, 'code', null, code);
+    return { ok: true, coupon: body, response: data ?? null };
+  }
+  /** تنظیم حالت و دسته‌های پازل تایم سایت. */
+  async updateSitePuzzleTime(
+    input: { mode?: string; categoryIds?: (string | number)[] }, opts: SyncRunOptions = {}) {
+    this.requirePerm('sales', 'edit');
+    const mode = String(input?.mode ?? '').trim();
+    if (!mode) throw new Error('حالت پازل تایم مشخص نیست');
+    const categoryIds = [...new Set((input.categoryIds ?? [])
+      .map(x => String(x).trim()).filter(Boolean))];
+    const body = { mode, categoryIds, categories: categoryIds };
+    const data = await this.siteApi('/api/accounting-sync/discounts/puzzle-time',
+      'ثبت تنظیم پازل تایم روی سایت', { method: 'POST', body }, opts);
+    this.audit(this.actor(), 'update', 'site_puzzle_time', null, 'mode', null,
+      `${mode} (${categoryIds.length} دسته)`);
+    return { ok: true, mode, categoryIds, response: data ?? null };
+  }
+  /** تسویه‌های زرین‌پال از سایت با جمع مبلغ/کارمزد/خالص؛ فقط نمایش و تطبیق. */
+  async listSiteSettlements(opts: SyncRunOptions = {}) {
+    this.requirePerm('accounting', 'view');
+    const data = await this.siteApi('/api/accounting-sync/settlements', 'دریافت تسویه‌های زرین‌پال', {}, opts);
+    return { ok: true, ...normalizeSiteSettlements(data) };
   }
 
   private unitFactor(unitId?: number): { factor: number; unit: any | null } {

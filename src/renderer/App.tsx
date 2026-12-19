@@ -12,6 +12,7 @@ import { PartiesPage, ProductsPage } from './pages/Products';
 import { LedgerPage, PaymentsPage } from './pages/Treasury';
 import { AllocationCard, ChequesFullPage, RemindersCard } from './pages/Modules';
 import { SiteOrdersPanel } from './pages/SiteSync';
+import { SiteConnectionPage, SiteDiscountsPage, SiteReturnsPage, SiteSettlementsPage, SiteShippingPage } from './pages/SiteSection';
 import { SettingsShell } from './pages/Settings';
 import { toShamsi } from '../shared/format';
 import { APP_VERSION, versionLabel } from './buildInfo';
@@ -30,7 +31,6 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     { key: 'sale', label: 'فروش و صندوق', icon: 'cart', badge: 'پرکاربرد', subs: [
       { label: 'فاکتور فروش جدید', page: 'sale' },
       { label: 'لیست فاکتورهای فروش', page: 'sale-invoices' },
-      { label: 'سفارش‌های سایت', page: 'site-orders', tone: 'info' },
       { label: 'برگشت از فروش', page: 'sales-return', tone: 'return' },
       { label: 'مشتریان', page: 'parties', intent: 'customers' },
       { label: 'دریافت‌ها', page: 'payments', intent: 'receipts', tone: 'info' },
@@ -64,6 +64,14 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'تأمین‌کننده جدید', page: 'parties', intent: 'new-supplier' },
       { label: 'مانده تأمین‌کنندگان', page: 'reports', intent: 'report:supplier-balances', tone: 'info' },
     ] },
+  ] },
+  { title: 'سایت', items: [
+    { key: 'site-orders', label: 'سفارش‌های سایت', icon: 'cart', subs: [] },
+    { key: 'site-shipping', label: 'ارسال و کد رهگیری', icon: 'truck', subs: [] },
+    { key: 'site-returns', label: 'مرجوعی‌های سایت', icon: 'undo', subs: [] },
+    { key: 'site-discounts', label: 'تخفیف‌های سایت', icon: 'tag', subs: [] },
+    { key: 'site-settlements', label: 'تسویهٔ زرین‌پال', icon: 'wallet', subs: [] },
+    { key: 'site-connection', label: 'وضعیت اتصال سایت', icon: 'globe', subs: [] },
   ] },
   { title: 'مالی', items: [
     { key: 'payments', label: 'دریافت و پرداخت', icon: 'wallet', subs: [
@@ -111,7 +119,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
 const TITLES: Record<string, string> = {
   ...Object.fromEntries(NAV.map(i => [i.key, i.label])),
-  'reports': 'گزارشات', 'site-orders': 'سفارش‌های سایت', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
+  'reports': 'گزارشات', 'site-orders': 'سفارش‌های سایت', 'site-shipping': 'ارسال و کد رهگیری', 'site-returns': 'مرجوعی‌های سایت', 'site-discounts': 'تخفیف‌های سایت', 'site-settlements': 'تسویهٔ زرین‌پال', 'site-connection': 'وضعیت اتصال سایت', 'sales-return': 'برگشت از فروش', 'purchase-return': 'برگشت از خرید', 'purchase-invoices': 'لیست فاکتورهای خرید', 'sale-invoices': 'لیست فاکتورهای فروش',
 };
 
 export default function App() {
@@ -270,6 +278,7 @@ export default function App() {
   const store: Store | null = data ? { ...data, currentUser: auth?.currentUser ?? null, auth, refreshAuth: async () => setAuth(await api().authStatus()), logout: doLogout, refresh, toast, act, go: setPage, goIntent,
     showConfirm: (docId: number) => setConfirmDocId(docId) } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
+  const pendingSiteOrders = Number(syncStatus?.pendingOrdersCount ?? 0);
   useEffect(() => {
     if (!globalSearch || !gq.trim()) { setSearchData(null); return; }
     const timer = setTimeout(() => {
@@ -302,8 +311,10 @@ export default function App() {
             <button className={`nav-item ${section.items.some(i => i.key === page || i.subs.some(x => x.page === page)) ? 'active' : ''}`}
               onClick={() => setOpenMenu(openMenu === section.title ? null : section.title)}
               title={section.title} aria-expanded={openMenu === section.title}>
-              <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'مالی' ? 'wallet' : section.title === 'گزارشات' ? 'chart' : 'settings'} size={20} />
+              <Icon name={section.title === 'عملیات فروشگاه' ? 'cart' : section.title === 'سایت' ? 'globe' : section.title === 'مالی' ? 'wallet' : section.title === 'گزارشات' ? 'chart' : 'settings'} size={20} />
               <span className="nav-label">{section.title}</span>
+              {section.title === 'سایت' && pendingSiteOrders > 0 &&
+                <span className="nav-count-badge" title={`${faNum(pendingSiteOrders)} سفارش سایت در انتظار تأیید`}>{faNum(pendingSiteOrders)}</span>}
               <span className={`nav-chev ${openMenu === section.title ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>
             </button>
             {!collapsed && openMenu === section.title && (
@@ -315,8 +326,10 @@ export default function App() {
                         setOpenGroup(openGroup === item.key ? null : item.key);
                         if (section.title !== 'گزارشات') { setPage(item.key); setActiveSub(''); }
                       }} aria-expanded={openGroup === item.key}>
-                      <span className="sub-dot" />{item.label}
+                      {item.subs.length === 0 ? <Icon name={item.icon} size={15} /> : <span className="sub-dot" />}{item.label}
                       {item.badge && <span className="nav-badge">{item.badge}</span>}
+                      {item.key === 'site-orders' && pendingSiteOrders > 0 &&
+                        <span className="nav-count-badge" title={`${faNum(pendingSiteOrders)} سفارش تازهٔ سایت`}>{faNum(pendingSiteOrders)}</span>}
                       {item.subs.length > 0 && <span className={`nav-chev ${openGroup === item.key ? 'open' : ''}`}><Icon name="chevron" size={13} /></span>}
                     </button>
                     {openGroup === item.key && item.subs.map(sub => (
@@ -347,6 +360,11 @@ export default function App() {
             <button key={type} className="shortcut-btn" onClick={() => quick(type)} title={`${label} (${key})`}>
               <Icon name={icon} size={16} />{label}<span className="kbd">{key}</span>
             </button>))}
+          <button className="shortcut-btn" onClick={() => { setPage('site-orders'); setOpenMenu('سایت'); setActiveSub(''); }}
+            title={pendingSiteOrders > 0 ? `${faNum(pendingSiteOrders)} سفارش سایت در انتظار تأیید` : 'سفارش‌های سایت'}>
+            <Icon name="globe" size={16} />سفارش‌های سایت
+            {pendingSiteOrders > 0 && <span className="count-badge">{faNum(pendingSiteOrders)}</span>}
+          </button>
           <NotesShortcut toast={toast} />
         </nav>
         <header className="glass topbar">
@@ -356,7 +374,7 @@ export default function App() {
           <button type="button" className={`offline-dot sync-dot sync-${syncStatus?.state ?? 'disabled'}`}
             title={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}${syncStatus?.pendingCount ? ` — ${faNum(syncStatus.pendingCount)} رویداد در صف` : ''}${syncStatus?.lastSyncAt ? ` — آخرین: ${toShamsi(String(syncStatus.lastSyncAt).slice(0, 10))}` : ''}${syncStatus?.lastError ? ` — ${syncStatus.lastError}` : ''}`}
             aria-label={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}`}
-            onClick={() => goIntent('settings', 'site-sync')} />
+            onClick={() => { setPage('site-connection'); setOpenMenu('سایت'); setActiveSub(''); }} />
           <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
           <button className="icon-btn" aria-label="تم تیره/روشن" title={theme === 'dark' ? 'تم روشن' : 'تم تیره'} onClick={toggleTheme}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
@@ -402,6 +420,11 @@ export default function App() {
             <div className="loading"><div className="spinner" /><p>در حال بارگذاری اطلاعات فروشگاه…</p></div>
           ) : page === 'dashboard' ? <><RemindersCard s={store} /><SiteOrdersPanel s={store} compact /><Dashboard s={store} /><DashboardCards s={store} /></>
             : page === 'site-orders' ? <SiteOrdersPanel s={store} />
+            : page === 'site-shipping' ? <SiteShippingPage s={store} />
+            : page === 'site-returns' ? <SiteReturnsPage s={store} />
+            : page === 'site-discounts' ? <SiteDiscountsPage s={store} />
+            : page === 'site-settlements' ? <SiteSettlementsPage s={store} />
+            : page === 'site-connection' ? <SiteConnectionPage s={store} />
             : page === 'sale' ? <SalePage s={store} onDoc={d => setConfirmDocId(d.id)} />
             : page === 'purchase' ? <PurchasePage s={store} />
             : page === 'purchase-invoices' ? <PurchaseInvoicesPage s={store} />

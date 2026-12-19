@@ -17,6 +17,7 @@ function registerIpc(): void {
     'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
     'getSetting','setSetting','listSettings','listAuditLog','listSyncEvents','markSyncEvent','siteStockExport',
     'getSyncSettings','getSyncStatus','saveSyncSettings','testSyncConnection','syncNow','importCatalogFromSite','publishProductToSite','listSiteOrders','convertSiteOrder','dismissSiteOrder',
+    'pullSiteOrdersNow','registerSiteTrackingCode','listSiteReturns','getSiteDiscounts','updateSiteDiscountProduct','saveSiteCoupon','updateSitePuzzleTime','listSiteSettlements',
     'createDraft','updateDraft','deleteDraft','finalizeDraft','voidDocument','listDrafts',
     'addProductBarcode','removeProductBarcode','listProductBarcodes','setSupplierProduct','listSupplierProducts',
     'findProducts','listUnits','createUnit','setProductUnits','listProductUnits','supplierHistory','customerHistory',

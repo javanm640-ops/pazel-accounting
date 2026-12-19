@@ -520,13 +520,11 @@ export function ReportsExtra({ s }: { s: Store }) {
 /** بخش‌های تنظیمات ماژول: هر بخش صفحهٔ جدا دارد (یادآوری چک، مالیات و مالی، صف همگام‌سازی، لاگ) */
 export function SettingsExtra({ s, section }: { s: Store; section?: 'reminder' | 'finance' | 'site-sync' | 'security' }) {
   const [settings, setSettings] = useState<any[]>([]);
-  const [sync, setSync] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
   const [units, setUnits] = useState<any[]>([]);
   const [unitForm, setUnitForm] = useState({ name: '', kind: 'pack', baseFactor: 1 });
   const reload = () => {
     api().listSettings().then(setSettings).catch(() => {});
-    api().listSyncEvents(undefined, 50).then(setSync).catch(() => {});
     api().listAuditLog(50).then(setAudit).catch(() => {});
     api().listUnits().then(setUnits).catch(() => {});
   };
@@ -566,15 +564,6 @@ export function SettingsExtra({ s, section }: { s: Store; section?: 'reminder' |
             <button className="btn" disabled={!unitForm.name.trim() || unitForm.baseFactor <= 0}
               onClick={async () => { await s.act(() => api().createUnit(unitForm), 'واحد ثبت شد'); setUnitForm({ name: '', kind: 'pack', baseFactor: 1 }); reload(); }}>ثبت واحد</button></div>
         </div>
-      </Card>}
-      {show('site-sync') && <Card title="صف همگام‌سازی سایت" icon="swap">
-        <p className="muted" style={{ marginTop: 0 }}>رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد. تنظیم اتصال در بالای همین صفحه است.</p>
-        <DataTable rows={sync.slice(0, 15)} emptyText="رویدادی در صف نیست" cols={[
-          { key: 'type', title: 'رویداد', render: (e: any) => e.event_type },
-          { key: 'entity', title: 'موجودیت', render: (e: any) => `${e.entity_type} ${e.entity_id ?? ''}` },
-          { key: 'status', title: 'وضعیت', render: (e: any) => <Badge kind={e.status === 'acked' ? 'ok' : e.status === 'failed' ? 'bad' : 'warn'}>{e.status}</Badge> },
-          { key: 'att', title: 'تلاش', render: (e: any) => faNum(e.attempts) },
-        ]} />
       </Card>}
       {show('security') && <Card title="لاگ تغییرات" icon="book">
         <p className="muted" style={{ marginTop: 0 }}>آخرین تغییرات: چه کسی، چه زمانی، چه چیزی و مقدار قبلی ← بعدی.</p>

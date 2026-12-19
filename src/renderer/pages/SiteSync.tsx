@@ -3,6 +3,7 @@ import { api, asArray, faMoney, faNum, type Store } from '../api';
 import { Badge, Card, DataTable, Field, Icon } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { DEFAULT_SYNC_BASE_URL } from '../../shared/siteSync';
+import { shippingMethodFa } from '../../shared/siteSection';
 
 const STATE_BADGE: Record<string, string> = {
   disabled: '', offline: 'warn', syncing: 'info', uptodate: 'ok', error: 'bad',
@@ -13,8 +14,12 @@ const ORDER_FA: Record<string, string> = {
 };
 const fmtAt = (iso?: string | null) => iso ? `${toShamsi(iso.slice(0, 10))} — ${iso.slice(11, 16)}` : 'هنوز انجام نشده';
 
-/** تنظیمات همگام‌سازی سایت: نشانی API، کلید (ماسک‌شده)، تست اتصال و همگام‌سازی دستی. */
-export function SiteSyncSettings({ s }: { s: Store }) {
+/**
+ * همگام‌سازی سایت در دو نما:
+ * settings = کلید و نشانی و فعال‌سازی (تنظیم فنی، در تنظیمات می‌ماند)؛
+ * connection = وضعیت، همگام‌سازی الان و دریافت محصولات (کار روزانه، بخش «سایت»).
+ */
+export function SiteSyncSettings({ s, variant = 'settings' }: { s: Store; variant?: 'settings' | 'connection' }) {
   const [st, setSt] = useState<any>(null);
   const [baseUrl, setBaseUrl] = useState(DEFAULT_SYNC_BASE_URL);
   const [apiKey, setApiKey] = useState('');
@@ -37,14 +42,10 @@ export function SiteSyncSettings({ s }: { s: Store }) {
     } catch (e: any) { s.toast(e.message, 'err'); reload(); }
     finally { setBusy(''); }
   };
-  // یک کلیک: نشانی/کلید واردشده اول ذخیره می‌شود، بعد کاتالوگ با همان تنظیمات دریافت می‌شود.
+  // دریافت محصولات با کلید ذخیره‌شده (نمای وضعیت اتصال)؛ نیازی به فعال بودن همگام‌سازی خودکار نیست.
   const importCatalog = async () => {
-    if (!baseUrl.trim()) { s.toast('نشانی API سایت را وارد کنید', 'err'); return; }
-    if (!apiKey.trim() && !st?.hasApiKey) { s.toast('کلید API سایت را وارد کنید', 'err'); return; }
     setBusy('catalog');
     try {
-      await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
-      setApiKey('');
       const r = await api().importCatalogFromSite();
       setCatalogResult(r);
       s.toast(`محصولات سایت دریافت شد: موجودی ${faNum(r.stockUpdated ?? 0)} کالا تنظیم شد، عکس ${faNum(r.imagesDownloaded ?? 0)} کالا و ${faNum(r.categoryImagesDownloaded ?? 0)} دسته‌بندی دانلود شد`);
@@ -53,52 +54,33 @@ export function SiteSyncSettings({ s }: { s: Store }) {
     finally { setBusy(''); }
   };
   const shownCatalog = catalogResult ?? st?.lastCatalogSyncResult ?? null;
-  return (
-    <Card title="همگام‌سازی با سایت پازل سلامتی" icon="swap">
+  if (variant === 'connection') return (
+    <Card title="وضعیت اتصال سایت" icon="globe">
       <div className="row" style={{ alignItems: 'center' }}>
         <Badge kind={STATE_BADGE[st?.state ?? 'disabled']}>{st?.stateFa ?? '…'}</Badge>
         <span className="muted">آخرین همگام‌سازی: {fmtAt(st?.lastSyncAt)}</span>
         <span className="chip">در صف ارسال: {faNum(st?.pendingCount ?? 0)} رویداد</span>
         {(st?.failedCount ?? 0) > 0 && <span className="chip warn">ناموفق: {faNum(st.failedCount)}</span>}
         <span className="chip">سفارش در انتظار: {faNum(st?.pendingOrdersCount ?? 0)}</span>
+        <span className="chip">{st?.enabled ? 'همگام‌سازی خودکار فعال' : 'همگام‌سازی خودکار غیرفعال'}</span>
       </div>
       {st?.lastError && <p className="muted" style={{ marginTop: 8 }}>آخرین خطا: {st.lastError}</p>}
       <div className="row" style={{ marginTop: 12 }}>
-        <Field label="نشانی API سایت">
-          <input className="input" dir="ltr" placeholder="https://pazelsalamati.ir" value={baseUrl}
-            disabled={!isManager} onChange={e => setBaseUrl(e.target.value)} /></Field>
-        <Field label={st?.hasApiKey ? `کلید API (ذخیره‌شده: ${st.apiKeyMasked})` : 'کلید API'}>
-          <input className="input" type="password" dir="ltr" autoComplete="new-password"
-            placeholder={st?.hasApiKey ? 'برای تغییر، کلید تازه را وارد کنید' : 'کلید مخصوص حسابداری سایت'}
-            value={apiKey} disabled={!isManager} onChange={e => setApiKey(e.target.value)} /></Field>
-      </div>
-      <label className="row" style={{ marginTop: 10, cursor: 'pointer' }}>
-        <input type="checkbox" checked={enabled} disabled={!isManager}
-          onChange={e => setEnabled(e.target.checked)} />
-        <span>همگام‌سازی خودکار فعال باشد (ارسال موجودی و قیمت تأییدشده، دریافت سفارش‌های سایت)</span>
-      </label>
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn primary" disabled={!isManager || !!busy}
+        <button className="btn primary" disabled={!!busy || !st?.enabled}
+          onClick={() => void run('sync', () => api().syncNow(), 'همگام‌سازی انجام شد')}>
+          <Icon name="refresh" size={16} />{busy === 'sync' ? 'در حال همگام‌سازی…' : 'همگام‌سازی الان'}</button>
+        <button className="btn" disabled={!isManager || !!busy}
           onClick={() => void importCatalog()}>
           <Icon name="download" size={16} />{busy === 'catalog' ? 'در حال دریافت…' : 'دریافت محصولات از سایت'}</button>
-        <button className="btn" disabled={!isManager || !!busy}
-          onClick={() => void run('save', async () => {
-            const r = await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
-            setApiKey(''); return r;
-          }, 'تنظیمات همگام‌سازی ذخیره شد')}>
-          <Icon name="check" size={16} />ذخیره تنظیمات</button>
         <button className="btn" disabled={!!busy}
-          onClick={() => void run('test', () => api().testSyncConnection({ baseUrl, apiKey: apiKey || undefined }),
-            'اتصال به سایت برقرار است')}>
+          onClick={() => void run('test', () => api().testSyncConnection(), 'اتصال به سایت برقرار است')}>
           <Icon name="zap" size={16} />تست اتصال</button>
-        <button className="btn" disabled={!!busy || !st?.enabled}
-          onClick={() => void run('sync', () => api().syncNow(), 'همگام‌سازی انجام شد')}>
-          <Icon name="refresh" size={16} />همگام‌سازی الان</button>
-        {st?.hasApiKey && isManager &&
-          <button className="btn danger" disabled={!!busy}
-            onClick={() => void run('clear', () => api().saveSyncSettings({ enabled: false, baseUrl, clearApiKey: true }),
-              'کلید API حذف و همگام‌سازی غیرفعال شد')}>حذف کلید API</button>}
+        <button className="btn ghost" onClick={() => s.goIntent?.('settings', 'site-sync')}>
+          کلید و نشانی سایت در تنظیمات</button>
       </div>
+      {!st?.enabled && <p className="muted" style={{ marginTop: 10 }}>
+        همگام‌سازی خودکار غیرفعال است؛ «همگام‌سازی الان» بعد از فعال‌سازی در تنظیمات کار می‌کند،
+        ولی دریافت محصولات و دریافت سفارش‌ها با کلید ذخیره‌شده همین حالا هم انجام می‌شود.</p>}
       {shownCatalog && (
         <div className="glass" style={{ padding: 12, borderRadius: 14, marginTop: 12 }}>
           <strong>نتیجهٔ دریافت محصولات از سایت</strong>
@@ -130,13 +112,82 @@ export function SiteSyncSettings({ s }: { s: Store }) {
             <p className="muted" style={{ color: 'var(--danger, #c0392b)' }}>
               هشدار: {(shownCatalog.warnings as string[]).slice(0, 5).join('؛ ')}</p>)}
         </div>)}
+    </Card>
+  );
+  return (
+    <Card title="همگام‌سازی با سایت پازل سلامتی" icon="swap">
+      <div className="row" style={{ alignItems: 'center' }}>
+        <Badge kind={STATE_BADGE[st?.state ?? 'disabled']}>{st?.stateFa ?? '…'}</Badge>
+        <span className="muted">آخرین همگام‌سازی: {fmtAt(st?.lastSyncAt)}</span>
+        <span className="chip">سفارش در انتظار: {faNum(st?.pendingOrdersCount ?? 0)}</span>
+      </div>
+      {st?.lastError && <p className="muted" style={{ marginTop: 8 }}>آخرین خطا: {st.lastError}</p>}
+      <div className="row" style={{ marginTop: 12 }}>
+        <Field label="نشانی API سایت">
+          <input className="input" dir="ltr" placeholder="https://pazelsalamati.ir" value={baseUrl}
+            disabled={!isManager} onChange={e => setBaseUrl(e.target.value)} /></Field>
+        <Field label={st?.hasApiKey ? `کلید API (ذخیره‌شده: ${st.apiKeyMasked})` : 'کلید API'}>
+          <input className="input" type="password" dir="ltr" autoComplete="new-password"
+            placeholder={st?.hasApiKey ? 'برای تغییر، کلید تازه را وارد کنید' : 'کلید مخصوص حسابداری سایت'}
+            value={apiKey} disabled={!isManager} onChange={e => setApiKey(e.target.value)} /></Field>
+      </div>
+      <label className="row" style={{ marginTop: 10, cursor: 'pointer' }}>
+        <input type="checkbox" checked={enabled} disabled={!isManager}
+          onChange={e => setEnabled(e.target.checked)} />
+        <span>همگام‌سازی خودکار فعال باشد (ارسال موجودی و قیمت تأییدشده، دریافت سفارش‌های سایت)</span>
+      </label>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn primary" disabled={!isManager || !!busy}
+          onClick={() => void run('save', async () => {
+            const r = await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
+            setApiKey(''); return r;
+          }, 'تنظیمات همگام‌سازی ذخیره شد')}>
+          <Icon name="check" size={16} />ذخیره تنظیمات</button>
+        <button className="btn" disabled={!!busy}
+          onClick={() => void run('test', () => api().testSyncConnection({ baseUrl, apiKey: apiKey || undefined }),
+            'اتصال به سایت برقرار است')}>
+          <Icon name="zap" size={16} />تست اتصال</button>
+        <button className="btn ghost" onClick={() => s.goIntent?.('site-connection')}>
+          وضعیت اتصال و دریافت محصولات در بخش «سایت»</button>
+        {st?.hasApiKey && isManager &&
+          <button className="btn danger" disabled={!!busy}
+            onClick={() => void run('clear', () => api().saveSyncSettings({ enabled: false, baseUrl, clearApiKey: true }),
+              'کلید API حذف و همگام‌سازی غیرفعال شد')}>حذف کلید API</button>}
+      </div>
       <p className="muted" style={{ marginTop: 10 }}>
         کلید API فقط روی همین کامپیوتر و داخل دیتابیس برنامه نگه داشته می‌شود؛ در صفحه ماسک‌شده دیده می‌شود و
         در لاگ تغییرات نوشته نمی‌شود. پشتیبان برنامه رمزشده است و تنظیمات را هم دربر می‌گیرد.
-        «دریافت محصولات از سایت» با کلید واردشده با یک کلیک انجام می‌شود و نیازی به فعال بودن
-        همگام‌سازی خودکار ندارد. سفارش پرداخت‌شدهٔ سایت اول اینجا در «سفارش‌های سایت» می‌نشیند و
-        فقط با تأیید شما سند فروش می‌شود تا موجودی دقیقاً یک بار کم شود.</p>
+        کارهای روزانهٔ سایت (سفارش، ارسال، تخفیف، تسویه و وضعیت اتصال) در بخش «سایت» است؛
+        اینجا فقط کلید، نشانی و فعال‌سازی همگام‌سازی خودکار تنظیم می‌شود.
+        سفارش پرداخت‌شدهٔ سایت اول در «سفارش‌های سایت» می‌نشیند و فقط با تأیید شما سند فروش
+        می‌شود تا موجودی دقیقاً یک بار کم شود.</p>
       {!isManager && <p className="muted">تغییر تنظیمات همگام‌سازی نیازمند مجوز ویرایش تنظیمات است.</p>}
+    </Card>
+  );
+}
+
+const QUEUE_STATUS_FA: Record<string, string> = {
+  pending: 'در صف', sent: 'ارسال‌شده، منتظر تأیید', acked: 'تأییدشده', failed: 'ناموفق',
+};
+/** صف رویدادهای ارسال به سایت؛ با قطع اینترنت گم نمی‌شوند و ارسال دوباره اثر دوم ندارد. */
+export function SiteSyncQueueCard({ s }: { s: Store }) {
+  const [rows, setRows] = useState<any[]>([]);
+  useEffect(() => {
+    api().listSyncEvents(undefined, 50).then((d: any) => setRows(asArray(d))).catch(() => setRows([]));
+  }, [s.documents]);
+  return (
+    <Card title="صف همگام‌سازی سایت" icon="swap">
+      <p className="muted" style={{ marginTop: 0 }}>
+        رویدادها اینجا صف می‌شوند و با قطع اینترنت گم نمی‌شوند؛ ارسال دوباره اثر دوم ندارد.</p>
+      <DataTable rows={rows.slice(0, 15)} emptyText="رویدادی در صف نیست" cols={[
+        { key: 'type', title: 'رویداد', render: (e: any) => e.event_type },
+        { key: 'entity', title: 'موجودیت', render: (e: any) => `${e.entity_type} ${e.entity_id ?? ''}` },
+        { key: 'status', title: 'وضعیت', render: (e: any) =>
+          <Badge kind={e.status === 'acked' ? 'ok' : e.status === 'failed' ? 'bad' : 'warn'}>
+            {QUEUE_STATUS_FA[e.status] ?? e.status}</Badge> },
+        { key: 'att', title: 'تلاش', render: (e: any) => faNum(e.attempts) },
+        { key: 'err', title: 'آخرین خطا', render: (e: any) => e.last_error ?? '—' },
+      ]} />
     </Card>
   );
 }
@@ -151,6 +202,19 @@ export function SiteOrdersPanel({ s, compact = false }: { s: Store; compact?: bo
   const visible = compact
     ? orders.filter(o => ['pending', 'needs_decision'].includes(o.effectiveStatus))
     : orders;
+  // دریافت دستی سفارش‌ها؛ حتی وقتی همگام‌سازی خودکار خاموش است.
+  const pullOrders = async () => {
+    setBusy('pull');
+    try {
+      const r = await api().pullSiteOrdersNow();
+      const fresh = Number(r?.created ?? 0);
+      s.toast(fresh > 0
+        ? `${faNum(fresh)} سفارش تازه از سایت دریافت شد`
+        : 'سفارش‌ها از سایت دریافت شد؛ سفارش تازه‌ای نبود');
+      reload(); await s.refresh();
+    } catch (e: any) { s.toast(e.message, 'err'); }
+    finally { setBusy(''); }
+  };
   if (compact && !visible.length) return null;
   const convert = async (o: any, allowShortage = false) => {
     setBusy(o.site_order_id);
@@ -168,9 +232,12 @@ export function SiteOrdersPanel({ s, compact = false }: { s: Store; compact?: bo
   };
   return (
     <Card title="سفارش‌های سایت" icon="cart"
-      action={compact ? <button className="btn ghost" onClick={() => s.goIntent?.('site-orders')}>همه سفارش‌ها</button> : undefined}>
+      action={compact
+        ? <button className="btn ghost" onClick={() => s.goIntent?.('site-orders')}>همه سفارش‌ها</button>
+        : <button className="btn primary" disabled={busy === 'pull'} onClick={() => void pullOrders()}>
+            <Icon name="download" size={16} />{busy === 'pull' ? 'در حال دریافت…' : 'دریافت سفارش‌های سایت'}</button>}>
       {!visible.length
-        ? <p className="muted">سفارشی از سایت دریافت نشده است. بعد از فعال شدن همگام‌سازی، سفارش‌های پرداخت‌شده اینجا می‌آیند.</p>
+        ? <p className="muted">سفارشی از سایت دریافت نشده است. با دکمهٔ «دریافت سفارش‌های سایت» سفارش‌های پرداخت‌شده اینجا می‌آیند؛ نیازی به فعال بودن همگام‌سازی خودکار نیست.</p>
         : <div style={{ display: 'grid', gap: 12 }}>
           {visible.map(o => (
             <div key={o.site_order_id} className="glass" style={{ padding: 12, borderRadius: 14 }}>
@@ -199,6 +266,9 @@ export function SiteOrdersPanel({ s, compact = false }: { s: Store; compact?: bo
               ]} />
               {(o.shipping_rials > 0 || o.discount_rials > 0) &&
                 <p className="muted">کرایه ارسال: {faMoney(o.shipping_rials)} — تخفیف سایت: {faMoney(o.discount_rials)}</p>}
+              {(o.shippingMethod || o.trackingCode) &&
+                <p className="muted">روش ارسال: {shippingMethodFa(o.shippingMethod)}
+                  {o.trackingCode ? ` — کد رهگیری: ${o.trackingCode}` : ' — کد رهگیری هنوز ثبت نشده'}</p>}
               {o.shortage?.length > 0 && o.effectiveStatus !== 'converted' &&
                 <p className="muted" style={{ color: 'var(--danger, #c0392b)' }}>
                   هشدار کسری: {o.shortage.map((x: any) => `${x.name} (نیاز ${faNum(x.needQty)}، موجودی ${faNum(x.stockQty)})`).join('، ')}

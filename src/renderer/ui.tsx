@@ -42,6 +42,10 @@ const paths: Record<string, string> = {
   undo: 'M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3',
   redo: 'm16 5 4 4-4 4m4-4h-9a6 6 0 0 0 0 12h3',
   zap: 'M13 2 4 14h6l-1 8 9-12h-6l1-8z',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm-9-9h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18',
+  truck: 'M2 6h12v10H2zM14 10h4l3 3v3h-7zM6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9zm4-5h.01',
+  percent: 'M19 5 5 19M7 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm10 10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   image: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm0 13 5-5 3 3 4-4 5 5M9 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
 };
 export const Icon = ({ name, size = 20 }: { name: string; size?: number }) => (

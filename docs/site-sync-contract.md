@@ -232,3 +232,56 @@ GET {baseUrl}/api/accounting-sync/orders?cursor=987&limit=100
 4. `siteSeq` سراسری افزایشی برای رویدادهای سفارش و پاسخ cursor.
 5. اعمال موجودی قابل فروش با قاعدهٔ نقطهٔ برش و رزرو سبد.
 6. تولید و تحویل امن کلید API به مدیر فروشگاه و امکان ابطال آن.
+
+## ۷) بخش «سایت» برنامه: ارسال/مرجوعی/تخفیف/تسویه
+
+برنامه این endpointها را با همان کلید و هدرهای بخش اصول صدا می‌زند؛ پاسخ‌ها دفاعی
+خوانده می‌شوند (فیلد اختیاری کم یا نام جایگزین، برنامه را نمی‌اندازد) و خطای
+فارسی سایت همان‌طور به کاربر نشان داده می‌شود. مبلغ عمومی سایت (amount/fee/net)
+تومان است؛ فیلد *Rials ریال و *Toman تومان خوانده می‌شود.
+
+```
+POST {baseUrl}/api/accounting-sync/orders/:siteOrderId/shipping
+{ "trackingCode": "…" }                       → 200 { ok, order?: { status, trackingCode } }
+
+GET  {baseUrl}/api/accounting-sync/returns
+→ 200 { "returns": [{ id, siteOrderId, customerName, customerPhone, status,
+                      reason, amountToman, items, createdAt }] }
+
+GET  {baseUrl}/api/accounting-sync/discounts
+→ 200 { "products": [{ siteProductId, name, categoryName, priceToman,
+                       compareAtPrice, isPuzzleTime, isActive, stockQuantity }],
+        "coupons": [{ id, code, type: "percent"|"fixed", value, minOrderAmount,
+                      maxDiscount, usageLimit, usedCount, expiresAt, isActive }],
+        "puzzleTime": { mode: "selected-categories"|"all"|"flagged",
+                        categoryIds: [...], categories: [{ id, name, selected }] } }
+     // compareAtPrice و value کوپن مبلغی و minOrderAmount/maxDiscount تومان‌اند؛
+     // value کوپن درصدی عدد درصد است.
+
+POST {baseUrl}/api/accounting-sync/discounts/product
+{ "productId": "101", "siteProductId": "101",
+  "compareAtPrice": 550000,                   // تومان؛ null یعنی حذف تخفیف خط‌خورده
+  "isPuzzleTime": true }                      → 200 { ok }
+
+POST {baseUrl}/api/accounting-sync/discounts/coupon
+{ "id"?: 5, "code": "PAZEL10", "type": "percent", "value": 10,
+  "minOrderAmount": 500000, "maxDiscount": 100000, "usageLimit": 50,
+  "expiresAt": "2027-01-01", "isActive": true }   // id داشته باشد ویرایش است
+                                              → 200 { ok }
+
+POST {baseUrl}/api/accounting-sync/discounts/puzzle-time
+{ "mode": "selected-categories", "categoryIds": ["10","11"], "categories": ["10","11"] }
+                                              → 200 { ok }
+
+GET  {baseUrl}/api/accounting-sync/settlements
+→ 200 { "settlements": [{ id, settledAt, reference, status,
+                          amount, fee, net, orderCount }],
+        "totals"?: { count, amount, fee, net } }
+     // net اگر نیاید از amount − fee حساب می‌شود؛ totals اگر نیاید جمع فهرست است.
+```
+
+- سفارش سایت در pull بخش ۴ می‌تواند `shippingMethod` و `trackingCode` هم داشته
+  باشد؛ برنامه آن‌ها را در «ارسال و کد رهگیری» نشان می‌دهد و بعد از ثبت موفق کد
+  رهگیری، نسخهٔ محلی سفارش را با وضعیت برگشتی سایت به‌روز می‌کند.
+- دریافت دستی سفارش‌ها («دریافت سفارش‌های سایت») همان pull بخش ۴ است و فعال بودن
+  همگام‌سازی خودکار شرطش نیست.

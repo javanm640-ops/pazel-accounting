@@ -696,3 +696,8 @@ html[data-theme="dark"] .note-row{background:rgba(255,255,255,.05)}
 .note-main{flex:1;min-width:0}
 .note-overdue-text{color:#c0271b;font-weight:800}
 .btn.ghost.danger{color:#c0271b}
+/* نشان تعداد سفارش تازهٔ سایت: روی بخش «سایت»، زیرمنوی سفارش‌ها و میان‌بر بالا */
+.nav-count-badge{flex:0 0 auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:grid;place-items:center;
+  background:var(--danger);color:#fff;font-size:11px;font-weight:800;box-shadow:0 3px 9px rgba(192,57,43,.45)}
+.shortcut-btn .count-badge{min-width:19px;height:19px;padding:0 5px;border-radius:999px;display:grid;place-items:center;
+  background:var(--danger);color:#fff;font-size:11px;font-weight:800}

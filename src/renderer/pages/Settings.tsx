@@ -12,7 +12,7 @@ export type SettingsSection =
 
 export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: string; desc: string }[] = [
   { key: 'users', label: 'کاربران و دسترسی', icon: 'users', desc: 'کاربران، نقش‌ها و مجوزهای دسترسی' },
-  { key: 'site-sync', label: 'همگام‌سازی سایت', icon: 'swap', desc: 'اتصال به سایت، صف رویدادها و سفارش‌ها' },
+  { key: 'site-sync', label: 'همگام‌سازی سایت', icon: 'swap', desc: 'کلید و نشانی سایت و فعال‌سازی همگام‌سازی خودکار؛ وضعیت و صف در بخش «سایت»' },
   { key: 'backup', label: 'پشتیبان رمزشده', icon: 'shield', desc: 'ساخت و بازیابی پشتیبان با رمز' },
   { key: 'reminder', label: 'یادآوری سررسید چک', icon: 'alert', desc: 'چند روز قبل از سررسید یادآوری شود' },
   { key: 'finance', label: 'مالیات و تنظیمات مالی', icon: 'wallet', desc: 'مالیات، هشدار قیمت، موجودی اطمینان و واحدها' },
@@ -45,10 +45,7 @@ export function SettingsShell({ s, version, updateState, intent, theme, scanSoun
           <p className="muted">{active.desc}</p>
         </div>
         {section === 'users' && <UsersPage s={s} />}
-        {section === 'site-sync' && <>
-          <SiteSyncSettings s={s} />
-          <SettingsExtra s={s} section="site-sync" />
-        </>}
+        {section === 'site-sync' && <SiteSyncSettings s={s} />}
         {section === 'backup' &&
           <SettingsPage s={s} version={version} updateState={updateState} section="backup" />}
         {section === 'reminder' && <SettingsExtra s={s} section="reminder" />}
