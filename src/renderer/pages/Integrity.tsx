@@ -184,6 +184,7 @@ export function IntegrityPage({ s }: { s: Store }) {
   const runAutoFix = async (sample: any, key: string) => {
     const af = sample?.autoFix;
     if (!af?.method || typeof api()[af.method] !== 'function') return;
+    if (af.confirm && !window.confirm(af.confirm)) return;
     setFixing(key);
     try {
       await api()[af.method](...(Array.isArray(af.args) ? af.args : []));

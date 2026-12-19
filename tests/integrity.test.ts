@@ -218,6 +218,63 @@ describe('چکاپ: رفتن به جای مشکل', () => {
     const smp = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative').samples[0];
     expect(smp.culprit.documentId).toBe(out2);
   });
+  it('عکس مهدی در ۰٫۴۳٫۲: فقط هشدار صندوق، بند سندها سالم، ولی دکمه اصلاح هست', () => {
+    // خرید تستی نقدی هنوز نهایی است؛ قبلاً هیچ دکمه‌ای روی هشدار نمی‌آمد.
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+      payments: [{ method: 'cash', amountRials: 15_000_000 }],
+    } as any);
+    const r = s.integrityCheck();
+    expect(r.counts.error).toBe(0);
+    const cashCheck = r.checks.find((x: any) => x.key === 'cash_negative');
+    expect(cashCheck.level).toBe('warn');
+    expect(cashCheck.samples[0].balance).toBe(-15_000_000);
+    expect(cashCheck.samples[0].culprit.documentId).toBe(purchase);
+    expect(cashCheck.samples[0].autoFix).toMatchObject({ label: 'برگشت و ابطال سند شروع مشکل', method: 'reverseDocument' });
+    expect(cashCheck.samples[0].autoFix.args[0]).toBe(purchase);
+    expect(cashCheck.samples[0].autoFix.confirm).toMatch(/تستی/);
+    (s as any)[cashCheck.samples[0].autoFix.method](...cashCheck.samples[0].autoFix.args);
+    expect(level('cash_negative')).toBe('ok');
+  });
+  it('خرید ابطال‌شده اثرش صفر است ولی خروج دیگری صندوق را منفی نگه داشته: دکمه روی همان خروج', () => {
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+      payments: [{ method: 'cash', amountRials: 15_000_000 }],
+    } as any);
+    const expense = s.recordExpense({ category: 'اجاره', amountRials: 15_000_000, dateIso: '2026-12-18', payment: { method: 'cash', amountRials: 15_000_000 } });
+    s.reverseDocument(purchase, 'خرید تستی', '2026-12-19'); // برگشتی دیرتر از خروج دوم
+    const r = s.integrityCheck();
+    expect(r.counts.error).toBe(0); // مثل عکس مهدی: فقط هشدار صندوق
+    const cashCheck = r.checks.find((x: any) => x.key === 'cash_negative');
+    expect(cashCheck.samples[0].balance).toBe(-15_000_000);
+    expect(cashCheck.samples[0].culprit.documentId).toBe(expense);
+    expect(cashCheck.samples[0].autoFix).toMatchObject({ method: 'reverseDocument' });
+    (s as any)[cashCheck.samples[0].autoFix.method](...cashCheck.samples[0].autoFix.args);
+    expect(level('cash_negative')).toBe('ok');
+  });
+  it('پرداخت تخصیص‌یافته به خرید ابطال‌شده: دکمه روی سند پرداخت', () => {
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+    } as any);
+    const pay = s.recordPartyPayment({ partyType: 'supplier', partyId: supplier, dateIso: '2026-12-18',
+      payment: { method: 'cash', amountRials: 15_000_000 }, allocations: [{ documentId: purchase, amountRials: 15_000_000 }] });
+    s.reverseDocument(purchase, 'خرید تستی', '2026-12-19');
+    const cashCheck = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative');
+    expect(cashCheck.level).toBe('warn');
+    expect(cashCheck.samples[0].culprit.documentId).toBe(pay);
+    expect(cashCheck.samples[0].autoFix).toMatchObject({ method: 'reverseDocument' });
+    (s as any)[cashCheck.samples[0].autoFix.method](...cashCheck.samples[0].autoFix.args);
+    expect(level('cash_negative')).toBe('ok');
+  });
   it('خرابی سند: کلیک به خود سند', () => {
     realistic(4);
     dropGuards();

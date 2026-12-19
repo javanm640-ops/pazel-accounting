@@ -17,7 +17,7 @@ export type IssueLink =
   | { kind: 'opening' } | { kind: 'bankRecon'; bankAccountId: number } | { kind: 'vat'; jy: number; quarter?: number }
   | { kind: 'fiscal'; jy?: number } | { kind: 'sync' } | { kind: 'backup' };
 /** اصلاح خودکار امن که UI می‌تواند دکمه‌اش را نشان دهد (همان متدهای عادی سرویس). */
-export interface AutoFix { label: string; method: string; args: any[] }
+export interface AutoFix { label: string; method: string; args: any[]; confirm?: string }
 const CLOSING = "('closing_pnl','closing_result','closing_balance','opening')";
 const SAMPLE = 20;
 
@@ -194,12 +194,25 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
     }
     /** اولین سندی که ماندهٔ صندوق را منفی کرد. */
     cashCulprit(bankAccountId: number) {
-      // فقط شروع منفیِ فعلی؛ منفیِ قدیمی که با برگشت/ورودی جبران شده سند شروع مشکل نیست.
+      const lines = this.all(`SELECT je.document_id doc, je.date_iso date, jl.debit_rials-jl.credit_rials amt,
+          d.status, d.doc_type docType FROM journal_lines jl
+        JOIN journal_entries je ON je.id=jl.entry_id LEFT JOIN documents d ON d.id=je.document_id
+        WHERE jl.account_code=? AND jl.tafzili_type='bank' AND jl.tafzili_id=? ORDER BY je.date_iso, je.id`, this.acc('cash'), bankAccountId);
+      // اول: سند ابطال‌شده‌ای که اثرش صفر نشده — همان باید اصلاح شود، حتی اگر سندهای دیگری هم در میان باشند.
+      const seen = new Set<number>();
+      for (const l of lines) {
+        if (!l.doc || seen.has(l.doc)) continue;
+        seen.add(l.doc);
+        if (['void', 'reversed'].includes(l.status) && this.voidedEffectUncancelled(l.doc))
+          return { documentId: l.doc, dateIso: l.date, status: l.status, docType: l.docType };
+      }
+      // بعد: شروع منفیِ فعلی روی سندهای مؤثر. سند ابطال‌شده و برگشتی‌اش (اثر خالص صفر) کنار گذاشته می‌شوند؛
+      // وگرنه وقتی برگشتی دیرتر از یک خروج دیگر ثبت شده، سند ابطال‌شده اشتباهی «شروع مشکل» می‌ماند و دکمه‌ای هم ندارد.
       let run = 0; let culprit: any = null;
-      for (const l of this.all(`SELECT je.document_id doc, je.date_iso date, jl.debit_rials-jl.credit_rials amt FROM journal_lines jl
-        JOIN journal_entries je ON je.id=jl.entry_id WHERE jl.account_code=? AND jl.tafzili_type='bank' AND jl.tafzili_id=? ORDER BY je.date_iso, je.id`, this.acc('cash'), bankAccountId)) {
+      for (const l of lines) {
+        if (['void', 'reversed'].includes(l.status) || String(l.docType ?? '').endsWith('_reversal')) continue;
         const before = run; run += Number(l.amt);
-        if (before >= 0 && run < 0) culprit = { documentId: l.doc, dateIso: l.date, balanceAfter: run };
+        if (before >= 0 && run < 0) culprit = { documentId: l.doc, dateIso: l.date, balanceAfter: run, status: l.status, docType: l.docType };
         if (run >= 0) culprit = null;
       }
       return culprit;
@@ -275,8 +288,13 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
           case 'cash_negative': {
             const cul = this.cashCulprit(smp.bankAccountId);
             if (cul) { out.culprit = cul; set({ kind: 'document', documentId: cul.documentId }, this.docLabel(cul.documentId)); }
-            if (cul && this.voidedWithoutReversal(cul.documentId))
+            if (cul && ['void', 'reversed'].includes(cul.status))
               out.autoFix = { label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [cul.documentId] } as AutoFix;
+            else if (cul && cul.status === 'posted')
+              // سند شروع مشکل هنوز نهایی است (مثل خرید تستی مهدی): دکمهٔ برگشت با تأیید واضح، تا کاربر بی‌راه نماند.
+              out.autoFix = { label: 'برگشت و ابطال سند شروع مشکل', method: 'reverseDocument',
+                args: [cul.documentId, 'اصلاح ماندهٔ منفی صندوق از سلامت دفاتر'],
+                confirm: 'این سند با سند برگشتی ابطال می‌شود و اثرش روی صندوق و انبار برعکس می‌شود. فقط وقتی بزنید که سند اشتباه یا تستی است؛ اگر سند درست است، لغو کنید و ماندهٔ اول صندوق را در افتتاحیه وارد کنید.' } as AutoFix;
             out.secondaryLink = { kind: 'account', code: this.acc('cash'), tafziliType: 'bank', tafziliId: smp.bankAccountId };
             if (!cul) set(out.secondaryLink);
             if (!this.one("SELECT 1 FROM opening_runs WHERE status='posted'")) out.tertiaryLink = { kind: 'opening' };

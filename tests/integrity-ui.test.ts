@@ -79,6 +79,9 @@ describe('integrity clickable issues', () => {
     expect(page).toContain('tertiaryLink');
     expect(page).toContain('sample.autoFix.label');
     expect(page).toContain('api()[af.method]');
+    // اصلاح برگشت‌ناپذیر (برگشت سند شروع مشکل) قبل از اجرا تأیید می‌خواهد
+    expect(page).toContain('af.confirm');
+    expect(page).toContain('window.confirm(af.confirm)');
     expect(page).toContain("window.addEventListener('focus', onFocus)");
     // link fields must not leak into the readable sample text
     expect(sampleText({ problem: 'کسری', link: { kind: 'document', documentId: 1 }, culprit: { documentId: 1 } }))
