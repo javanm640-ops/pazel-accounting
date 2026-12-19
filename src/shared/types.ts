@@ -2,7 +2,7 @@ export type Unit = 'count' | 'weight';
 export type PaymentMethod = 'cash' | 'card_reader' | 'card_to_card' | 'cheque' | 'credit' | 'offset';
 export interface ProductInput {
   name: string; barcode?: string | null; unit: Unit; storePriceRials: number; sitePriceRials: number;
-  minStock?: number; taxId?: string | null; vatRateBp?: number; category?: string | null; purchasePriceRials?: number;
+  minStock?: number; taxId?: string | null; vatRateBp?: number; category?: string | null; categoryId?: number | null; purchasePriceRials?: number;
   preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null;
   barcodes?: string[];
 }

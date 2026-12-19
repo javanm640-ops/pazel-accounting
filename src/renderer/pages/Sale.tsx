@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
+import { Badge, Card, CategorySelect, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
 import { applyOp, discountFinal, percentOf, roundCalc, type CalcOp } from '../../shared/calc';
 
@@ -14,6 +14,7 @@ const PAY = [
 
 export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) {
   const [query, setQuery] = useState('');
+  const [catFilter, setCatFilter] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [customerId, setCustomerId] = useState(0);
   const [discPct, setDiscPct] = useState(0);
@@ -39,8 +40,9 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const matches = useMemo(() => {
     const q = query.trim();
     if (!q) return [];
-    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q))).slice(0, 8);
-  }, [query, s.products]);
+    return s.products.filter(p => (!catFilter || p.categoryId === catFilter)
+      && (p.name.includes(q) || (p.category ?? '').includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q)))).slice(0, 8);
+  }, [query, s.products, catFilter]);
 
   function addProduct(p: Product) {
     setLines(ls => {
@@ -76,6 +78,11 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
           action={<span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>}>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <div style={{ minWidth: 220 }}><CategorySelect categories={s.categories ?? []} value={catFilter} allowAll
+              onChange={setCatFilter} onCreated={() => void s.refresh()} /></div>
+            {catFilter !== 0 && <span className="chip">جست‌وجو فقط در این دسته</span>}
+          </div>
           <div className="search-box" style={{ marginBottom: 12 }}>
             <Icon name="barcode" size={18} />
             <input ref={searchRef} className="input" placeholder="بارکد را اسکن کنید یا نام کالا را جست‌وجو کنید… (Enter)"
@@ -86,7 +93,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               {matches.map(p => (
                 <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }} onClick={() => addProduct(p)}>
                   <span className="product-cell"><ProductThumb product={p} size={38} />
-                  <span>{p.name} <span className="muted">({formatQty(p.stockQty, p.unit)})</span></span></span>
+                  <span>{p.name} <span className="muted">({p.category ?? 'بدون دسته'} — {formatQty(p.stockQty, p.unit)})</span></span></span>
                   <strong>{faMoney(p.storePriceRials)}{p.unit === 'weight' ? ' / کیلو' : ''}</strong>
                 </button>))}
             </div>)}

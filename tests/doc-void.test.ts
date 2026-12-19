@@ -9,7 +9,7 @@ describe('حذف پیش‌نویس و ابطال سند نهایی', () => {
   it('draft hard-deletes; posted cannot be deleted or voided directly; void via reversal keeps reason/date/user + audit', () => {
     const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
     const customer = s.createCustomer({ name: 'مشتری' });
-    const p = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 2000, sitePriceRials: 2200 });
+    const p = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 2000, sitePriceRials: 2200 });
 
     const draft = s.createDraft('sale', { customerId: customer, lines: [{ productId: p.id, qty: 1 }] });
     s.deleteDraft(draft);

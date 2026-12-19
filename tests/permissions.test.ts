@@ -25,7 +25,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
   });
 
   it('cashier: sale allowed, purchase/settings/users/reports denied at API level', () => {
-    const p = s.createProduct({ name: 'عسل', unit: 'count', storePriceRials: 100000, sitePriceRials: 100000 });
+    const p = s.createProduct({ category: 'عمومی', name: 'عسل', unit: 'count', storePriceRials: 100000, sitePriceRials: 100000 });
     const sup = s.createSupplier({ name: 'تأمین‌کننده' });
     s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty: 5, unitPriceRials: 50000 }] });
     makeUser('cashier1', 'cashier');
@@ -40,7 +40,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
   });
 
   it('seller cannot void; accountant cannot void or manage users; financial manager can void', () => {
-    const p = s.createProduct({ name: 'ارده', unit: 'count', storePriceRials: 100000, sitePriceRials: 100000 });
+    const p = s.createProduct({ category: 'عمومی', name: 'ارده', unit: 'count', storePriceRials: 100000, sitePriceRials: 100000 });
     const saleId = s.postSale({ lines: [{ productId: p.id, qty: 1 }], payments: [{ method: 'cash', amountRials: 100000 }] });
     makeUser('seller1', 'seller');
     expect(() => s.reverseDocument(saleId, 'اشتباه')).toThrow(/اجازه/);
@@ -61,7 +61,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
     const uid = s.createUser({ username: 'rep1', name: 'گزارش‌گیر', roleId: rid });
     s.selectUser(uid);
     expect(s.purchaseReport()).toBeDefined();
-    expect(() => s.createProduct({ name: 'x', unit: 'count', storePriceRials: 1, sitePriceRials: 1 })).toThrow(/اجازه/);
+    expect(() => s.createProduct({ category: 'عمومی', name: 'x', unit: 'count', storePriceRials: 1, sitePriceRials: 1 })).toThrow(/اجازه/);
     s.selectUser(1);
     s.updateRole(rid, { permissions: ['dashboard.view'] });
     s.selectUser(uid);

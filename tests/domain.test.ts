@@ -8,8 +8,8 @@ beforeEach(() => { s = new AccountingService(openDb(':memory:')); });
 function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
   const customer = s.createCustomer({ name: 'مشتری' });
-  const count = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 200, sitePriceRials: 220 });
-  const weight = s.createProduct({ name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 });
+  const count = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 200, sitePriceRials: 220 });
+  const weight = s.createProduct({ category: 'عمومی', name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 });
   return { supplier, customer, count, weight };
 }
 
@@ -26,8 +26,8 @@ describe('stock + weighted average', () => {
   });
   it('freight allocated by line value exactly', () => {
     const { supplier } = setup();
-    const a = s.createProduct({ name: 'الف', unit: 'count', storePriceRials: 1000, sitePriceRials: 1000 });
-    const b = s.createProduct({ name: 'ب', unit: 'count', storePriceRials: 1000, sitePriceRials: 1000 });
+    const a = s.createProduct({ category: 'عمومی', name: 'الف', unit: 'count', storePriceRials: 1000, sitePriceRials: 1000 });
+    const b = s.createProduct({ category: 'عمومی', name: 'ب', unit: 'count', storePriceRials: 1000, sitePriceRials: 1000 });
     const doc = s.postPurchase({ supplierId: supplier, freightRials: 40, lines: [
       { productId: a.id, qty: 3, unitPriceRials: 100 }, { productId: b.id, qty: 1, unitPriceRials: 100 }] });
     const lines = s.getDocument(doc).lines;
@@ -118,7 +118,7 @@ describe('journal + reversal + treasury', () => {
   });
   it('duplicate barcode rejected', () => {
     setup();
-    expect(() => s.createProduct({ name: 'تکراری', barcode: '1', unit: 'count', storePriceRials: 1, sitePriceRials: 1 })).toThrow();
+    expect(() => s.createProduct({ category: 'عمومی', name: 'تکراری', barcode: '1', unit: 'count', storePriceRials: 1, sitePriceRials: 1 })).toThrow();
   });
 });
 

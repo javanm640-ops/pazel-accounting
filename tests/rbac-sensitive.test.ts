@@ -11,7 +11,7 @@ function asUser(username: string, roleKey: string, extra: any = {}) {
   return id;
 }
 function seedStock() {
-  const p = s.createProduct({ name: 'عسل', unit: 'count', storePriceRials: 100000, sitePriceRials: 110000, purchasePriceRials: 60000 });
+  const p = s.createProduct({ category: 'عمومی', name: 'عسل', unit: 'count', storePriceRials: 100000, sitePriceRials: 110000, purchasePriceRials: 60000 });
   const sup = s.createSupplier({ name: 'تأمین‌کننده' });
   s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty: 10, unitPriceRials: 60000 }] });
   const cust = s.createCustomer({ name: 'مشتری' });

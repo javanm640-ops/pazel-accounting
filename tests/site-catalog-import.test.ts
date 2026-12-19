@@ -91,7 +91,7 @@ describe('importCatalogFromSite', () => {
       ok: true, categoriesCreated: 2, categoriesUpdated: 0,
       productsCreated: 2, productsUpdated: 0, productsLinked: 1, linked: 1, inactive: 1,
     });
-    expect(count('SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(count('SELECT COUNT(*) n FROM categories')).toBe(3); // ۲ دستهٔ سایت + دستهٔ محلی قبلی کالا («قدیمی») که حالا دستهٔ واقعی است
     expect(count('SELECT COUNT(*) n FROM products')).toBe(3);
     // موجودی سایت کامل وارد شد: عسل ۱۰←۷ و روغن ۰←۳ در یک سند تعدیل؛ ارده ۰ ماند.
     expect(count('SELECT COUNT(*) n FROM stock_movements')).toBe(movementsBefore + 2);
@@ -140,7 +140,7 @@ describe('importCatalogFromSite', () => {
       stockUpdated: 0, stockAdjustmentDocId: null, // موجودی از قبل با سایت یکی است؛ سند تازه ساخته نمی‌شود
     });
     expect(count('SELECT COUNT(*) n FROM products')).toBe(3);
-    expect(count('SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(count('SELECT COUNT(*) n FROM categories')).toBe(3); // ۲ دستهٔ سایت + دستهٔ محلی قبلی کالا («قدیمی») که حالا دستهٔ واقعی است
   });
 
   it('later site change updates site fields and stock, still preserving store/purchase price', async () => {
@@ -160,8 +160,8 @@ describe('importCatalogFromSite', () => {
   });
 
   it('ambiguous same-name unlinked products are not linked; a new product is created with warning', async () => {
-    s.createProduct({ name: 'روغن کنجد', unit: 'count', storePriceRials: 1, sitePriceRials: 1 });
-    s.createProduct({ name: 'روغن كنجد', unit: 'count', storePriceRials: 2, sitePriceRials: 2 });
+    s.createProduct({ category: 'عمومی', name: 'روغن کنجد', unit: 'count', storePriceRials: 1, sitePriceRials: 1 });
+    s.createProduct({ category: 'عمومی', name: 'روغن كنجد', unit: 'count', storePriceRials: 2, sitePriceRials: 2 });
     saveKey();
     const r = await s.importCatalogFromSite({}, { fetchFn: fetchOk(catalog()) as any });
     expect(r.productsLinked).toBe(0);

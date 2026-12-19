@@ -497,6 +497,7 @@ export class AccountingService {
       const categoryImageJobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
         localPath: string | null; sourceUrl: string | null; kind: 'category' }[] = [];
       const categoryNameBySiteId = new Map<string, string>();
+      const categoryIdBySiteId = new Map<string, number>();
       const seenCategoryIds = new Set<string>();
       for (const c of data.categories) {
         const siteCategoryId = String(c?.siteCategoryId ?? '').trim();
@@ -524,6 +525,7 @@ export class AccountingService {
             categoriesUpdated++;
           } else categoriesUnchanged++;
         }
+        categoryIdBySiteId.set(siteCategoryId, categoryId);
         if (imageUrl) categoryImageJobs.push({
           productId: categoryId, name, siteProductId: siteCategoryId, imageUrl,
           localPath: existing?.local_image_path ?? null,
@@ -612,11 +614,11 @@ export class AccountingService {
             else useBarcode = barcode;
           }
           productId = this.run(`INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,
-            category,purchase_price_rials,safety_stock,active,site_product_id,site_category_id,site_slug,
+            category,category_id,purchase_price_rials,safety_stock,active,site_product_id,site_category_id,site_slug,
             site_stock_qty,site_image_url,site_unit_label,site_compare_at_price_rials,site_synced_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             name, useBarcode, siteUnit, price, price, 2,
-            categoryName || null, 0, 0, active, siteProductId, siteCategoryId, slug,
+            categoryName || null, siteCategoryId ? categoryIdBySiteId.get(siteCategoryId) ?? null : null, 0, 0, active, siteProductId, siteCategoryId, slug,
             siteStock, imageUrl, unitLabel, compareAtRials ?? null, syncedAt);
           if (useBarcode) {
             this.run('INSERT OR IGNORE INTO product_barcodes(product_id,barcode) VALUES (?,?)', productId, useBarcode);
@@ -637,6 +639,7 @@ export class AccountingService {
           const next = {
             name,
             category: categoryName || (siteCategoryId ? existing.category ?? null : null),
+            category_id: siteCategoryId ? categoryIdBySiteId.get(siteCategoryId) ?? existing.category_id ?? null : existing.category_id ?? null,
             site_product_id: siteProductId,
             site_category_id: siteCategoryId,
             site_slug: slug,
@@ -651,10 +654,10 @@ export class AccountingService {
           };
           const changed = Object.entries(next).some(([k, v]) => (existing[k] ?? null) !== v);
           // فقط مشخصات سایت به‌روز می‌شود؛ قیمت فروشگاه/خرید، حداقل و اطمینان موجودی و واحد حفظ می‌شود.
-          this.db.prepare(`UPDATE products SET name=?,category=?,site_product_id=?,site_category_id=?,site_slug=?,
+          this.db.prepare(`UPDATE products SET name=?,category=?,category_id=?,site_product_id=?,site_category_id=?,site_slug=?,
             site_price_rials=?,site_compare_at_price_rials=?,site_stock_qty=?,site_image_url=?,site_unit_label=?,
             active=?,barcode=?,site_synced_at=? WHERE id=?`)
-            .run(next.name, next.category, next.site_product_id, next.site_category_id, next.site_slug,
+            .run(next.name, next.category, next.category_id, next.site_product_id, next.site_category_id, next.site_slug,
               next.site_price_rials, next.site_compare_at_price_rials, next.site_stock_qty, next.site_image_url,
               next.site_unit_label, next.active, next.barcode, syncedAt, productId);
           if (fillBarcode) {
@@ -742,8 +745,8 @@ export class AccountingService {
   }
   /** دسته‌بندی‌های واردشده از سایت با عکس محلی و تعداد کالا. */
   listCategories() {
-    return this.all(`SELECT c.*, (SELECT COUNT(*) FROM products p
-        WHERE p.site_category_id = c.site_category_id OR p.category = c.name) product_count
+    return this.all(`SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) product_count,
+        (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id) product_count_all
       FROM categories c ORDER BY c.active DESC, c.sort_order, c.name`)
       .map((c: any) => ({
         id: c.id, name: c.name, slug: c.slug ?? null, sortOrder: c.sort_order,
@@ -1052,12 +1055,74 @@ export class AccountingService {
   }
 
   // ---------- master data ----------
+  /** دستهٔ کالا اجباری است: یا شناسهٔ دستهٔ موجود، یا نام دسته (ساخته/پیدا می‌شود). */
+  private resolveCategory(input: { categoryId?: number | null; category?: string | null }): { id: number; name: string } {
+    if (input.categoryId) {
+      const c = this.one('SELECT * FROM categories WHERE id=?', input.categoryId);
+      if (!c) throw new Error('دسته‌بندی انتخاب‌شده وجود ندارد');
+      return { id: c.id, name: c.name };
+    }
+    const name = String(input.category ?? '').trim();
+    if (!name) throw new Error('دسته‌بندی کالا را مشخص کنید');
+    const existing = this.one('SELECT * FROM categories WHERE name=?', name);
+    if (existing) return { id: existing.id, name: existing.name };
+    const id = this.run('INSERT INTO categories(name,sort_order,active) VALUES (?,900,1)', name);
+    return { id, name };
+  }
+  createCategory(name: string) {
+    this.requirePerm('products', 'create');
+    const clean = String(name ?? '').trim();
+    if (!clean) throw new Error('نام دسته‌بندی را وارد کنید');
+    const existing = this.one('SELECT * FROM categories WHERE name=?', clean);
+    if (existing) return this.listCategories().find((c: any) => c.id === existing.id);
+    const id = this.tx(() => {
+      const cid = this.run('INSERT INTO categories(name,sort_order,active) VALUES (?,900,1)', clean);
+      this.audit(this.actor(), 'create', 'category', cid, 'name', null, clean);
+      return cid;
+    });
+    return this.listCategories().find((c: any) => c.id === id);
+  }
+  /** انتقال گروهی کالاها به یک دسته. */
+  assignProductsCategory(productIds: number[], categoryId: number) {
+    this.requirePerm('products', 'edit');
+    const cat = this.one('SELECT * FROM categories WHERE id=?', categoryId);
+    if (!cat) throw new Error('دسته‌بندی انتخاب‌شده وجود ندارد');
+    const ids = [...new Set((productIds ?? []).map(Number).filter(Boolean))];
+    if (!ids.length) throw new Error('کالایی انتخاب نشده است');
+    this.tx(() => {
+      for (const id of ids) {
+        const before = this.one('SELECT category_id, category FROM products WHERE id=?', id);
+        if (!before) continue;
+        this.db.prepare('UPDATE products SET category_id=?, category=? WHERE id=?').run(cat.id, cat.name, id);
+        this.audit(this.actor(), 'update', 'product', id, 'category', before.category ?? null, cat.name);
+      }
+    });
+    return { updated: ids.length, categoryId: cat.id, categoryName: cat.name };
+  }
+  /** گزارش دسته‌بندی: تعداد کالا، ارزش موجودی، فروش و سود هر دسته. */
+  categoryReport() {
+    this.requirePerm('reports', 'view');
+    const cats = this.listCategories();
+    const sales = this.all(`SELECT p.category_id cid, COALESCE(SUM(dl.net_rials),0) net, COALESCE(SUM(dl.cost_rials),0) cost
+      FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+      WHERE d.doc_type='sale' AND d.status='posted' GROUP BY p.category_id`);
+    const saleBy = new Map(sales.map((r: any) => [r.cid, r]));
+    return cats.map((c: any) => {
+      const prods = this.all('SELECT id FROM products WHERE category_id=? AND active=1', c.id)
+        .map((r: any) => this.getProduct(r.id));
+      const s = saleBy.get(c.id);
+      return { ...c, stockValueRials: prods.reduce((a: number, p: any) => a + p.stockValueRials, 0),
+        lowStockCount: prods.filter((p: any) => p.stockQty <= (p.unit === 'weight' ? p.minStock * 1000 : p.minStock)).length,
+        salesRials: Number(s?.net ?? 0), profitRials: this.hasSensitive('view_product_profit') ? Number(s?.net ?? 0) - Number(s?.cost ?? 0) : 0 };
+    });
+  }
   createProduct(input: ProductInput): Product {
     this.requirePerm('products', 'create');
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
+    const cat = this.resolveCategory(input);
     const id = this.tx(() => {
-      const pid = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,purchase_price_rials,preferred_supplier_id,safety_stock,price_alert_threshold_bp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0,
+      const pid = this.run('INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,tax_id,vat_rate_bp,category,category_id,purchase_price_rials,preferred_supplier_id,safety_stock,price_alert_threshold_bp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, cat.name, cat.id, input.purchasePriceRials ?? 0,
         input.preferredSupplierId ?? null, input.safetyStock ?? 0, input.priceAlertThresholdBp ?? null);
       const codes = [...new Set([input.barcode, ...(input.barcodes ?? [])].filter(Boolean) as string[])];
       for (const c of codes) this.run('INSERT INTO product_barcodes(product_id,barcode) VALUES (?,?)', pid, c);
@@ -1070,7 +1135,7 @@ export class AccountingService {
     const r = this.one('SELECT * FROM products WHERE id=?', id);
     if (!r) throw new Error('product not found');
     const s = this.stockOf(id);
-    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled,
+    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, categoryId: r.category_id ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled,
       siteProductId: r.site_product_id ?? null, siteCategoryId: r.site_category_id ?? null, siteSlug: r.site_slug ?? null,
       siteStockQty: r.site_stock_qty ?? null, siteImageUrl: r.site_image_url ?? null, siteUnitLabel: r.site_unit_label ?? null,
       siteCompareAtPriceRials: r.site_compare_at_price_rials ?? null, siteSyncedAt: r.site_synced_at ?? null,
@@ -2110,11 +2175,13 @@ export class AccountingService {
     this.requirePerm('products', 'edit');
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
     const before = this.getProductRaw(id);
+    const cat = (input.categoryId || input.category) ? this.resolveCategory(input)
+      : before.categoryId ? { id: before.categoryId, name: before.category ?? '' } : this.resolveCategory(input);
     if (before.storePriceRials !== input.storePriceRials || before.sitePriceRials !== input.sitePriceRials)
       this.requireSensitive('change_sale_price');
     this.tx(() => {
-      this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=?,category=?,purchase_price_rials=?,preferred_supplier_id=?,safety_stock=?,price_alert_threshold_bp=? WHERE id=?')
-        .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, input.category ?? null, input.purchasePriceRials ?? 0,
+      this.db.prepare('UPDATE products SET name=?,barcode=?,unit=?,store_price_rials=?,site_price_rials=?,min_stock=?,tax_id=?,vat_rate_bp=?,category=?,category_id=?,purchase_price_rials=?,preferred_supplier_id=?,safety_stock=?,price_alert_threshold_bp=? WHERE id=?')
+        .run(input.name, input.barcode ?? null, input.unit, input.storePriceRials, input.sitePriceRials, input.minStock ?? 2, input.taxId ?? null, input.vatRateBp ?? 0, cat.name, cat.id, input.purchasePriceRials ?? 0,
           input.preferredSupplierId ?? null, input.safetyStock ?? 0, input.priceAlertThresholdBp ?? null, id);
       if (input.barcodes) {
         this.db.prepare('DELETE FROM product_barcodes WHERE product_id=?').run(id);
@@ -2131,7 +2198,7 @@ export class AccountingService {
           price_alert_threshold_bp: before.priceAlertThresholdBp },
         { name: input.name, barcode: input.barcode ?? null, unit: input.unit, store_price_rials: input.storePriceRials,
           site_price_rials: input.sitePriceRials, min_stock: input.minStock ?? 2, tax_id: input.taxId ?? null,
-          vat_rate_bp: input.vatRateBp ?? 0, category: input.category ?? null,
+          vat_rate_bp: input.vatRateBp ?? 0, category: cat.name,
           purchase_price_rials: input.purchasePriceRials ?? 0, preferred_supplier_id: input.preferredSupplierId ?? null,
           safety_stock: input.safetyStock ?? 0, price_alert_threshold_bp: input.priceAlertThresholdBp ?? null },
         ['name', 'barcode', 'unit', 'store_price_rials', 'site_price_rials', 'min_stock', 'tax_id', 'vat_rate_bp',
@@ -2900,8 +2967,9 @@ export class AccountingService {
     this.requirePerm('reports', 'view');
     this.requireSensitive('view_profit_loss');
     const rows = groupBy === 'category'
-      ? this.all(`SELECT COALESCE(p.category,'بدون دسته') name, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
+      ? this.all(`SELECT COALESCE(c.name,p.category,'بدون دسته') name, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost
           FROM document_lines dl JOIN documents d ON d.id=dl.document_id JOIN products p ON p.id=dl.product_id
+          LEFT JOIN categories c ON c.id=p.category_id
           WHERE d.doc_type='sale' AND d.status='posted' AND d.date_iso BETWEEN ? AND ?
           GROUP BY name ORDER BY (net-cost) DESC`, fromIso, toIso)
       : this.all(`SELECT p.id, p.name, p.unit, p.category, SUM(dl.qty) qty, SUM(dl.net_rials) net, SUM(dl.cost_rials) cost

@@ -352,6 +352,7 @@ export const REPORT_GROUPS: { title: string; icon: string; items: [string, strin
   { title: 'فروش و سود', icon: 'chart', items: [
     ['sales-period', 'فروش روزانه / ماهانه'],
     ['profit', 'سود ناخالص کالا و دسته'],
+    ['categories', 'گزارش دسته‌بندی‌ها'],
     ['best-low-margin', 'کم‌حاشیه‌ترین و پرفروش‌ترین'],
   ] },
   { title: 'مالی', icon: 'wallet', items: [
@@ -463,6 +464,7 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
         case 'stale': return api().staleProducts(extra.staleDays);
         case 'sales-period': return api().salesPeriodReport(from, to, extra.granularity);
         case 'profit': return api().profitReport(from, to, extra.groupBy);
+        case 'categories': return api().categoryReport();
         case 'best-low-margin': return api().profitReport(from, to, 'product');
         case 'cashflow': return api().cashflowMonthly(from, to);
         case 'vat': return api().vatReport(from, to);
@@ -498,6 +500,14 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
     if (data === null || data === undefined) return null;
     const arr = asArray(data);
     switch (key) {
+      case 'categories': return { rows: arr, empty: 'دسته‌بندی‌ای نیست', cols: [
+        { key: 'name', title: 'دسته‌بندی', sortVal: (r: any) => r.name, render: (r: any) => r.name, csv: (r: any) => r.name },
+        { key: 'count', title: 'تعداد کالا', sortVal: (r: any) => r.productCount, render: (r: any) => faNum(r.productCount ?? 0), csv: (r: any) => r.productCount ?? 0 },
+        { key: 'low', title: 'کم‌موجودی', sortVal: (r: any) => r.lowStockCount, render: (r: any) => faNum(r.lowStockCount ?? 0), csv: (r: any) => r.lowStockCount ?? 0 },
+        { key: 'value', title: 'ارزش موجودی', className: 'num-cell', sortVal: (r: any) => r.stockValueRials, render: (r: any) => money(r.stockValueRials ?? 0), csv: (r: any) => rialsToToman(r.stockValueRials ?? 0) },
+        { key: 'sales', title: 'فروش', className: 'num-cell', sortVal: (r: any) => r.salesRials, render: (r: any) => money(r.salesRials ?? 0), csv: (r: any) => rialsToToman(r.salesRials ?? 0) },
+        { key: 'profit', title: 'سود ناخالص', className: 'num-cell', sortVal: (r: any) => r.profitRials, render: (r: any) => money(r.profitRials ?? 0), csv: (r: any) => rialsToToman(r.profitRials ?? 0) },
+      ] };
       case 'purchase-by-supplier': return { rows: arr, empty: 'خریدی در این بازه نیست', cols: [
         { key: 'name', title: 'تأمین‌کننده', sortVal: (r: any) => r.name,
           render: (r: any) => <button className="btn ghost" onClick={() => openReport('supplier-statement', r.id)}>{r.name}</button>,

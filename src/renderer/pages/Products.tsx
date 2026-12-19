@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
+import { Badge, Card, CategorySelect, Confirm, DataTable, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
 import { PartyForm } from './PartyForm';
 
-const emptyForm = { name: '', barcode: '', barcodes: '', unit: 'count', category: '', purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2, vatPercent: 0, taxId: '', preferredSupplierId: 0, safetyStock: 0 };
+const emptyForm = { name: '', barcode: '', barcodes: '', unit: 'count', categoryId: 0, purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2, vatPercent: 0, taxId: '', preferredSupplierId: 0, safetyStock: 0 };
 
 function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onClose: () => void }) {
   const [f, setF] = useState(initial ? {
     name: initial.name, barcode: initial.barcode ?? '', unit: initial.unit,
-    category: initial.category ?? '', purchasePriceRials: initial.purchasePriceRials ?? 0,
+    categoryId: initial.categoryId ?? 0, purchasePriceRials: initial.purchasePriceRials ?? 0,
     storePriceRials: initial.storePriceRials, sitePriceRials: initial.sitePriceRials, minStock: initial.minStock,
     barcodes: (initial.barcodes ?? []).filter(b => b !== initial.barcode).join('، '),
     vatPercent: (initial.vatRateBp ?? 0) / 100, taxId: initial.taxId ?? '',
@@ -30,7 +30,8 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
             <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
         </div>
         <div className="row">
-          <Field label="دسته‌بندی"><input className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })} /></Field>
+          <Field label="دسته‌بندی *"><CategorySelect categories={s.categories ?? []} value={f.categoryId}
+            onChange={id => setF({ ...f, categoryId: id })} onCreated={() => void s.refresh()} /></Field>
           <Field label="قیمت خرید پیش‌فرض (تومان)"><MoneyInput value={f.purchasePriceRials} onChange={v => setF({ ...f, purchasePriceRials: v })} /></Field>
         </div>
         <div className="row">
@@ -56,9 +57,9 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
         </div>
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>انصراف</button>
-          <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
+          <button className="btn primary" disabled={!f.name.trim() || !f.categoryId} onClick={async () => {
             const { barcodes, vatPercent, preferredSupplierId, ...rest } = f;
-            const payload = { ...rest, barcode: f.barcode || null, category: f.category.trim() || null,
+            const payload = { ...rest, barcode: f.barcode || null, categoryId: f.categoryId,
               barcodes: barcodes.split(/[،,]/).map(x => x.trim()).filter(Boolean),
               vatRateBp: Math.round(vatPercent * 100), taxId: f.taxId.trim() || null,
               preferredSupplierId: preferredSupplierId || null };
@@ -78,20 +79,21 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
   const [form, setForm] = useState<null | { p?: Product }>(null);
   const [detail, setDetail] = useState<Product | null>(null);
   const [view, setView] = useState<'products' | 'categories'>('products');
-  const [categories, setCategories] = useState<any[]>([]);
+  const [catFilter, setCatFilter] = useState(0);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkCat, setBulkCat] = useState(0);
+  const categories = s.categories ?? [];
   useEffect(() => {
     if (intent?.type === 'new-product') { setView('products'); setForm({}); }
     else if (intent?.type === 'categories') setView('categories');
     else if (intent?.type === 'low-stock') { setView('products'); setFilter('low'); }
     else if (intent?.type === 'all-stock') { setView('products'); setFilter('all'); }
   }, [intent]);
-  useEffect(() => {
-    if (view === 'categories')
-      void api().listCategories().then((d: any) => setCategories(asArray(d))).catch(() => setCategories([]));
-  }, [view, s.products]);
+  useEffect(() => { if (view === 'categories') void s.refresh(); }, [view]);
   const rows = useMemo(() => s.products.filter(p =>
     (filter === 'all' || (filter === 'low' ? isLow(p) : p.unit === filter)) &&
-    (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()) || (p.barcodes ?? []).some(b => b.includes(q.trim())))), [s.products, q, filter]);
+    (!catFilter || p.categoryId === catFilter) &&
+    (!q.trim() || p.name.includes(q.trim()) || (p.category ?? '').includes(q.trim()) || (p.barcode ?? '').includes(q.trim()) || (p.barcodes ?? []).some(b => b.includes(q.trim())))), [s.products, q, filter, catFilter]);
   return (
     <Card title={warehouseOnly ? 'مدیریت موجودی و انبار' : 'مدیریت کالا و انبار'} icon="warehouse"
       action={<div className="row">
@@ -106,7 +108,9 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
           <button className={view === 'products' ? 'active' : ''} onClick={() => setView('products')}>کالاها</button>
           <button className={view === 'categories' ? 'active' : ''} onClick={() => setView('categories')}>دسته‌بندی‌ها</button>
         </div>
-        {view === 'products' && <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا هر بارکد…" />}
+        {view === 'products' && <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام، دسته یا بارکد…" />}
+        {view === 'products' && <div style={{ minWidth: 220 }}><CategorySelect categories={categories} value={catFilter} allowAll
+          onChange={setCatFilter} onCreated={() => void s.refresh()} /></div>}
         {view === 'products' && <div className="tabs">
           {([['all', 'همه'], ['low', 'کم‌موجودی'], ['weight', 'وزنی'], ['count', 'عددی']] as const).map(([k, l]) =>
             <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}
@@ -116,20 +120,40 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         categories.length ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(180px,1fr))', gap: 14 }}>
             {categories.map(c => (
-              <div key={c.id} className="glass" style={{ padding: 14, borderRadius: 16, textAlign: 'center' }}>
+              <button key={c.id} className="glass" style={{ padding: 14, borderRadius: 16, textAlign: 'center', cursor: 'pointer', border: 'none', font: 'inherit', color: 'inherit' }}
+                title="دیدن کالاهای این دسته" onClick={() => { setCatFilter(c.id); setView('products'); }}>
                 <ProductThumb product={c} size={96} />
                 <div style={{ marginTop: 10 }}><strong>{c.name}</strong></div>
                 <div className="muted">{faNum(c.productCount ?? 0)} کالا{c.active === 0 ? ' — غیرفعال' : ''}</div>
                 {!c.localImagePath && <div className="muted">عکس هنوز دانلود نشده؛ «دریافت محصولات از سایت» را بزنید</div>}
-              </div>))}
+                <div className="muted" style={{ marginTop: 6 }}>برای دیدن کالاها کلیک کنید</div>
+              </button>))}
           </div>
         ) : <p className="muted">دسته‌بندی‌ای نیست؛ در تنظیمات ← همگام‌سازی سایت، «دریافت محصولات از سایت» را بزنید تا دسته‌بندی‌ها با عکسشان بیایند.</p>
       ) : (<>
+      {selected.size > 0 && <div className="row" style={{ marginBottom: 12 }}>
+        <span className="chip">{faNum(selected.size)} کالا انتخاب شده</span>
+        <div style={{ minWidth: 220 }}><CategorySelect categories={categories} value={bulkCat} onChange={setBulkCat}
+          onCreated={() => void s.refresh()} placeholder="انتقال به دسته…" /></div>
+        <button className="btn primary" disabled={!bulkCat} onClick={async () => {
+          const ok = await s.act(() => api().assignProductsCategory([...selected], bulkCat), 'دستهٔ کالاهای انتخابی عوض شد');
+          if (ok !== undefined) { setSelected(new Set()); setBulkCat(0); }
+        }}>انتقال گروهی</button>
+        <button className="btn ghost" onClick={() => setSelected(new Set())}>لغو انتخاب</button>
+      </div>}
       <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
         { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div className="product-cell">
+          <input type="checkbox" checked={selected.has(p.id)} aria-label="انتخاب کالا"
+            onChange={e => setSelected(prev => { const n = new Set(prev); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} />
           <ProductThumb product={p} size={44} />
           <div><strong>{p.name}</strong>
           <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div></div> },
+        { key: 'category', title: 'دسته‌بندی', sortVal: p => p.category ?? '', render: p => {
+          const c = categories.find((x: any) => x.id === p.categoryId);
+          return <button className="btn ghost" style={{ padding: '4px 8px' }} title="فیلتر این دسته"
+            onClick={() => p.categoryId && setCatFilter(p.categoryId)}>
+            <span className="product-cell" style={{ gap: 6 }}>{c && <ProductThumb product={c} size={26} />}{p.category ?? 'بدون دسته'}</span>
+          </button>; } },
         { key: 'unit', title: 'واحد', render: p => p.unit === 'weight' ? 'وزنی' : 'عددی' },
         { key: 'stock', title: 'موجودی', sortVal: p => p.stockQty, render: p => isLow(p)
           ? <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)} — {p.stockQty <= 0 ? 'بحرانی' : 'کم‌موجودی'}</Badge> : formatQty(p.stockQty, p.unit) },

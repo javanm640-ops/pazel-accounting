@@ -120,8 +120,8 @@ describe('purchaseUxData backend', () => {
   it('returns last price/unit per product, supplier codes and last invoice', () => {
     const sup = s.createSupplier({ name: 'تأمین‌کننده' });
     const other = s.createSupplier({ name: 'دیگری' });
-    const honey = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 20000 });
-    const butter = s.createProduct({ name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 9900000 });
+    const honey = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 20000 });
+    const butter = s.createProduct({ category: 'عمومی', name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 9900000 });
     s.setSupplierProduct(sup, honey.id, 'SUP-1');
     s.postPurchase({ supplierId: sup, lines: [{ productId: honey.id, qty: 10, unitPriceRials: 10000 }] });
     s.postPurchase({ supplierId: other, lines: [{ productId: honey.id, qty: 5, unitPriceRials: 7777 }] });

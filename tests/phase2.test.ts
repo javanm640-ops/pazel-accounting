@@ -53,7 +53,7 @@ describe('auth: hash, setup, login, roles', () => {
     s.login(2, '2222');
     // کاربر محدود: تنظیمات و ابطال ممنوع، کار روزانه آزاد
     expect(() => s.setSetting('cheque_reminder_days', '5')).toThrow();
-    const doc = s.postPurchase({ supplierId: sup, lines: [{ productId: s.createProduct({ name: 'عسل', unit: 'count', storePriceRials: 100, sitePriceRials: 100 }).id, qty: 1, unitPriceRials: 50 }] });
+    const doc = s.postPurchase({ supplierId: sup, lines: [{ productId: s.createProduct({ category: 'عمومی', name: 'عسل', unit: 'count', storePriceRials: 100, sitePriceRials: 100 }).id, qty: 1, unitPriceRials: 50 }] });
     expect(() => s.reverseDocument(doc)).toThrow();
     expect(() => s.updateUser(1, { role: 'limited' })).toThrow();
     // لاگ با کاربر جاری (۲) ثبت می‌شود نه کاربر ۱ ثابت
@@ -100,7 +100,7 @@ describe('audit old -> new for edits', () => {
     s.updateSupplier(sup, { name: 'جدید', phone: '0212', creditLimitRials: 5000 });
     const cus = s.createCustomer({ name: 'مشتری' });
     s.updateCustomer(cus, { name: 'مشتری', mobile: '09123456789' });
-    const p = s.createProduct({ name: 'عسل', unit: 'count', storePriceRials: 100, sitePriceRials: 110 });
+    const p = s.createProduct({ category: 'عمومی', name: 'عسل', unit: 'count', storePriceRials: 100, sitePriceRials: 110 });
     s.updateProduct(p.id, { name: 'عسل طبیعی', unit: 'count', storePriceRials: 120, sitePriceRials: 110 });
     const ch = s.issueCheque({ bankAccountId: 1, chequeNumber: '100', amountRials: 1000, dueDateIso: '2027-01-01', supplierId: sup });
     s.updateChequeFields(ch, { dueDateIso: '2027-02-01', purpose: 'بابت خرید' });

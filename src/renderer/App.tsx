@@ -153,15 +153,15 @@ export default function App() {
   const refresh = useCallback(async () => {
     // نبود مجوز مشاهدهٔ یک بخش نباید کل برنامه را بیندازد؛ آن بخش خالی می‌ماند.
     const safe = (p: Promise<any>, fallback: any) => p.catch(() => fallback);
-    const [products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents] =
+    const [products, categories, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents] =
       await Promise.all([
-        safe(api().listProducts(), []), safe(api().listCustomers(), []), safe(api().listSuppliers(), []),
+        safe(api().listProducts(), []), safe(api().listCategories(), []), safe(api().listCustomers(), []), safe(api().listSuppliers(), []),
         safe(api().listBankAccounts(), []), safe(api().listCheques(), []), safe(api().chequeAlerts(7), []),
         safe(api().lowStock(), []), safe(api().dashboardStats(), {}), safe(api().salesSeries(30), []),
         safe(api().listUsers(), []), safe(api().listPayments(300), []), safe(api().journalList(500), []),
         safe(api().listDocuments(100), []),
       ]);
-    setData(normalizeStoreData({ products, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents }));
+    setData(normalizeStoreData({ products, categories, customers, suppliers, banks, cheques, alerts, lowStock, stats, series, users, payments, journal, documents }));
   }, []);
 
   useEffect(() => {

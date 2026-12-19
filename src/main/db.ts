@@ -223,6 +223,22 @@ function migrate(db: Db): void {
   CREATE INDEX IF NOT EXISTS idx_products_site_category ON products(site_category_id);
   `);
   addMissingColumns(db, 'categories', { local_image_path: 'TEXT', image_source_url: 'TEXT' });
+  // دسته‌بندی ستون واقعی کالا است، نه متن آزاد: category_id + مهاجرت کالاهای موجود.
+  addMissingColumns(db, 'products', { category_id: 'INTEGER REFERENCES categories(id)' });
+  db.exec(`
+  INSERT INTO categories(name,sort_order,active)
+    SELECT DISTINCT TRIM(category), 900, 1 FROM products
+    WHERE category IS NOT NULL AND TRIM(category)<>''
+      AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.name=TRIM(products.category));
+  UPDATE products SET category_id=(SELECT c.id FROM categories c
+      WHERE c.site_category_id IS NOT NULL AND c.site_category_id=products.site_category_id)
+    WHERE site_category_id IS NOT NULL AND site_category_id<>'';
+  UPDATE products SET category_id=(SELECT c.id FROM categories c WHERE c.name=TRIM(products.category))
+    WHERE category_id IS NULL AND category IS NOT NULL AND TRIM(category)<>'';
+  UPDATE products SET category=(SELECT c.name FROM categories c WHERE c.id=products.category_id)
+    WHERE category_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_products_category_id ON products(category_id);
+  `);
   addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
   addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)

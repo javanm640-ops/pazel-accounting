@@ -10,7 +10,7 @@ function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده الف', paymentTerms: 'credit', paymentTermDays: 30 });
   const customer = s.createCustomer({ name: 'مشتری ب' });
   const honey = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 22000, category: 'عسل' });
-  const stale = s.createProduct({ name: 'کالای راکد', barcode: '9', unit: 'count', storePriceRials: 5000, sitePriceRials: 5000 });
+  const stale = s.createProduct({ category: 'عمومی', name: 'کالای راکد', barcode: '9', unit: 'count', storePriceRials: 5000, sitePriceRials: 5000 });
   const purchaseId = s.postPurchase({
     supplierId: supplier, dateIso: '2026-12-01', supplierInvoiceNo: 'INV-77',
     lines: [

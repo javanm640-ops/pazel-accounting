@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, asArray, exportPdf, faMoney, faNum, fmtInput, parseTomanToRials, readAttachment, saveAttachmentFile, todayIso, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput, ProductThumb } from '../ui';
+import { Badge, Card, CategorySelect, Confirm, Field, Icon, Modal, MoneyInput, ProductThumb } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import {
   derivedTerms, initialPayRows, newPayRow, paymentsSummary, supplierBalanceAfter,
@@ -24,7 +24,7 @@ interface PLine {
   priceRials: number; priceText: string;
   unitId?: number; receivedText: string; receivedOpen?: boolean; discountRials: number; vatRateBp: number;
   // کالای تازه‌ای که همین‌جا و بی‌صدا داخل ردیف ساخته شده؛ قیمت‌های فروشش در بخش بازشدهٔ ردیف تنظیم می‌شود.
-  isNew?: boolean; storePriceText?: string; sitePriceText?: string;
+  isNew?: boolean; storePriceText?: string; sitePriceText?: string; categoryId?: number;
 }
 let keySeq = 0;
 const newKey = () => 'r' + (++keySeq) + '-' + Date.now().toString(36);
@@ -119,6 +119,7 @@ export function PurchasePage({ s }: { s: Store }) {
   const [labelItems, setLabelItems] = useState<any[] | null>(null);
   const [payAfter, setPayAfter] = useState<null | { amount: number; method: string }>(null);
   const [activeRow, setActiveRow] = useState<string | null>(null);
+  const [catFilter, setCatFilter] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [past, setPast] = useState<PLine[][]>([]);
   const [future, setFuture] = useState<PLine[][]>([]);
@@ -206,9 +207,9 @@ export function PurchasePage({ s }: { s: Store }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const searchable = useMemo(() => products.map(p => ({
-    ...p, supplierCodes: allCodes[p.id] ?? [],
-  })), [products, allCodes]);
+  const searchable = useMemo(() => products
+    .filter(p => !catFilter || p.categoryId === catFilter)
+    .map(p => ({ ...p, supplierCodes: allCodes[p.id] ?? [] })), [products, allCodes, catFilter]);
 
   // ----- محاسبات ردیف و جمع‌ها (آینهٔ محاسبهٔ سرویس) -----
   const qtyBase = (l: PLine) => {
@@ -335,7 +336,7 @@ export function PurchasePage({ s }: { s: Store }) {
   }
   // کالای ناشناس در فاکتور خرید یعنی کالای جدید؛ سیستم خودش می‌فهمد و بی‌هیچ پیام و پنجره‌ای
   // همان‌جا داخل ردیف می‌سازدش. قیمت فروش حضوری و سایت در بخش بازشدهٔ همان ردیف تنظیم می‌شود.
-  async function createInlineProduct(rowKey: string, query: string) {
+  async function createInlineProduct(rowKey: string, query: string, categoryId?: number) {
     const pre = quickCreatePrefill(query);
     if (!pre.name && !pre.barcode) return;
     // محافظ تکراری نامحسوس: نام دقیقِ موجود یعنی همان کالا، نه کالای دوم.
@@ -344,9 +345,16 @@ export function PurchasePage({ s }: { s: Store }) {
       const dup = products.find(x => norm(x.name) === norm(pre.name));
       if (dup) { pickProduct(rowKey, dup, false); return; }
     }
+    const chosenCat = categoryId || catFilter;
+    if (!chosenCat) { // دسته اجباری است: ردیف باز می‌شود تا کاربر دسته را همان‌جا انتخاب کند
+      patchLine(rowKey, { isNew: true, query: pre.name || pre.barcode, qty: 1, qtyText: '۱',
+        priceRials: 0, priceText: '', storePriceText: '', sitePriceText: '' });
+      s.toast('کالای تازه است؛ دسته‌بندی‌اش را در ردیف بازشده انتخاب کنید', 'err');
+      return;
+    }
     try {
       const created = await api().createProduct({
-        name: pre.name || pre.barcode, barcode: pre.barcode || null, unit: 'count',
+        name: pre.name || pre.barcode, barcode: pre.barcode || null, unit: 'count', categoryId: chosenCat,
         purchasePriceRials: 0, storePriceRials: 0, sitePriceRials: 0, minStock: 2,
         preferredSupplierId: supplierId || null,
       });
@@ -355,7 +363,7 @@ export function PurchasePage({ s }: { s: Store }) {
       patchLine(rowKey, {
         productId: created.id, query: created.name, isNew: true,
         qty: 1, qtyText: '۱', priceRials: 0, priceText: '', vatRateBp: 0,
-        storePriceText: '', sitePriceText: '',
+        storePriceText: '', sitePriceText: '', categoryId: chosenCat,
       });
       setHighlight(0);
       focusField(rowKey, 'qty');
@@ -372,7 +380,7 @@ export function PurchasePage({ s }: { s: Store }) {
       const updated = await api().updateProduct(p.id, {
         name: (patch.name ?? p.name).trim() || p.name, barcode: p.barcode,
         unit: patch.unit ?? p.unit, storePriceRials: store, sitePriceRials: site,
-        minStock: p.minStock, taxId: p.taxId, vatRateBp: p.vatRateBp, category: p.category,
+        minStock: p.minStock, taxId: p.taxId, vatRateBp: p.vatRateBp, categoryId: p.categoryId ?? undefined, category: p.category,
         purchasePriceRials: l.priceRials || p.purchasePriceRials,
         preferredSupplierId: p.preferredSupplierId ?? (supplierId || null),
         safetyStock: p.safetyStock, priceAlertThresholdBp: p.priceAlertThresholdBp,
@@ -550,6 +558,7 @@ export function PurchasePage({ s }: { s: Store }) {
   // ----- ثبت نهایی -----
   function validate(): string | null {
     if (!supplierId) return 'اول تأمین‌کننده را انتخاب کنید';
+    if (lines.some(l => l.isNew && !l.productId)) return 'برای کالای تازه دسته‌بندی را انتخاب کنید';
     if (!filled.length) return 'حداقل یک کالا به فاکتور اضافه کنید';
     if (filled.some(l => !(l.qty > 0))) return 'مقدار همهٔ ردیف‌ها باید مثبت باشد';
     if (filled.some(l => !(l.priceRials > 0))) return 'قیمت خرید همهٔ ردیف‌ها را وارد کنید';
@@ -835,6 +844,8 @@ export function PurchasePage({ s }: { s: Store }) {
       {/* جدول ردیف‌ها */}
       <Card title="ردیف‌های فاکتور" icon="box" className="purchase-rows"
         action={<span className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+          <span style={{ minWidth: 200 }}><CategorySelect categories={s.categories ?? []} value={catFilter} allowAll
+            onChange={setCatFilter} onCreated={() => void s.refresh()} placeholder="فیلتر دسته / دستهٔ کالای تازه" /></span>
           <button className="icon-btn small" disabled={!past.length} onClick={undo} title="بازگشت (Ctrl+Z)" aria-label="بازگشت"><Icon name="undo" size={16} /></button>
           <button className="icon-btn small" disabled={!future.length} onClick={redo} title="جلو (Ctrl+Y)" aria-label="جلو"><Icon name="redo" size={16} /></button>
         </span>}>
@@ -882,7 +893,7 @@ export function PurchasePage({ s }: { s: Store }) {
                         <button key={m.id} className={`suggest-item ${mi === highlight ? 'hl' : ''}`}
                           onMouseDown={e => { e.preventDefault(); pickProduct(l.key, m, false); }}>
                           <span className="product-cell"><ProductThumb product={m} size={38} />
-                          <span>{m.name} <span className="muted">({formatQty(m.stockQty, m.unit)})</span></span></span>
+                          <span>{m.name} <span className="muted">({(m as any).category ?? 'بدون دسته'} — {formatQty(m.stockQty, m.unit)})</span></span></span>
                           <strong>{defaultFor(m).priceRials ? faMoney(defaultFor(m).priceRials) : 'بدون سابقه'}</strong>
                         </button>))}
                     </div>)}
@@ -958,14 +969,20 @@ export function PurchasePage({ s }: { s: Store }) {
                 <td><button className="icon-btn" aria-label="حذف ردیف (Ctrl+Del)" title="حذف ردیف (Ctrl+Del)" onClick={() => deleteRow(l.key)}>
                   <Icon name="trash" size={16} /></button></td>
               </tr>
-              {l.isNew && p && (
+              {l.isNew && (
                 <tr key={l.key + '-new'} className="new-product-row">
                   <td colSpan={8}>
                     <div className="new-product-fields">
                       <Field label="نام کالا"><input className="input" value={l.query}
                         onChange={e => patchLine(l.key, { query: e.target.value })}
-                        onBlur={() => void saveNewProductFields(l, { name: l.query })} /></Field>
-                      <Field label="واحد"><select className="input" value={p.unit}
+                        onBlur={() => { if (p) void saveNewProductFields(l, { name: l.query }); }} /></Field>
+                      <Field label="دسته‌بندی *"><CategorySelect categories={s.categories ?? []}
+                        value={l.categoryId ?? p?.categoryId ?? 0}
+                        onCreated={() => void s.refresh()}
+                        onChange={id => { patchLine(l.key, { categoryId: id });
+                          if (!p) void createInlineProduct(l.key, l.query, id);
+                          else void api().assignProductsCategory([p.id], id).then(() => s.refresh()).catch((e: any) => s.toast(e.message, 'err')); }} /></Field>
+                      {p && <><Field label="واحد"><select className="input" value={p.unit}
                         onChange={e => void saveNewProductFields(l, { unit: e.target.value })}>
                         <option value="count">عددی</option><option value="weight">وزنی (قیمت هر کیلو)</option></select></Field>
                       <Field label="قیمت فروش حضوری (تومان)">
@@ -981,7 +998,7 @@ export function PurchasePage({ s }: { s: Store }) {
                           onFocus={() => setActiveRow(l.key)}
                           onChange={e => { const r = parseTomanToRials(e.target.value); patchLine(l.key, { sitePriceText: e.target.value.trim() === '' ? '' : fmtInput(r) }); }}
                           onBlur={() => void saveNewProductFields(l, {})}
-                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void saveNewProductFields(l, {}); nextRowAfter(l.key); } }} /></Field>
+                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void saveNewProductFields(l, {}); nextRowAfter(l.key); } }} /></Field></>}
                     </div>
                   </td>
                 </tr>)}

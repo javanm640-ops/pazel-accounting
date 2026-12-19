@@ -8,8 +8,8 @@ function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده', paymentTerms: 'credit', paymentTermDays: 30 });
   const supplier2 = s.createSupplier({ name: 'تأمین‌کننده دوم' });
   const customer = s.createCustomer({ name: 'مشتری' });
-  const count = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 2000, sitePriceRials: 2200, purchasePriceRials: 1000 });
-  const weight = s.createProduct({ name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 });
+  const count = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 2000, sitePriceRials: 2200, purchasePriceRials: 1000 });
+  const weight = s.createProduct({ category: 'عمومی', name: 'کره', barcode: '2', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 });
   return { supplier, supplier2, customer, count, weight };
 }
 
@@ -250,7 +250,7 @@ describe('phase6: reports + adjustment', () => {
     const db1 = openDb(file);
     const svc1 = new AccountingService(db1);
     const sup = svc1.createSupplier({ name: 'قدیمی' });
-    const prod = svc1.createProduct({ name: 'کالا', barcode: '77', unit: 'count', storePriceRials: 2000, sitePriceRials: 2000 });
+    const prod = svc1.createProduct({ category: 'عمومی', name: 'کالا', barcode: '77', unit: 'count', storePriceRials: 2000, sitePriceRials: 2000 });
     svc1.postPurchase({ supplierId: sup, lines: [{ productId: prod.id, qty: 5, unitPriceRials: 1000 }] });
     // simulate old check constraint by checking data survives reopen + new tables exist
     const db2 = openDb(file);

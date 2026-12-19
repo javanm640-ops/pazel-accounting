@@ -155,3 +155,55 @@ export function ProductThumb({ product, size = 40 }: {
         : <Icon name="image" size={Math.round(size * 0.55)} />}
     </span>);
 }
+
+/** انتخاب دسته‌بندی: جست‌وجوپذیر، با عکس دسته و ساخت سریع دستهٔ تازه همان‌جا. */
+export function CategorySelect({ categories, value, onChange, onCreated, allowAll, placeholder }: {
+  categories: any[]; value: number; onChange: (id: number) => void;
+  onCreated?: (c: any) => void; allowAll?: boolean; placeholder?: string;
+}) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const list = (categories ?? []).filter((c: any) => c.active !== 0);
+  const selected = list.find((c: any) => c.id === value);
+  const norm = (x: string) => x.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+  const shown = q.trim() ? list.filter((c: any) => norm(c.name).includes(norm(q))) : list;
+  const exact = list.some((c: any) => norm(c.name) === norm(q));
+  async function quickCreate() {
+    const name = q.trim(); if (!name) return;
+    try {
+      const { api } = await import('./api');
+      const created = await api().createCategory(name);
+      onCreated?.(created); onChange(created.id); setQ(''); setOpen(false);
+    } catch { /* خطا در لایهٔ بالاتر دیده می‌شود */ }
+  }
+  return (
+    <div style={{ position: 'relative' }}>
+      <div className="product-cell" style={{ gap: 8 }}>
+        {selected && <ProductThumb product={selected} size={34} />}
+        <input className="input" dir="auto" value={open ? q : (selected?.name ?? '')}
+          placeholder={placeholder ?? (allowAll ? 'همهٔ دسته‌بندی‌ها' : 'دسته‌بندی را انتخاب کنید *')}
+          onFocus={() => { setOpen(true); setQ(''); }}
+          onBlur={() => setTimeout(() => setOpen(false), 180)}
+          onChange={e => { setQ(e.target.value); setOpen(true); }} />
+        {allowAll && value !== 0 && <button type="button" className="icon-btn" title="همهٔ دسته‌ها"
+          onMouseDown={e => { e.preventDefault(); onChange(0); setQ(''); }}><Icon name="x" size={15} /></button>}
+      </div>
+      {open && (
+        <div className="suggest-box" style={{ position: 'absolute', insetInline: 0, top: 'calc(100% + 4px)', zIndex: 60, maxHeight: 280, overflowY: 'auto' }}>
+          {allowAll && <button type="button" className="suggest-item"
+            onMouseDown={e => { e.preventDefault(); onChange(0); setQ(''); setOpen(false); }}>
+            <span>همهٔ دسته‌بندی‌ها</span></button>}
+          {shown.map((c: any) => (
+            <button key={c.id} type="button" className={`suggest-item ${c.id === value ? 'hl' : ''}`}
+              onMouseDown={e => { e.preventDefault(); onChange(c.id); setQ(''); setOpen(false); }}>
+              <span className="product-cell"><ProductThumb product={c} size={34} />
+                <span>{c.name}</span></span>
+              <span className="muted">{(c.productCount ?? 0).toLocaleString('fa-IR')} کالا</span>
+            </button>))}
+          {!shown.length && <div className="muted" style={{ padding: 10 }}>دسته‌ای پیدا نشد</div>}
+          {q.trim() && !exact && <button type="button" className="suggest-item"
+            onMouseDown={e => { e.preventDefault(); void quickCreate(); }}>
+            <span>＋ ساخت دستهٔ تازه: «{q.trim()}»</span></button>}
+        </div>)}
+    </div>);
+}

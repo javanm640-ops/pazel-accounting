@@ -9,7 +9,7 @@ let s: AccountingService;
 beforeEach(() => { s = new AccountingService(openDb(':memory:')); });
 function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده', paymentTerms: 'credit', paymentTermDays: 30 });
-  const product = s.createProduct({ name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 22000, purchasePriceRials: 10000 });
+  const product = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 22000, purchasePriceRials: 10000 });
   const banks = s.listBankAccounts() as any[];
   return { supplier, product, cashBox: banks.find(b => b.kind === 'cash'), bank: banks.find(b => b.kind === 'bank') };
 }

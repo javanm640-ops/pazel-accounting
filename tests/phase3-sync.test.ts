@@ -57,7 +57,7 @@ function startMock(): Promise<string> {
 }
 const enable = () => s.saveSyncSettings({ enabled: true, baseUrl, apiKey: KEY });
 function seedStock(qty = 10, safetyStock = 2) {
-  const p = s.createProduct({ name: 'عسل', barcode: '111', unit: 'count', storePriceRials: 1000, sitePriceRials: 1200, safetyStock });
+  const p = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '111', unit: 'count', storePriceRials: 1000, sitePriceRials: 1200, safetyStock });
   const sup = s.createSupplier({ name: 'تأمین‌کننده' });
   s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty, unitPriceRials: 500 }] });
   return p;

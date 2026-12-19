@@ -4,7 +4,7 @@ import { wrapApi } from '../shared/apiWrap';
 export { asArray };
 /** روش‌هایی که همیشه فهرست برمی‌گردانند؛ پاسخ ناقص/undefined در مرز رابط فهرست خالی می‌شود. */
 const LIST_METHODS = new Set([
-  'listProducts', 'listCustomers', 'listSuppliers', 'listBankAccounts', 'listCheques', 'chequeAlerts', 'lowStock',
+  'listProducts', 'listCategories', 'categoryReport', 'listCustomers', 'listSuppliers', 'listBankAccounts', 'listCheques', 'chequeAlerts', 'lowStock',
   'salesSeries', 'listUsers', 'listRoles', 'listPayments', 'journalList', 'listDocuments', 'bestSellers', 'trialBalance',
   'listSettings', 'listAuditLog', 'listSyncEvents', 'listSiteOrders', 'listDrafts', 'listProductBarcodes', 'listSupplierProducts',
   'findProducts', 'listUnits', 'listProductUnits', 'listPriceSuggestions', 'unallocatedPayments', 'unsettledInvoices',
@@ -18,7 +18,7 @@ export const api = () => {
   return wrapApi(window.api, LIST_METHODS);
 };
 
-export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; siteProductId?: string | null; siteCategoryId?: string | null; siteSlug?: string | null; siteStockQty?: number | null; siteImageUrl?: string | null; siteUnitLabel?: string | null; siteCompareAtPriceRials?: number | null; siteSyncedAt?: string | null; localImagePath?: string | null; imageSourceUrl?: string | null; }
+export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; categoryId?: number | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; siteProductId?: string | null; siteCategoryId?: string | null; siteSlug?: string | null; siteStockQty?: number | null; siteImageUrl?: string | null; siteUnitLabel?: string | null; siteCompareAtPriceRials?: number | null; siteSyncedAt?: string | null; localImagePath?: string | null; imageSourceUrl?: string | null; }
 export interface Party {
   id: number; name: string; party_type: 'individual' | 'company'; phone: string | null; mobile: string | null;
   email: string | null; contact_name: string | null; address: string | null; city: string | null;
@@ -29,8 +29,9 @@ export interface Party {
 }
 export interface BankAccount { id: number; name: string; kind: 'bank' | 'cash'; account_number: string | null; bank_id?: number | null; branch_name?: string | null; iban?: string | null; account_holder?: string | null; }
 export interface Cheque { id: number; bank_account_id: number; cheque_number: string; amount_rials: number; due_date_iso: string; payee_type: string | null; payee_id: number | null; document_id: number | null; status: string; direction?: string; sayad_id?: string | null; beneficiary_name?: string | null; purpose?: string | null; bank_name?: string | null; bank_account_name?: string | null; bounce_reason?: string | null; }
+export interface Category { id: number; name: string; slug?: string | null; sortOrder?: number; active: number; imageUrl?: string | null; siteImageUrl?: string | null; localImagePath?: string | null; productCount: number; siteCategoryId?: string | null; }
 export interface Store {
-  products: Product[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
+  products: Product[]; categories: Category[]; customers: Party[]; suppliers: Party[]; banks: BankAccount[]; cheques: Cheque[];
   alerts: Cheque[]; lowStock: Product[]; stats: any; series: any[]; users: any[]; payments: any[]; journal: any[]; documents: any[];
   currentUser?: any; auth?: any; refreshAuth?: () => Promise<void>; logout?: () => Promise<void>;
   refresh: () => Promise<void>; toast: (msg: string, kind?: 'ok' | 'err') => void;

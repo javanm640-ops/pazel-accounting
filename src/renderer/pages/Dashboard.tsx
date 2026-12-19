@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
-import { Badge, Card, DataTable, Empty, Icon } from '../ui';
+import { Badge, Card, DataTable, Empty, Icon, ProductThumb } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
 import { jalaliCalendarGrid, jalaliParts, JALALI_MONTHS, JALALI_WEEKDAYS } from '../../shared/jalali';
@@ -48,6 +48,18 @@ export function Dashboard({ s }: { s: Store }) {
           <p className="muted" style={{ textAlign: 'center' }}>فروش اینترنتی پس از اتصال همگام‌سازی سایت در این نمودار می‌آید.</p>
         </Card>
       </div>
+      {(s.categories ?? []).length > 0 && (
+        <Card title="دسته‌بندی‌ها" icon="box" action={<button className="btn ghost" onClick={() => s.goIntent?.('products', 'categories')}>همهٔ دسته‌ها</button>}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 12 }}>
+            {(s.categories ?? []).filter((c: any) => c.active !== 0).map((c: any) => (
+              <button key={c.id} className="glass" style={{ padding: 12, borderRadius: 14, textAlign: 'center', cursor: 'pointer', border: 'none', font: 'inherit', color: 'inherit' }}
+                onClick={() => s.goIntent?.('products', 'categories')}>
+                <ProductThumb product={c} size={64} />
+                <div style={{ marginTop: 8 }}><strong>{c.name}</strong></div>
+                <div className="muted">{faNum(c.productCount ?? 0)} کالا</div>
+              </button>))}
+          </div>
+        </Card>)}
       <div className="grid two">
         <Card title="خلاصه وضعیت مالی" icon="wallet">
           {trial.length ? <>
