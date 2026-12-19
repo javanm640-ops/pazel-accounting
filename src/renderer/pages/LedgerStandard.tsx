@@ -5,6 +5,7 @@ import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
 import { BooksPage } from './Books';
 import { TreasuryTaxPage } from './TreasuryTax';
+import { OpeningPage } from './Opening';
 
 /* صفحه‌های «دفتر استاندارد» (مرحلهٔ ۱): رابط کاربری APIهای هارک در service/ledger.ts.
  * مجوزها در بک‌اند اعمال می‌شوند؛ اینجا فقط دکمه‌های بدون مجوز پنهان می‌شوند. */
@@ -52,7 +53,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
   const tabs: [string, string][] = [
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
-    ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'], ['treasury', 'خزانه و مالیات'],
+    ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'], ['treasury', 'خزانه و مالیات'], ['opening', 'ماندهٔ افتتاحیه'],
   ];
   return (
     <div>
@@ -69,6 +70,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'fiscal' && <FiscalTab s={s} />}
       {tab === 'books' && <BooksPage s={s} />}
       {tab === 'treasury' && <TreasuryTaxPage s={s} />}
+      {tab === 'opening' && <OpeningPage s={s} />}
     </div>
   );
 }
