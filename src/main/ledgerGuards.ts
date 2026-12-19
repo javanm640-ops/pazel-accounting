@@ -3,10 +3,12 @@
  * یا دستکاری مستقیم فایل SQLite هم نمی‌تواند بی‌صدا سند نهایی، ردیف دفتر یا حرکت انبار را عوض کند.
  *
  * - سند غیرپیش‌نویس: فقط این تغییرها مجازند:
- *     posted → reversed (با reversed_by از خالی به مقدار)، reversed → void،
+ *     posted → reversed (با reversed_by از خالی به مقدار)، posted → permanent (دائم)، reversed → void،
  *     دلیل/زمان/کاربر ابطال، اتصال یک‌بارهٔ site_order_id، و فیلدهای پاسخ سامانهٔ مودیان.
  *   هر ستون دیگر (مبلغ، تاریخ، طرف حساب، شماره و...) قفل است و حذف سند ممنوع.
  * - ردیف سند غیرپیش‌نویس: قفل؛ تنها استثنا پرکردن یک‌بارهٔ qty_base خالی با همان qty (مهاجرت قدیمی).
+ * - سند دائم: هیچ تغییری، حتی برگشت.
+ * - ردیف دفتر فقط به حساب معین (سطح ۳).
  * - ردیف‌های دفتر، سرفصل سند حسابداری، حرکت انبار و پرداخت: هیچ UPDATE یا DELETE ندارند.
  *
  * تریگرها هر بار باز شدن دیتابیس از روی ستون‌های واقعی جدول دوباره ساخته می‌شوند تا ستون‌های
@@ -45,11 +47,14 @@ export function installLedgerGuards(db: DatabaseSync): void {
   WHEN OLD.status <> 'draft' AND (
     (${changed(docLocked)})
     OR (NEW.status IS NOT OLD.status AND NOT (
-         (OLD.status = 'posted' AND NEW.status = 'reversed') OR (OLD.status = 'reversed' AND NEW.status = 'void')))
+         (OLD.status = 'posted' AND NEW.status IN ('reversed', 'permanent')) OR (OLD.status = 'reversed' AND NEW.status = 'void')))
     OR (NEW.reversed_by IS NOT OLD.reversed_by AND OLD.reversed_by IS NOT NULL)
     OR (NEW.site_order_id IS NOT OLD.site_order_id AND OLD.site_order_id IS NOT NULL)
   )
   BEGIN ${abort('documents')} END;
+  CREATE TRIGGER ${LEDGER_GUARD_PREFIX}documents_permanent BEFORE UPDATE ON documents
+  WHEN OLD.status = 'permanent'
+  BEGIN ${abort('documents: سند دائم')} END;
   CREATE TRIGGER ${LEDGER_GUARD_PREFIX}documents_delete BEFORE DELETE ON documents
   WHEN OLD.status <> 'draft'
   BEGIN ${abort('documents')} END;`);
@@ -66,6 +71,12 @@ export function installLedgerGuards(db: DatabaseSync): void {
   CREATE TRIGGER ${LEDGER_GUARD_PREFIX}document_lines_delete BEFORE DELETE ON document_lines
   WHEN COALESCE((SELECT status FROM documents WHERE id = OLD.document_id), 'draft') <> 'draft'
   BEGIN ${abort('document_lines')} END;`);
+
+  // ---- سند فقط به حساب معین (سطح ۳) زده می‌شود؛ گروه و کل جمع‌کننده‌اند ----
+  if (columns(db, 'accounts').includes('level')) sql.push(`
+  CREATE TRIGGER ${LEDGER_GUARD_PREFIX}journal_lines_moein BEFORE INSERT ON journal_lines
+  WHEN COALESCE((SELECT level FROM accounts WHERE code = NEW.account_code), 0) <> 3
+  BEGIN SELECT RAISE(ABORT, 'ثبت در دفتر فقط به حساب معین مجاز است؛ گروه و کل جمع‌کننده‌اند'); END;`);
 
   // ---- جدول‌های فقط‌افزودنی ----
   for (const t of APPEND_ONLY_TABLES) {

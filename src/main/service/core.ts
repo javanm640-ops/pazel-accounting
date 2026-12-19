@@ -22,7 +22,7 @@ export interface SyncFetchResponse {
 export type SyncFetch = (url: string, init?: any) => Promise<SyncFetchResponse>;
 export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) => Promise<void>; baseDelayMs?: number; maxAttempts?: number; auto?: boolean; imageDir?: string; imageFetchFn?: SyncFetch; }
 
-export interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; }
+export interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; description?: string | null; }
 export const today = () => new Date().toISOString().slice(0, 10);
 
 /** تخصیص متناسب با باقیماندهٔ بزرگ‌ترین؛ جمع دقیقاً total می‌شود. */
@@ -143,6 +143,12 @@ export class ServiceCore {
   }
   writeSetting(key: string, value: string): void {
     this.db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
+  }
+  // ---------- حساب‌های پیش‌فرض (جدول account_defaults؛ دیگر هیچ کد حسابی در منطق سند ثابت نیست) ----------
+  acc(role: string): string {
+    const r = this.one('SELECT account_code FROM account_defaults WHERE role=?', role);
+    if (!r) throw new Error(`حساب پیش‌فرض «${role}» تعریف نشده است`);
+    return String(r.account_code);
   }
   // ---------- رازها: کلید سایت رمزشده با انبار امن سیستم‌عامل ----------
   secretCodec: SecretCodec | null = null;

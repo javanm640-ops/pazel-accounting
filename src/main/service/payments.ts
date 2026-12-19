@@ -19,17 +19,19 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
   return class extends Base {
     // روش‌های حوزه‌های دیگر روی همین نمونه‌اند؛ تایپ دقیق در هسته است.
     [key: string]: any;
-  recordExpense(input: { category: string; amountRials: number; payment: PaymentInput; dateIso?: string; note?: string }): number {
+  recordExpense(input: { category?: string; expenseCategoryId?: number; amountRials: number; payment: PaymentInput; dateIso?: string; note?: string }): number {
     this.requirePerm('payments', 'create');
     this.checkPaymentCap(input.amountRials);
     return this.tx(() => {
       const date = input.dateIso ?? today();
       if (input.payment.amountRials !== input.amountRials) throw new Error('expense payment must equal amount');
+      // هر دستهٔ هزینه حساب معین خودش را دارد (جدول expense_categories)؛ دستهٔ متنی تازه خودکار ساخته می‌شود.
+      const cat = this.resolveExpenseCategory(input.expenseCategoryId, input.category);
       const docId = this.insertDocument('expense', date, null, null, { total: input.amountRials }, null, input.note);
-      this.run('INSERT INTO expenses(document_id,category,amount_rials,date_iso,note) VALUES (?,?,?,?,?)', docId, input.category, input.amountRials, date, input.note ?? null);
+      this.run('INSERT INTO expenses(document_id,category,amount_rials,date_iso,note,expense_category_id) VALUES (?,?,?,?,?,?)', docId, cat.name, input.amountRials, date, input.note ?? null, cat.id);
       this.recordPayments(docId, null, null, date, [input.payment]);
-      this.journal(docId, date, 'هزینه: ' + input.category, [
-        { account: '6010', debit: input.amountRials }, { ...this.paymentAccount(input.payment), credit: input.amountRials }]);
+      this.journal(docId, date, 'هزینه: ' + cat.name, [
+        { account: cat.account_code, debit: input.amountRials }, { ...this.paymentAccount(input.payment), credit: input.amountRials }]);
       return docId;
     });
   }
@@ -46,11 +48,11 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
       const payment = this.one('SELECT id FROM payments WHERE document_id=? ORDER BY id DESC', docId);
       for (const a of input.allocations ?? []) this.allocatePaymentInternal(payment.id, a.documentId, a.amountRials);
       if (input.partyType === 'customer') this.journal(docId, date, 'دریافت از مشتری', [
-        input.payment.method === 'offset' ? { account: '4020', debit: input.payment.amountRials }
+        input.payment.method === 'offset' ? { account: this.acc('sales_returns'), debit: input.payment.amountRials }
           : { ...this.paymentAccount(input.payment), debit: input.payment.amountRials },
-        { account: '1030', tafziliType: 'customer', tafziliId: input.partyId, credit: input.payment.amountRials }]);
+        { account: this.acc('receivable'), tafziliType: 'customer', tafziliId: input.partyId, credit: input.payment.amountRials }]);
       else this.journal(docId, date, 'پرداخت به تأمین‌کننده', [
-        { account: '2010', tafziliType: 'supplier', tafziliId: input.partyId, debit: input.payment.amountRials },
+        { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: input.partyId, debit: input.payment.amountRials },
         { ...this.paymentAccount(input.payment), credit: input.payment.amountRials }]);
       return docId;
     });
@@ -136,7 +138,7 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
   trialBalance() {
     this.requirePerm('accounting', 'view');
     return this.all(`SELECT a.code, a.name, COALESCE(SUM(jl.debit_rials),0) debit, COALESCE(SUM(jl.credit_rials),0) credit
-      FROM accounts a LEFT JOIN journal_lines jl ON jl.account_code=a.code GROUP BY a.code ORDER BY a.code`)
+      FROM accounts a LEFT JOIN journal_lines jl ON jl.account_code=a.code WHERE COALESCE(a.level,3)=3 GROUP BY a.code ORDER BY a.code`)
       .map(r => ({ code: r.code, name: r.name, debit: Number(r.debit), credit: Number(r.credit), balance: Number(r.debit) - Number(r.credit) }));
   }
   journalTotals(): { debit: number; credit: number } {

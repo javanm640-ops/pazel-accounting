@@ -41,13 +41,13 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       if (acc.tafzili_type && l.tafziliType !== acc.tafzili_type) throw new Error(`account ${l.account} requires tafzili ${acc.tafzili_type}`);
     }
     const entryId = this.run('INSERT INTO journal_entries(document_id,date_iso,description) VALUES (?,?,?)', documentId, dateIso, description);
-    for (const l of clean) this.run('INSERT INTO journal_lines(entry_id,account_code,tafzili_type,tafzili_id,debit_rials,credit_rials) VALUES (?,?,?,?,?,?)', entryId, l.account, l.tafziliType ?? null, l.tafziliId ?? null, l.debit ?? 0, l.credit ?? 0);
+    for (const l of clean) this.run('INSERT INTO journal_lines(entry_id,account_code,tafzili_type,tafzili_id,debit_rials,credit_rials,description) VALUES (?,?,?,?,?,?,?)', entryId, l.account, l.tafziliType ?? null, l.tafziliId ?? null, l.debit ?? 0, l.credit ?? 0, l.description ?? null);
     return entryId;
   }
   paymentAccount(p: PaymentInput): JLine {
-    if (p.method === 'offset') return { account: '7010' }; // تهاتر/تخفیف تسویه
-    if (p.method === 'cash') return { account: '1010', tafziliType: 'bank', tafziliId: p.bankAccountId ?? 3 };
-    return { account: '1020', tafziliType: 'bank', tafziliId: p.bankAccountId ?? 1 };
+    if (p.method === 'offset') return { account: this.acc('settlement_offset') }; // تهاتر/تخفیف تسویه (از v0.27 حساب جدای ۷۰۲۰)
+    if (p.method === 'cash') return { account: this.acc('cash'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? 3 };
+    return { account: this.acc('bank'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? 1 };
   }
   recordPayments(documentId: number, partyType: string | null, partyId: number | null, dateIso: string, payments: PaymentInput[]): number {
     let sum = 0;
@@ -129,13 +129,13 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
           docId, gatewayPaid, date, `پرداخت آنلاین سایت ${internal.siteOrderId ?? ''}`.trim(), this.actor(), new Date().toISOString());
         this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, docId, gatewayPaid);
       }
-      const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: '4020', debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
-      if (gatewayPaid > 0) jl.push({ account: '1050', debit: gatewayPaid });
-      if (credit > 0) jl.push({ account: '1030', tafziliType: 'customer', tafziliId: input.customerId, debit: credit });
-      if (discount > 0) jl.push({ account: '4020', debit: discount });
-      jl.push({ account: '4010', credit: gross });
-      if (shipping > 0) jl.push({ account: '4030', credit: shipping });
-      jl.push({ account: '5010', debit: cogs }, { account: '1040', credit: cogs });
+      const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: this.acc('sales_returns'), debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
+      if (gatewayPaid > 0) jl.push({ account: this.acc('gateway_receivable'), debit: gatewayPaid });
+      if (credit > 0) jl.push({ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: input.customerId, debit: credit });
+      if (discount > 0) jl.push({ account: this.acc('sales_returns'), debit: discount });
+      jl.push({ account: this.acc('sales'), credit: gross });
+      if (shipping > 0) jl.push({ account: this.acc('shipping_income'), credit: shipping });
+      jl.push({ account: this.acc('cogs'), debit: cogs }, { account: this.acc('inventory'), credit: cogs });
       this.journal(docId, date, internal.siteOrderId ? 'فروش سایت' : 'فروش', jl);
       this.queueStockSync(prepared.map(x => x.p.id), docId);
       return docId;
@@ -241,11 +241,11 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       // هر ردیف پرداخت به همین فاکتور تخصیص می‌یابد (payment_allocations) و هر چک به سند وصل است.
       this.recordPayments(docId, 'supplier', input.supplierId, date, payments);
       for (const c of cheques) this.insertChequeFull(c, 'supplier', input.supplierId, docId, date);
-      const jl: JLine[] = [{ account: '1040', debit: inventoryTotal }];
-      if (vatTotal > 0) jl.push({ account: '2040', debit: vatTotal });
+      const jl: JLine[] = [{ account: this.acc('inventory'), debit: inventoryTotal }];
+      if (vatTotal > 0) jl.push({ account: this.acc('vat_input'), debit: vatTotal });
       for (const p of payments) jl.push({ ...this.paymentAccount(p), credit: p.amountRials });
-      for (const c of cheques) jl.push({ account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: c.amountRials });
-      if (credit > 0) jl.push({ account: '2010', tafziliType: 'supplier', tafziliId: input.supplierId, credit: credit });
+      for (const c of cheques) jl.push({ account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: input.supplierId, credit: c.amountRials });
+      if (credit > 0) jl.push({ account: this.acc('payable'), tafziliType: 'supplier', tafziliId: input.supplierId, credit: credit });
       this.journal(docId, date, 'خرید', jl);
       // پیشنهاد قیمت فروش برای افزایش قیمت بیش از آستانه؛ فقط با تأیید کاربر اعمال می‌شود.
       for (const w of warnings) if (w.warn && w.previousPriceRials > 0) {
@@ -330,21 +330,21 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       this.recordPayments(docId, orig.party_type, orig.party_id, date, payments);
       const jl: JLine[] = [];
       if (kind === 'sales_return') {
-        jl.push({ account: '4020', debit: total });
+        jl.push({ account: this.acc('sales_returns'), debit: total });
         for (const p of payments) jl.push({ ...this.paymentAccount(p), credit: p.amountRials });
         if (remainder > 0) {
           if (!orig.party_id) throw new Error('unpaid sales return needs original customer');
-          jl.push({ account: '1030', tafziliType: 'customer', tafziliId: orig.party_id, credit: remainder });
+          jl.push({ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: orig.party_id, credit: remainder });
         }
         // بخش سالم به انبار برمی‌گردد؛ بهای بخش معیوب ضایعات می‌شود، نه موجودی.
-        if (costTotal - defectiveCost > 0) jl.push({ account: '1040', debit: costTotal - defectiveCost });
-        if (defectiveCost > 0) jl.push({ account: '6030', debit: defectiveCost });
-        jl.push({ account: '5010', credit: costTotal });
+        if (costTotal - defectiveCost > 0) jl.push({ account: this.acc('inventory'), debit: costTotal - defectiveCost });
+        if (defectiveCost > 0) jl.push({ account: this.acc('inventory_shortage'), debit: defectiveCost });
+        jl.push({ account: this.acc('cogs'), credit: costTotal });
       } else {
         for (const p of payments) jl.push({ ...this.paymentAccount(p), debit: p.amountRials });
-        if (remainder > 0) jl.push({ account: '2010', tafziliType: 'supplier', tafziliId: orig.party_id, debit: remainder });
-        jl.push({ account: '1040', credit: costTotal });
-        if (total !== costTotal) jl.push(total > costTotal ? { account: '7010', credit: total - costTotal } : { account: '6030', debit: costTotal - total });
+        if (remainder > 0) jl.push({ account: this.acc('payable'), tafziliType: 'supplier', tafziliId: orig.party_id, debit: remainder });
+        jl.push({ account: this.acc('inventory'), credit: costTotal });
+        if (total !== costTotal) jl.push(total > costTotal ? { account: this.acc('inventory_adjustment'), credit: total - costTotal } : { account: this.acc('inventory_shortage'), debit: costTotal - total });
       }
       this.journal(docId, date, kind === 'sales_return' ? 'برگشت از فروش' : 'برگشت خرید', jl);
       this.queueStockSync(rows.map(r => r.p.id), docId);
@@ -362,6 +362,7 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
       if (!orig) throw new Error('document not found');
       if (orig.status === 'reversed') throw new Error('document already reversed');
+      if (orig.status === 'permanent') throw new Error('سند دائم برگشت نمی‌خورد؛ اصلاح فقط با سند دستی تازه در دورهٔ باز');
       if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
       const docId = this.insertDocument(orig.doc_type + '_reversal', date, orig.party_type, orig.party_id,
@@ -375,7 +376,7 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       }
       for (const e of this.all('SELECT * FROM journal_entries WHERE document_id=?', orig.id)) {
         const lines = this.all('SELECT * FROM journal_lines WHERE entry_id=?', e.id)
-          .map(l => ({ account: l.account_code, tafziliType: l.tafzili_type, tafziliId: l.tafzili_id, debit: l.credit_rials, credit: l.debit_rials }));
+          .map(l => ({ account: l.account_code, tafziliType: l.tafzili_type, tafziliId: l.tafzili_id, debit: l.credit_rials, credit: l.debit_rials, description: l.description }));
         this.journal(docId, date, 'برگشت: ' + e.description, lines);
       }
       this.db.prepare("UPDATE documents SET status='reversed', reversed_by=?, void_reason=?, voided_at=datetime('now'), voided_by=? WHERE id=?")

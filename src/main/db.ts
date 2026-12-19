@@ -3,10 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth';
 import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
-import { installLedgerGuards } from './ledgerGuards';
+import { installLedgerGuards, LEDGER_GUARD_PREFIX } from './ledgerGuards';
+import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-19-site-section';
+export const SCHEMA_REVISION = '2026-12-19-chart-vouchers';
 
 export type Db = DatabaseSync;
 
@@ -27,6 +28,7 @@ export function openDb(path: string): Db {
   }
   migrate(db);
   seedReference(db);
+  seedChart(db);
   // قفل دفتر در سطح دیتابیس: سند نهایی و ردیف‌های حسابداری/انبار/پرداخت قابل ویرایش یا حذف نیستند.
   installLedgerGuards(db);
   db.prepare("INSERT INTO settings(key,value) VALUES ('schema_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
@@ -51,11 +53,16 @@ function addMissingColumns(db: Db, table: string, cols: Record<string, string>):
 function rebuildIfCheckMissing(db: Db, table: string, needle: string): void {
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as any;
   if (!row || String(row.sql).includes(needle)) return;
+  // تریگرهای قفل دفتر قبل از بازسازی برداشته می‌شوند (بعد از مهاجرت دوباره ساخته می‌شوند)؛
+  // وگرنه تغییر نام جدول به‌خاطر ارجاع تریگرها به جدول در حال بازسازی خطا می‌دهد.
+  for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE ?").all(LEDGER_GUARD_PREFIX + '%') as any[])
+    db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
   const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(r => r.name);
   let sql = String(row.sql)
-    .replace(new RegExp(`CREATE TABLE (IF NOT EXISTS )?${table}\\b`, 'i'), `CREATE TABLE ${table}_new`)
+    // نام جدول بعد از یک بازسازی قبلی در sqlite_master داخل گیومه ذخیره می‌شود ("documents")؛ هر دو حالت پذیرفته می‌شود.
+    .replace(new RegExp(`CREATE TABLE (IF NOT EXISTS )?["\`\\[]?${table}["\`\\]]?(?=[\\s(])`, 'i'), `CREATE TABLE ${table}_new`)
     .replace(/CHECK\(status IN \([^)]*\)\)/i, table === 'documents'
-      ? "CHECK(status IN ('draft','posted','reversed','void'))"
+      ? "CHECK(status IN ('draft','posted','reversed','void','permanent'))"
       : "CHECK(status IN ('issued','paid','bounced','cancelled','lost','received','deposited','collected','endorsed'))")
     .replace(/CHECK\(method IN \([^)]*\)\)/i, "CHECK(method IN ('cash','card_reader','card_to_card','cheque','offset'))");
   const colList = cols.join(',');
@@ -83,7 +90,7 @@ function migrate(db: Db): void {
     id INTEGER PRIMARY KEY, doc_type TEXT NOT NULL, doc_number INTEGER NOT NULL, date_iso TEXT NOT NULL,
     party_type TEXT, party_id INTEGER, gross_rials INTEGER NOT NULL DEFAULT 0, discount_percent_bp INTEGER NOT NULL DEFAULT 0,
     discount_amount_rials INTEGER NOT NULL DEFAULT 0, shipping_rials INTEGER NOT NULL DEFAULT 0, freight_rials INTEGER NOT NULL DEFAULT 0,
-    total_rials INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('draft','posted','reversed','void')),
+    total_rials INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('draft','posted','reversed','void','permanent')),
     reversal_of INTEGER REFERENCES documents(id), reversed_by INTEGER REFERENCES documents(id),
     created_by INTEGER REFERENCES users(id), note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(doc_type, doc_number));
@@ -274,7 +281,7 @@ function migrate(db: Db): void {
     beneficiary_name: 'TEXT', purpose: 'TEXT', attachment_path: 'TEXT', bounce_reason: 'TEXT',
   });
   // بازسازی جدول‌های قدیمی که CHECK محدود دارند (وضعیت سند/چک و روش پرداخت).
-  rebuildIfCheckMissing(db, 'documents', "'draft'");
+  rebuildIfCheckMissing(db, 'documents', "'permanent'");
   rebuildIfCheckMissing(db, 'cheques', "'received'");
   rebuildIfCheckMissing(db, 'payments', "'offset'");
   db.exec(`
@@ -380,4 +387,51 @@ function seedReference(db: Db): void {
   banks.forEach(([name, kind, active], i) => insB.run(name, kind, active, i + 1));
   const updB = db.prepare('UPDATE banks SET merged_into_id=(SELECT id FROM banks WHERE name=?) WHERE name=? AND merged_into_id IS NULL');
   for (const [name, , , into] of banks) if (into) updB.run(into, name);
+}
+
+/** سرفصل استاندارد چهارسطحی، حساب‌های پیش‌فرض، دسته‌های هزینه و تفصیلی اشخاص (مرحلهٔ ۱ استانداردسازی).
+ * افزایشی است: هیچ ردیف دفتر یا سندی تغییر نمی‌کند؛ ۱۹ حساب قدیمی با همان کد زیر درخت می‌روند.
+ * ساختار حساب‌های قدیمی فقط بار اول (وقتی level خالی است) پر می‌شود تا ویرایش‌های بعدی کاربر حفظ شود. */
+function seedChart(db: Db): void {
+  addMissingColumns(db, 'accounts', {
+    level: 'INTEGER', parent_code: 'TEXT', nature: "TEXT NOT NULL DEFAULT 'both'", statement: "TEXT NOT NULL DEFAULT 'balance'",
+    active: 'INTEGER NOT NULL DEFAULT 1', is_system: 'INTEGER NOT NULL DEFAULT 0', sort_order: 'INTEGER NOT NULL DEFAULT 0',
+  });
+  addMissingColumns(db, 'journal_lines', { description: 'TEXT' });
+  addMissingColumns(db, 'expenses', { expense_category_id: 'INTEGER' });
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS account_defaults (role TEXT PRIMARY KEY, account_code TEXT NOT NULL REFERENCES accounts(code),
+    locked INTEGER NOT NULL DEFAULT 0, updated_at TEXT, updated_by INTEGER);
+  CREATE TABLE IF NOT EXISTS expense_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    account_code TEXT NOT NULL REFERENCES accounts(code), active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS tafzili_persons (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'other' CHECK(kind IN ('employee','owner','other')), national_id TEXT, phone TEXT,
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE INDEX IF NOT EXISTS idx_accounts_parent ON accounts(parent_code);
+  CREATE INDEX IF NOT EXISTS idx_jl_account ON journal_lines(account_code, tafzili_type, tafzili_id);
+  `);
+  const legacy = new Set(LEGACY_ACCOUNT_CODES);
+  const roleCodes = new Set(ACCOUNT_ROLES.map(r => r.code));
+  const ins = db.prepare(`INSERT OR IGNORE INTO accounts(code,name,kind,tafzili_type,level,parent_code,nature,statement,active,is_system,sort_order)
+    VALUES (?,?,?,?,?,?,?,?,1,?,?)`);
+  const fill = db.prepare(`UPDATE accounts SET level=?, parent_code=?, nature=?, statement=?, is_system=?, sort_order=? WHERE code=? AND level IS NULL`);
+  STANDARD_CHART.forEach((n, i) => {
+    const sys = legacy.has(n.code) || roleCodes.has(n.code) || n.level < 3 ? 1 : 0;
+    ins.run(n.code, n.name, n.kind, n.tafzili ?? null, n.level, parentCodeOf(n.code), n.nature, n.statement, sys, i);
+    fill.run(n.level, parentCodeOf(n.code), n.nature, n.statement, sys, i, n.code);
+  });
+  // نام قدیمی «هزینه‌ها» برای ۶۰۱۰ گمراه‌کننده است (حالا هر هزینه حساب خودش را دارد).
+  db.prepare("UPDATE accounts SET name='سایر هزینه‌ها' WHERE code='6010' AND name='هزینه‌ها'").run();
+  // هر حساب دیگری که بدون سطح مانده (ساخته‌شده خارج از سرفصل)، از روی کد جای خودش را می‌گیرد.
+  for (const a of db.prepare('SELECT code FROM accounts WHERE level IS NULL').all() as any[]) {
+    const lvl = levelOfCode(String(a.code));
+    if (lvl) db.prepare('UPDATE accounts SET level=?, parent_code=? WHERE code=?').run(lvl, parentCodeOf(String(a.code)), a.code);
+  }
+  const insDef = db.prepare('INSERT OR IGNORE INTO account_defaults(role,account_code,locked) VALUES (?,?,?)');
+  for (const r of ACCOUNT_ROLES) insDef.run(r.role, r.code, r.locked ? 1 : 0);
+  const insCat = db.prepare('INSERT OR IGNORE INTO expense_categories(name,account_code,sort_order) VALUES (?,?,?)');
+  EXPENSE_CATEGORY_SEED.forEach((c, i) => insCat.run(c.name, c.code, i));
+  // دسته‌های متنی هزینه‌های قبلی هم به جدول می‌آیند (فقط برای هزینه‌های آینده؛ سند قبلی دست نمی‌خورد).
+  for (const r of db.prepare("SELECT DISTINCT TRIM(category) c FROM expenses WHERE category IS NOT NULL AND TRIM(category)<>''").all() as any[])
+    insCat.run(String(r.c), guessExpenseAccount(String(r.c)), 500);
 }

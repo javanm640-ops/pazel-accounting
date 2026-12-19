@@ -283,9 +283,9 @@ export function ReportsMixin(Base: typeof ServiceCore): any {
         p.id, docId, lineId, input.qtyDelta, stock.avgCostScaled, input.qtyDelta > 0 ? amount : -amount,
         input.kind === 'waste' ? 'waste' : 'stock_adjustment');
       if (input.qtyDelta > 0) this.journal(docId, date, 'اصلاح موجودی: ' + input.reason, [
-        { account: '1040', debit: amount }, { account: '7010', credit: amount }]);
+        { account: this.acc('inventory'), debit: amount }, { account: this.acc('inventory_adjustment'), credit: amount }]);
       else this.journal(docId, date, (input.kind === 'waste' ? 'ضایعات: ' : 'کسری انبار: ') + input.reason, [
-        { account: '6030', debit: amount }, { account: '1040', credit: amount }]);
+        { account: this.acc('inventory_shortage'), debit: amount }, { account: this.acc('inventory'), credit: amount }]);
       this.audit(this.actor(), 'create', 'document', docId, 'qty_delta', null, input.qtyDelta);
       this.queueStockSync([p.id], docId);
       return docId;

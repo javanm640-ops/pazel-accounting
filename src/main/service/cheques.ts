@@ -162,8 +162,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
       const docId = this.insertDocument('cheque_issue', date, 'supplier', input.supplierId, { total: input.amountRials }, null);
       const id = this.insertChequeFull(input, 'supplier', input.supplierId, docId, date);
       this.journal(docId, date, 'صدور چک', [
-        { account: '2010', tafziliType: 'supplier', tafziliId: input.supplierId, debit: input.amountRials },
-        { account: '2020', tafziliType: 'supplier', tafziliId: input.supplierId, credit: input.amountRials }]);
+        { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: input.supplierId, debit: input.amountRials },
+        { account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: input.supplierId, credit: input.amountRials }]);
       return id;
     });
   }
@@ -186,8 +186,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
         input.bankId ?? null, input.branchName ?? null, input.accountNumber ?? null, input.accountHolder ?? customer?.name ?? null,
         input.series ?? null, sayad, input.issueDateIso ?? date, 'پازل سلامتی', input.purpose ?? null, input.attachmentPath ?? null);
       this.journal(docId, date, 'دریافت چک از مشتری', [
-        { account: '1060', tafziliType: 'customer', tafziliId: input.customerId, debit: input.amountRials },
-        { account: '1030', tafziliType: 'customer', tafziliId: input.customerId, credit: input.amountRials }]);
+        { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: input.customerId, debit: input.amountRials },
+        { account: this.acc('receivable'), tafziliType: 'customer', tafziliId: input.customerId, credit: input.amountRials }]);
       this.chequeEvent(id, 'received', null, 'received', date, { documentId: docId, partyType: 'customer', partyId: input.customerId });
       return id;
     });
@@ -214,8 +214,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['issued'], 'paid', dateIso, ch => ({
       docType: 'cheque_payment', description: 'پرداخت چک',
-      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
-        { account: '1020', tafziliType: 'bank', tafziliId: ch.bank_account_id, credit: ch.amount_rials }],
+      lines: [{ account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: ch.payee_id, debit: ch.amount_rials },
+        { account: this.acc('bank'), tafziliType: 'bank', tafziliId: ch.bank_account_id, credit: ch.amount_rials }],
     }));
   }
   bounceCheque(chequeId: number, dateIso?: string, reason?: string, replacement?: PaymentInput): void {
@@ -225,15 +225,15 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     if (ch.direction === 'receivable') {
       this.transitionCheque(chequeId, ['received', 'deposited'], 'bounced', dateIso, c => ({
         docType: 'cheque_bounce', description: 'برگشت چک دریافتی',
-        lines: [{ account: '1030', tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
-          { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+        lines: [{ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
       }), { reason });
       return;
     }
     const docId = this.transitionCheque(chequeId, ['issued'], 'bounced', dateIso, c => ({
       docType: 'cheque_bounce', description: 'برگشت چک',
-      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
-        { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+      lines: [{ account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+        { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
     }), { reason });
     if (replacement) this.withBypass(() => this.recordPartyPayment({ partyType: 'supplier', partyId: ch.payee_id, payment: replacement, dateIso }));
     void docId;
@@ -245,14 +245,14 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     if (ch.direction === 'receivable') {
       this.transitionCheque(chequeId, ['received'], 'cancelled', dateIso, c => ({
         docType: 'cheque_cancel', description: 'ابطال چک دریافتی',
-        lines: [{ account: '1030', tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
-          { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+        lines: [{ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
       }), { reason });
     } else {
       this.transitionCheque(chequeId, ['issued'], 'cancelled', dateIso, c => ({
         docType: 'cheque_cancel', description: 'ابطال چک پرداختی',
-        lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
-          { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+        lines: [{ account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
       }), { reason });
       if (ch.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='cancelled' WHERE id=?").run(ch.leaf_id);
     }
@@ -263,8 +263,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     if (!ch || ch.direction !== 'payable') throw new Error('مفقودی فقط برای چک پرداختی ثبت می‌شود');
     this.transitionCheque(chequeId, ['issued'], 'lost', dateIso, c => ({
       docType: 'cheque_lost', description: 'مفقودی چک پرداختی',
-      lines: [{ account: '2020', tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
-        { account: '2010', tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
+      lines: [{ account: this.acc('cheques_payable'), tafziliType: 'supplier', tafziliId: c.payee_id, debit: c.amount_rials },
+        { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: c.payee_id, credit: c.amount_rials }],
     }), { reason });
     if (ch.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='lost' WHERE id=?").run(ch.leaf_id);
   }
@@ -279,8 +279,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['received', 'deposited'], 'collected', dateIso, c => ({
       docType: 'cheque_collect', description: 'وصول چک دریافتی',
-      lines: [{ account: '1020', tafziliType: 'bank', tafziliId: c.bank_account_id === 3 ? 1 : c.bank_account_id, debit: c.amount_rials },
-        { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+      lines: [{ account: this.acc('bank'), tafziliType: 'bank', tafziliId: c.bank_account_id === 3 ? 1 : c.bank_account_id, debit: c.amount_rials },
+        { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
     }));
   }
   /** خرج کردن چک دریافتی به تأمین‌کننده با ثبت گردش. */
@@ -289,8 +289,8 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.transitionCheque(chequeId, ['received'], 'endorsed', dateIso, c => ({
       docType: 'cheque_endorse', description: 'خرج کردن چک دریافتی به تأمین‌کننده',
       partyType: 'supplier', partyId: supplierId,
-      lines: [{ account: '2010', tafziliType: 'supplier', tafziliId: supplierId, debit: c.amount_rials },
-        { account: '1060', tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
+      lines: [{ account: this.acc('payable'), tafziliType: 'supplier', tafziliId: supplierId, debit: c.amount_rials },
+        { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
     }));
   }
   listCheques(filter: { direction?: string; status?: string; bankId?: number; bankAccountId?: number;

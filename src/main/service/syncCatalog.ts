@@ -572,8 +572,8 @@ export function SyncCatalogMixin(Base: typeof ServiceCore): any {
             a.delta > 0 ? amount : -amount, 'stock_adjustment');
         });
         const jLines: JLine[] = [];
-        if (incTotal > 0) jLines.push({ account: '1040', debit: incTotal }, { account: '7010', credit: incTotal });
-        if (decTotal > 0) jLines.push({ account: '6030', debit: decTotal }, { account: '1040', credit: decTotal });
+        if (incTotal > 0) jLines.push({ account: this.acc('inventory'), debit: incTotal }, { account: this.acc('inventory_adjustment'), credit: incTotal });
+        if (decTotal > 0) jLines.push({ account: this.acc('inventory_shortage'), debit: decTotal }, { account: this.acc('inventory'), credit: decTotal });
         if (jLines.length) this.journal(stockAdjustmentDocId, today(), 'تعدیل موجودی: ' + reason, jLines);
         this.audit(this.actor(), 'create', 'document', stockAdjustmentDocId, 'stock_adjustments', null,
           String(stockAdjustments.length));

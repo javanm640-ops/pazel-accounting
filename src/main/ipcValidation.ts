@@ -40,6 +40,15 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   restoreEncryptedBackup: ['string', 'string'],
   decidePriceSuggestion: ['id', 'boolean'], checkPurchasePrices: ['array'],
   globalSearch: ['string'], productKardex: ['id'],
+  // سرفصل، حساب‌های پیش‌فرض، دستهٔ هزینه، تفصیلی اشخاص، سند دستی و تراز سطحی (مرحلهٔ ۱ استانداردسازی)
+  listAccounts: ['boolean'], createAccount: ['object'], updateAccount: ['string', 'object'], deleteAccount: ['string'],
+  nextAccountCode: ['string'], setAccountDefault: ['string', 'string'],
+  listExpenseCategories: ['boolean'], createExpenseCategory: ['object'], updateExpenseCategory: ['id', 'object'],
+  listTafziliPersons: ['boolean'], createTafziliPerson: ['object'], updateTafziliPerson: ['id', 'object'],
+  createVoucherDraft: ['object'], updateVoucherDraft: ['id', 'object'], deleteVoucherDraft: ['id'],
+  postVoucher: ['id'], postVoucherDirect: ['object'], makeVoucherPermanent: ['id'], makeVouchersPermanentUntil: ['string'],
+  reverseVoucher: ['id', 'string', 'string'], getVoucher: ['id'], listVouchers: ['object'],
+  trialBalanceByLevel: ['number', 'string', 'string', 'boolean'],
 };
 
 function isPlainData(value: unknown, depth: number): boolean {
