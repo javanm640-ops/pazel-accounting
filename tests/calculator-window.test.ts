@@ -32,4 +32,11 @@ describe('calculator floating window', () => {
     expect(calc).toContain("'M+'");
     expect(calc).toContain('reuse(h.result)');
   });
+  it('shows history only after equals, hides on new calculation', () => {
+    const calc = read('src/renderer/Calculator.tsx');
+    expect(calc).toContain('useState(false)');
+    expect(calc).toContain('{showHistory && (<div className="calc-history">');
+    expect(calc).toContain('setShowHistory(true)');
+    expect(calc).toContain('setShowHistory(false)');
+  });
 });

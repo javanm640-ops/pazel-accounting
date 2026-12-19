@@ -28,6 +28,7 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
     const v = Number(localStorage.getItem(MEMORY_KEY));
     return Number.isFinite(v) ? v : 0;
   });
+  const [showHistory, setShowHistory] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -46,10 +47,12 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
   };
 
   const digit = (d: string) => {
+    setShowHistory(false);
     setDisplay(fresh || display === '0' ? (d === '.' ? '0.' : d) : display + d);
     setFresh(false);
   };
   const pressOp = (next: CalcOp) => {
+    setShowHistory(false);
     let cur = value;
     if (acc !== null && op && !fresh) {
       cur = applyOp(acc, op, value);
@@ -63,14 +66,15 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
     record(acc, op, value, result);
     setDisplay(String(roundCalc(result)));
     setAcc(null); setOp(null); setFresh(true);
+    setShowHistory(true);
   };
-  const percentKey = () => { // درصد از عدد قبلی، مثل ماشین‌حساب ساده: ۵۰۰۰۰۰ + ۱۰٪
+  const percentKey = () => { setShowHistory(false); // درصد از عدد قبلی، مثل ماشین‌حساب ساده: ۵۰۰۰۰۰ + ۱۰٪
     const base = acc ?? value;
     setDisplay(String(roundCalc(percentOf(base, value)))); setFresh(true);
   };
-  const clear = () => { setDisplay('0'); setAcc(null); setOp(null); setFresh(true); };
+  const clear = () => { setShowHistory(false); setDisplay('0'); setAcc(null); setOp(null); setFresh(true); };
   const backspace = () => setDisplay(display.length > 1 ? display.slice(0, -1) : '0');
-  const reuse = (result: number) => { setDisplay(String(result)); setFresh(true); rootRef.current?.focus(); };
+  const reuse = (result: number) => { setShowHistory(false); setDisplay(String(result)); setFresh(true); rootRef.current?.focus(); };
 
   const memKeys: [string, () => void, string][] = [
     ['MC', () => setMemory(0), 'پاک کردن حافظه'],
@@ -133,7 +137,7 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
           <button key={label} type="button" className={`calc-key ${cls ?? ''}`}
             onClick={fn} onMouseUp={() => rootRef.current?.focus()}>{label}</button>))}
       </div>
-      <div className="calc-history">
+      {showHistory && (<div className="calc-history">
         <div className="calc-history-head">
           <span>حافظهٔ محاسبه‌ها</span>
           {history.length > 0 && (
@@ -151,7 +155,7 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
                   <strong>{fa(h.result)}</strong>
                 </button>))}
             </div>)}
-      </div>
+      </div>)}
     </div>
   );
 }
