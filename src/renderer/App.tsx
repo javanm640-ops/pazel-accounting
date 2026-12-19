@@ -104,6 +104,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'خزانه و مالیات', page: 'ledger-std', intent: 'ledger:treasury', tone: 'info' },
       { label: 'ماندهٔ افتتاحیه', page: 'ledger-std', intent: 'ledger:opening', tone: 'warn' },
       { label: 'سند دوره‌ای و دارایی ثابت', page: 'ledger-std', intent: 'ledger:schedule', tone: 'info' },
+      { label: 'سلامت دفاتر', page: 'ledger-std', intent: 'ledger:integrity', tone: 'info' },
       { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
       { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },

@@ -6,6 +6,7 @@ import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput,
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
+import { RestoreIntegritySummary } from './Integrity';
 import type { UpdateState } from '../api';
 
 const partyName = (s: Store, type: string | null, id: number | null) =>
@@ -388,6 +389,7 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
           <button className="btn primary" onClick={() => void fileApi()?.relaunch()}>بستن و باز کردن دوبارهٔ برنامه</button>
         </div>}
         {!isManager && <p className="muted">بازیابی پشتیبان نیازمند مجوز «تأیید» در پشتیبان‌گیری است.</p>}
+        <RestoreIntegritySummary s={s} />
       </Card>}
       {show('security') && <Card title="امنیت و وضعیت برنامه" icon="shield">
         <div className="summary-line"><span>نسخهٔ برنامه</span><strong>{versionLabel()}</strong></div>

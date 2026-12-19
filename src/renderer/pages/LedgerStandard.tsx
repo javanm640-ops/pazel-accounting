@@ -7,6 +7,7 @@ import { BooksPage } from './Books';
 import { TreasuryTaxPage } from './TreasuryTax';
 import { OpeningPage } from './Opening';
 import { SchedulePage } from './Schedule';
+import { IntegrityPage } from './Integrity';
 
 /* صفحه‌های «دفتر استاندارد» (مرحلهٔ ۱): رابط کاربری APIهای هارک در service/ledger.ts.
  * مجوزها در بک‌اند اعمال می‌شوند؛ اینجا فقط دکمه‌های بدون مجوز پنهان می‌شوند. */
@@ -55,7 +56,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
     ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'], ['treasury', 'خزانه و مالیات'], ['opening', 'ماندهٔ افتتاحیه'],
-    ['schedule', 'سند دوره‌ای و دارایی ثابت'],
+    ['schedule', 'سند دوره‌ای و دارایی ثابت'], ['integrity', 'سلامت دفاتر'],
   ];
   return (
     <div>
@@ -74,6 +75,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'treasury' && <TreasuryTaxPage s={s} />}
       {tab === 'opening' && <OpeningPage s={s} />}
       {tab === 'schedule' && <SchedulePage s={s} />}
+      {tab === 'integrity' && <IntegrityPage s={s} />}
     </div>
   );
 }
