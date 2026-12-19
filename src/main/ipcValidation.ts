@@ -56,7 +56,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   exportBookCsv: ['string', 'object'],
   transferFunds: ['object'], vatQuarters: ['number'], settleVatQuarter: ['number', 'number', 'string'], payVat: ['number', 'number', 'object'],
   setBankStatementOpening: ['id', 'number'], importBankStatement: ['id', 'string', 'object'], unmatchedLedgerLines: ['id', 'string'],
-  unmatchedStatementLines: ['id', 'string'], autoMatchBank: ['id', 'number'], matchBankLine: ['id', 'id'], unmatchBankLine: ['id'],
+  unmatchedStatementLines: ['id', 'string'], autoMatchBank: ['id', 'number'], matchBankLine: ['id', 'id'], unmatchBankLine: ['id'], matchedBankLines: ['id', 'string'],
   recordFromStatement: ['id', 'object'], bankReconciliation: ['id', 'string'], cashFlowStatement: ['object'],
 };
 

@@ -115,6 +115,9 @@ describe('مغایرت‌گیری بانکی', () => {
     expect(rec.unrecordedStatement).toEqual([]);
     expect(rec.outstandingLedger).toEqual([]);
     expect(rec.reconciled).toBe(true);
+    const matchedList = s.matchedBankLines(1, '2026-12-31');
+    expect(matchedList.length).toBe(5);
+    expect(matchedList.every((x: any) => x.statementDateIso && x.ledgerDateIso)).toBe(true);
     expect(rec.ledgerBalance).toBe(rec.statementBalance);
     // لغو و تطبیق دستی؛ مبلغ نابرابر رد می‌شود
     const any = db.prepare('SELECT statement_line_id s, journal_line_id j FROM bank_recon_matches LIMIT 1').get() as any;

@@ -225,6 +225,23 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
       if (this.one('SELECT 1 FROM bank_recon_matches WHERE statement_line_id=?', statementLineId)) throw new Error('این ردیف بانک قبلاً تطبیق شده است');
       this.db.prepare('INSERT INTO bank_recon_matches(statement_line_id,journal_line_id,auto,matched_by) VALUES (?,?,0,?)').run(statementLineId, journalLineId, this.actor());
     }
+    /** ردیف‌های تطبیق‌شدهٔ یک بانک تا یک تاریخ (برای دیدن و برداشتن تطبیق در رابط). */
+    matchedBankLines(bankAccountId: number, asOfIso = '9999-12-31') {
+      this.requirePerm('bank', 'view');
+      const m = this.moneyLine(bankAccountId);
+      return this.all(`SELECT s.id sid, s.date_iso sdate, s.description sdesc, s.amount_rials amount, s.ref,
+          je.date_iso ldate, COALESCE(jl.description, je.description) ldesc, en.number, mt.auto
+        FROM bank_recon_matches mt
+        JOIN bank_statement_lines s ON s.id=mt.statement_line_id
+        JOIN journal_lines jl ON jl.id=mt.journal_line_id
+        JOIN journal_entries je ON je.id=jl.entry_id
+        LEFT JOIN entry_numbers en ON en.entry_id=je.id
+        WHERE s.bank_account_id=? AND s.date_iso<=? AND jl.account_code=? AND jl.tafzili_type='bank' AND jl.tafzili_id=?
+        ORDER BY s.date_iso, s.id`, bankAccountId, asOfIso, m.account, bankAccountId)
+        .map((r: any) => ({ statementLineId: r.sid, statementDateIso: r.sdate, statementDescription: r.sdesc,
+          amountRials: Number(r.amount), ref: r.ref, ledgerDateIso: r.ldate, ledgerDescription: r.ldesc,
+          entryNumber: r.number ?? null, auto: !!r.auto }));
+    }
     unmatchBankLine(statementLineId: number) {
       this.requirePerm('bank', 'edit');
       this.db.prepare('DELETE FROM bank_recon_matches WHERE statement_line_id=?').run(statementLineId);

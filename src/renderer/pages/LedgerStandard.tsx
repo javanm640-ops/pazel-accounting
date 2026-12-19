@@ -4,6 +4,7 @@ import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput,
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
 import { BooksPage } from './Books';
+import { TreasuryTaxPage } from './TreasuryTax';
 
 /* صفحه‌های «دفتر استاندارد» (مرحلهٔ ۱): رابط کاربری APIهای هارک در service/ledger.ts.
  * مجوزها در بک‌اند اعمال می‌شوند؛ اینجا فقط دکمه‌های بدون مجوز پنهان می‌شوند. */
@@ -51,7 +52,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
   const tabs: [string, string][] = [
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
-    ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'],
+    ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'], ['treasury', 'خزانه و مالیات'],
   ];
   return (
     <div>
@@ -67,6 +68,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'persons' && <PersonsTab s={s} />}
       {tab === 'fiscal' && <FiscalTab s={s} />}
       {tab === 'books' && <BooksPage s={s} />}
+      {tab === 'treasury' && <TreasuryTaxPage s={s} />}
     </div>
   );
 }

@@ -101,6 +101,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'اشخاص تفصیلی', page: 'ledger-std', intent: 'ledger:persons' },
       { label: 'سال مالی', page: 'ledger-std', intent: 'ledger:fiscal', tone: 'warn' },
       { label: 'دفاتر و صورت‌های مالی', page: 'ledger-std', intent: 'ledger:books', tone: 'info' },
+      { label: 'خزانه و مالیات', page: 'ledger-std', intent: 'ledger:treasury', tone: 'info' },
       { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
       { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },
