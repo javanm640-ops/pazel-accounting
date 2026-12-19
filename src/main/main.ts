@@ -19,6 +19,7 @@ function registerIpc(): void {
     'listExpenseCategories','createExpenseCategory','updateExpenseCategory','listTafziliPersons','createTafziliPerson','updateTafziliPerson',
     'createVoucherDraft','updateVoucherDraft','deleteVoucherDraft','postVoucher','postVoucherDirect','makeVoucherPermanent',
     'makeVouchersPermanentUntil','reverseVoucher','getVoucher','listVouchers','trialBalanceByLevel',
+    'saveRecurring','setRecurringActive','listRecurring','recurringRuns','postMissedRecurring','runScheduledAccounting','registerAsset','disposeAsset','assetRegister','depreciationSchedule',
     'getOpeningDraft','setOpeningDate','saveOpeningLine','removeOpeningLine','previewOpening','postOpening','reverseOpening',
     'transferFunds','vatQuarters','settleVatQuarter','payVat','setBankStatementOpening','importBankStatement','unmatchedLedgerLines','unmatchedStatementLines','autoMatchBank','matchBankLine','unmatchBankLine','matchedBankLines','recordFromStatement','bankReconciliation','cashFlowStatement',
     'journalBook','legalJournal','trialBalance6','accountLedger','tafziliLedger','incomeStatement','balanceSheet','profitReconciliation','vatReconciliation','exportBookCsv',
@@ -158,6 +159,10 @@ app.whenReady().then(() => {
   try { service.setSecretCodec(osSecretCodec(safeStorage)); }
   catch (err) { console.error('[انبار امن ویندوز در دسترس نیست؛ کلید سایت مثل قبل نگه داشته می‌شود]', err); }
   setInterval(() => { try { service.autoBackup(); } catch { /* دفعهٔ بعد */ } }, 6 * 3600 * 1000);
+  // سند دوره‌ای و استهلاک ماهانه: در شروع و هر ۶ ساعت؛ تکراری ساخته نمی‌شود.
+  const runSchedule = () => { try { service.runScheduledAccounting(); } catch (err) { console.error('[سند خودکار]', err); } };
+  runSchedule();
+  setInterval(runSchedule, 6 * 3600 * 1000);
   if (process.env.PAZEL_SEED === '1') service.seedDemo();
   registerIpc();
   registerUpdaterIpc();

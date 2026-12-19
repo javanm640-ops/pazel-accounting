@@ -9,6 +9,7 @@ const methods = [
   'listExpenseCategories','createExpenseCategory','updateExpenseCategory','listTafziliPersons','createTafziliPerson','updateTafziliPerson',
   'createVoucherDraft','updateVoucherDraft','deleteVoucherDraft','postVoucher','postVoucherDirect','makeVoucherPermanent',
   'makeVouchersPermanentUntil','reverseVoucher','getVoucher','listVouchers','trialBalanceByLevel',
+    'saveRecurring','setRecurringActive','listRecurring','recurringRuns','postMissedRecurring','runScheduledAccounting','registerAsset','disposeAsset','assetRegister','depreciationSchedule',
     'getOpeningDraft','setOpeningDate','saveOpeningLine','removeOpeningLine','previewOpening','postOpening','reverseOpening',
     'transferFunds','vatQuarters','settleVatQuarter','payVat','setBankStatementOpening','importBankStatement','unmatchedLedgerLines','unmatchedStatementLines','autoMatchBank','matchBankLine','unmatchBankLine','matchedBankLines','recordFromStatement','bankReconciliation','cashFlowStatement',
     'journalBook','legalJournal','trialBalance6','accountLedger','tafziliLedger','incomeStatement','balanceSheet','profitReconciliation','vatReconciliation','exportBookCsv',

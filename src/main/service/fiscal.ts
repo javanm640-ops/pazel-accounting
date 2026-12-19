@@ -50,6 +50,13 @@ export function FiscalMixin(Base: typeof ServiceCore): any {
       if (p.status === 'locked') throw new Error('این ماه قبلاً قفل شده است');
       const earlier = this.one("SELECT name, year_id FROM fiscal_periods WHERE status='open' AND end_iso < ? ORDER BY start_iso LIMIT 1", p.start_iso);
       if (earlier) throw new Error(`ماه‌ها به ترتیب قفل می‌شوند؛ اول «${earlier.name}» را قفل کنید`);
+      // قبل از قفل: نوبت‌های سند دوره‌ای و استهلاک این ماه زده می‌شوند (مرحلهٔ ب).
+      if (typeof this.runRecurring === 'function') {
+        const now = new Date().toISOString().slice(0, 10);
+        this.withBypass(() => this.runRecurring(p.end_iso < now ? p.end_iso : now));
+        const dep = this.withBypass(() => this.postDepreciationThrough(p.end_iso));
+        if (dep.blocked.length) throw new Error(`استهلاک «${dep.blocked[0].name}» برای ماه قبل‌تری جامانده است`);
+      }
       const drafts = Number(this.one("SELECT COUNT(*) n FROM documents WHERE status='draft' AND date_iso BETWEEN ? AND ?", p.start_iso, p.end_iso).n);
       if (drafts > 0) throw new Error(`${drafts} پیش‌نویس یا یادداشتِ باز در ${p.name} هست؛ اول تکلیفشان را روشن کنید`);
       return this.tx(() => {

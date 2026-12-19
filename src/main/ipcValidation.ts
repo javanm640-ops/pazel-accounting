@@ -58,6 +58,8 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   setBankStatementOpening: ['id', 'number'], importBankStatement: ['id', 'string', 'object'], unmatchedLedgerLines: ['id', 'string'],
   unmatchedStatementLines: ['id', 'string'], autoMatchBank: ['id', 'number'], matchBankLine: ['id', 'id'], unmatchBankLine: ['id'], matchedBankLines: ['id', 'string'],
   recordFromStatement: ['id', 'object'], bankReconciliation: ['id', 'string'], cashFlowStatement: ['object'],
+  saveRecurring: ['object'], setRecurringActive: ['id', 'boolean'], recurringRuns: ['number'], postMissedRecurring: ['id', 'string'],
+  runScheduledAccounting: ['string'], registerAsset: ['object'], disposeAsset: ['id', 'object'], assetRegister: ['string'], depreciationSchedule: ['id'],
   setOpeningDate: ['string'], saveOpeningLine: ['object'], removeOpeningLine: ['id'], reverseOpening: ['string'],
 };
 

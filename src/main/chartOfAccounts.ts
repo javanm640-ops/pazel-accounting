@@ -76,6 +76,7 @@ export const STANDARD_CHART: ChartNode[] = [
   M('4030', 'درآمد کرایه حمل', 'credit', 'pnl', 'income'),
   K('41', 'سایر درآمدها', 'credit', 'pnl', 'income'),
   M('4110', 'سود سپردهٔ بانکی', 'credit', 'pnl', 'income'),
+  M('4120', 'سود (زیان) فروش دارایی ثابت', 'both', 'pnl', 'income'),
   M('4190', 'سایر درآمدها', 'credit', 'pnl', 'income'),
 
   G('5', 'بهای تمام‌شده', 'debit', 'pnl', 'expense'),
@@ -143,6 +144,9 @@ export const ACCOUNT_ROLES: { role: string; name: string; code: string; locked: 
   { role: 'cogs', name: 'بهای تمام‌شده', code: '5010', locked: false },
   { role: 'expense_other', name: 'هزینه‌های بدون دسته', code: '6010', locked: false },
   { role: 'gateway_fee', name: 'کارمزد درگاه', code: '6020', locked: false },
+  { role: 'accumulated_depreciation', name: 'استهلاک انباشته', code: '1190', locked: true },
+  { role: 'depreciation_expense', name: 'هزینهٔ استهلاک', code: '6130', locked: false },
+  { role: 'asset_disposal_result', name: 'سود (زیان) فروش دارایی', code: '4120', locked: false },
   { role: 'bank_fee', name: 'کارمزد بانکی', code: '6140', locked: false },
   { role: 'bank_interest', name: 'سود سپردهٔ بانکی', code: '4110', locked: false },
   { role: 'settlement_offset', name: 'تهاتر و تخفیف تسویه', code: '7020', locked: false },

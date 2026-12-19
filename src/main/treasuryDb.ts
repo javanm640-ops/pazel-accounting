@@ -24,7 +24,25 @@ export function seedTreasury(db: Db): void {
   CREATE TABLE IF NOT EXISTS opening_runs (id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id),
     date_iso TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('posted','reversed')),
     cheque_ids TEXT NOT NULL DEFAULT '[]', cheque_doc_ids TEXT NOT NULL DEFAULT '[]', created_by INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')), reversed_at TEXT, reverse_reason TEXT);`);
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), reversed_at TEXT, reverse_reason TEXT);
+  -- سند دوره‌ای و دفتر دارایی ثابت (مرحلهٔ ب)
+  CREATE TABLE IF NOT EXISTS recurring_templates (id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+    lines_json TEXT NOT NULL, day_of_month INTEGER NOT NULL CHECK(day_of_month BETWEEN 0 AND 29), start_iso TEXT NOT NULL, end_iso TEXT,
+    mode TEXT NOT NULL DEFAULT 'post' CHECK(mode IN ('post','draft')), active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT);
+  CREATE TABLE IF NOT EXISTS recurring_runs (id INTEGER PRIMARY KEY, template_id INTEGER NOT NULL REFERENCES recurring_templates(id),
+    due_iso TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('posted','drafted','missed','failed')), document_id INTEGER REFERENCES documents(id),
+    note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(template_id, due_iso));
+  CREATE TABLE IF NOT EXISTS fixed_assets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, account_code TEXT NOT NULL, acquired_iso TEXT NOT NULL,
+    cost_rials INTEGER NOT NULL CHECK(cost_rials > 0), salvage_rials INTEGER NOT NULL DEFAULT 0 CHECK(salvage_rials >= 0),
+    life_months INTEGER CHECK(life_months IS NULL OR life_months > 0), method TEXT NOT NULL DEFAULT 'straight' CHECK(method IN ('straight','declining')),
+    rate_bp INTEGER, opening_accum_rials INTEGER NOT NULL DEFAULT 0, first_jy INTEGER NOT NULL, first_jm INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('purchase','opening')), status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disposed')),
+    acquire_doc_id INTEGER REFERENCES documents(id), disposed_iso TEXT, dispose_doc_id INTEGER REFERENCES documents(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS asset_depreciations (id INTEGER PRIMARY KEY, asset_id INTEGER NOT NULL REFERENCES fixed_assets(id),
+    jy INTEGER NOT NULL, jm INTEGER NOT NULL, amount_rials INTEGER NOT NULL CHECK(amount_rials >= 0), document_id INTEGER REFERENCES documents(id),
+    UNIQUE(asset_id, jy, jm));`);
   const cols = (db.prepare('PRAGMA table_info(bank_accounts)').all() as any[]).map(r => r.name);
   if (!cols.includes('statement_opening_rials')) db.exec('ALTER TABLE bank_accounts ADD COLUMN statement_opening_rials INTEGER NOT NULL DEFAULT 0');
 }
