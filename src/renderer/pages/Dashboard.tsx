@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { remindLabel } from './Notes';
+import { effectiveRemindMs, isOverdue } from '../../shared/reminders';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
@@ -26,8 +28,9 @@ export function Dashboard({ s }: { s: Store }) {
           <span className="spacer" style={{ flex: 1 }} />
           <button className="btn ghost" onClick={() => s.go(s.alerts.length ? 'cheques' : 'products')}>مشاهده</button>
         </div>)}
-      <div className="clock-row">
+      <div className="dash-top">
         <Card title="ساعت" icon="trend"><AnalogClock /></Card>
+        <DashboardReminders s={s} />
       </div>
       <div className="grid kpi">
         <Kpi icon="cart" color="#087F65" label="فروش امروز" value={faMoney(st?.salesToday ?? 0)} sub={`${faNum(st?.salesCountToday ?? 0)} فاکتور`} />
@@ -73,6 +76,67 @@ export function Dashboard({ s }: { s: Store }) {
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const faDigits = (v: number | string) => String(v).replace(/[0-9]/g, d => FA_DIGITS[Number(d)]);
+
+/** پنل یادداشت و یادآوری کنار ساعت: افزودن سریع + یادآوری‌های پیش‌رو. */
+function DashboardReminders({ s }: { s: Store }) {
+  const [notes, setNotes] = useState<any[]>([]);
+  const [title, setTitle] = useState('');
+  const [when, setWhen] = useState<'hour' | 'evening' | 'tomorrow'>('hour');
+  const reload = useCallback(async () => {
+    try { const r = await api().listNotes(); setNotes(r.notes ?? []); } catch { /* قبل از ورود */ }
+  }, []);
+  useEffect(() => { void reload(); const t = setInterval(() => void reload(), 20000); return () => clearInterval(t); }, [reload]);
+  const add = async () => {
+    if (!title.trim()) { s.toast('متن یادداشت را بنویسید', 'err'); return; }
+    const d = new Date();
+    if (when === 'hour') d.setHours(d.getHours() + 1);
+    else if (when === 'evening') d.setHours(18, 0, 0, 0);
+    else { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+    try {
+      await api().createNote({ title: title.trim(), body: '', remindAtMs: d.getTime() });
+      setTitle(''); s.toast('یادآوری ثبت شد'); await reload();
+    } catch (e: any) { s.toast(e.message, 'err'); }
+  };
+  const act = async (fn: () => Promise<any>, msg: string) => {
+    try { await fn(); s.toast(msg); await reload(); } catch (e: any) { s.toast(e.message, 'err'); }
+  };
+  const now = Date.now();
+  const upcoming = notes.filter(n => n.status !== 'done')
+    .sort((a, b) => (effectiveRemindMs(a) ?? Infinity) - (effectiveRemindMs(b) ?? Infinity));
+  return (
+    <Card title="یادداشت و یادآوری" icon="bell">
+      <div className="dash-remind-add">
+        <input className="input" placeholder="یادداشت تازه… مثلاً زنگ به تأمین‌کنندهٔ عسل"
+          value={title} onChange={e => setTitle(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void add(); }} />
+        <div className="tabs dash-remind-when">
+          {([['hour', 'یک ساعت دیگر'], ['evening', 'امروز ساعت ۱۸'], ['tomorrow', 'فردا ساعت ۹']] as const).map(([k, l]) =>
+            <button key={k} className={when === k ? 'active' : ''} onClick={() => setWhen(k)}>{l}</button>)}
+        </div>
+        <button className="btn primary" onClick={() => void add()}>ثبت یادآوری</button>
+      </div>
+      <div className="dash-remind-list">
+        {upcoming.length === 0 && <Empty text="یادآوری پیش‌رویی نیست؛ از همین‌جا یکی ثبت کنید" />}
+        {upcoming.slice(0, 6).map(n => {
+          const t = effectiveRemindMs(n); const overdue = isOverdue(n, now);
+          return (
+            <div key={n.id} className={`note-row ${overdue ? 'overdue' : ''}`}>
+              <div className="note-main">
+                <strong>{n.title}</strong>
+                {t !== null && <div className={overdue ? 'note-overdue-text' : 'muted'}>
+                  {overdue ? '⏰ سررسید گذشته: ' : 'یادآوری: '}{remindLabel(t)}</div>}
+              </div>
+              <button className="btn ghost" onClick={() => void act(() => api().completeNote(n.id), 'انجام شد')}>انجام شد</button>
+              {t !== null && <button className="btn ghost" onClick={() => void act(() => api().snoozeNote(n.id, 10), '۱۰ دقیقه دیگر یادآوری می‌کنم')}>۱۰ دقیقه بعد</button>}
+              <button className="btn ghost danger" onClick={() => void act(() => api().deleteNote(n.id), 'حذف شد')}>حذف</button>
+            </div>);
+        })}
+        {upcoming.length > 6 && <p className="muted" style={{ textAlign: 'center' }}>
+          و {faNum(upcoming.length - 6)} یادآوری دیگر در دکمهٔ «یادداشت و یادآوری» بالای صفحه</p>}
+      </div>
+    </Card>
+  );
+}
 
 /** ساعت گرد عقربه‌ای، صفحهٔ سفید، اعداد فارسی خوانا، عقربهٔ ثانیه زنده. */
 function AnalogClock() {

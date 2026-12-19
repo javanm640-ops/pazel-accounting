@@ -665,8 +665,15 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .product-cell{display:flex;align-items:center;gap:10px;min-width:0}
 .suggest-item .product-cell{flex:1}
 
-/* ساعت داشبورد + روز و تاریخ زیر آن (تقویم و دسته‌بندی از داشبورد حذف شد) */
-.clock-row{max-width:340px;margin:0 auto 14px}
+/* بالای داشبورد: ساعت + یادآوری‌ها کنار هم، بدون فضای خالی */
+.dash-top{display:grid;grid-template-columns:340px minmax(0,1fr);gap:14px;align-items:stretch;margin-bottom:14px}
+.dash-top .card{display:flex;flex-direction:column}
+.dash-top .analog-clock-wrap{flex:1;align-content:center}
+.dash-remind-add{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.dash-remind-add .input{flex:1 1 220px;min-width:0}
+.dash-remind-when{flex-wrap:wrap}
+.dash-remind-list{display:grid;gap:8px;flex:1;align-content:start;overflow-y:auto;max-height:340px}
+@media(max-width:1080px){.dash-top{grid-template-columns:1fr}.dash-remind-list{max-height:none}}
 .clock-date{font-size:17px;font-weight:800;color:var(--green-dark,#064E45);text-align:center}
 html[data-theme="dark"] .clock-date{color:#7fd8bd}
 
