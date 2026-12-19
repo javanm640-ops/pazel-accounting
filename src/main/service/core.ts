@@ -10,6 +10,7 @@ import { backupInfo, ensureDailyBackup, eventBackup } from '../dataSafety';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../../shared/auth';
 import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../../shared/reminders';
 import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../../shared/siteSync';
+import { isEncryptedSecret, openSecret, sealSecret, type SecretCodec } from '../secretStore';
 import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements } from '../../shared/siteSection';
 
 
@@ -143,6 +144,22 @@ export class ServiceCore {
   writeSetting(key: string, value: string): void {
     this.db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
   }
+  // ---------- رازها: کلید سایت رمزشده با انبار امن سیستم‌عامل ----------
+  secretCodec: SecretCodec | null = null;
+  /** فرایند اصلی بعد از آماده شدن الکترون صدا می‌زند؛ کلید سادهٔ قدیمی همان لحظه رمز می‌شود. */
+  setSecretCodec(codec: SecretCodec | null): void {
+    this.secretCodec = codec;
+    const stored = this.rawSetting('sync_api_key');
+    if (stored && !isEncryptedSecret(stored) && codec?.available()) {
+      this.writeSetting('sync_api_key', sealSecret(stored, codec));
+      this.audit(this.actor(), 'update', 'settings', null, 'sync_api_key_storage', 'plain', 'os-encrypted');
+    }
+  }
+  /** کلید سایت به‌صورت متن ساده، فقط برای استفاده داخل فرایند اصلی. */
+  syncApiKey(): string { return openSecret(this.rawSetting('sync_api_key'), this.secretCodec).value; }
+  /** کلید ذخیره شده ولی روی این کامپیوتر/کاربر ویندوز باز نمی‌شود. */
+  syncApiKeyUnreadable(): boolean { return !openSecret(this.rawSetting('sync_api_key'), this.secretCodec).readable; }
+  storeSyncApiKey(plain: string): void { this.writeSetting('sync_api_key', sealSecret(plain, this.secretCodec)); }
   getSetting(key: string, fallback = ''): string {
     if (isSecretSetting(key)) return fallback; // کلید API هرگز به رابط داده نمی‌شود
     return this.rawSetting(key, fallback);
@@ -150,8 +167,8 @@ export class ServiceCore {
   setSetting(key: string, value: string, userId?: number): void {
     if (!['ui_theme', 'purchase_sound'].includes(key)) this.requireManager('change_settings');
     userId = userId ?? this.actor();
-    const old = this.rawSetting(key);
-    this.writeSetting(key, value);
+    const old = isSecretSetting(key) ? this.syncApiKey() : this.rawSetting(key);
+    if (isSecretSetting(key)) this.storeSyncApiKey(value); else this.writeSetting(key, value);
     // مقدار محرمانه در لاگ تغییرات هم نوشته نمی‌شود.
     this.audit(userId, 'update', 'settings', null, key,
       isSecretSetting(key) ? maskApiKey(old) : old, isSecretSetting(key) ? maskApiKey(value) : value);

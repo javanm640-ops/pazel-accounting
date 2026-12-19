@@ -1,8 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, screen } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { openDb } from './db';
 import { AccountingService } from './service';
+import { osSecretCodec } from './secretStore';
 import { validateIpcArgs } from './ipcValidation';
 import { checkForUpdates, registerUpdaterIpc } from './updater';
 
@@ -145,6 +146,9 @@ app.whenReady().then(() => {
     dialog.showErrorBox('حسابداری پازل سلامتی', String(err?.message ?? err));
     app.quit(); return;
   }
+  // کلید اتصال سایت با انبار امن ویندوز (DPAPI) رمز می‌شود؛ کلید سادهٔ قدیمی همین‌جا یک‌بار منتقل می‌شود.
+  try { service.setSecretCodec(osSecretCodec(safeStorage)); }
+  catch (err) { console.error('[انبار امن ویندوز در دسترس نیست؛ کلید سایت مثل قبل نگه داشته می‌شود]', err); }
   setInterval(() => { try { service.autoBackup(); } catch { /* دفعهٔ بعد */ } }, 6 * 3600 * 1000);
   if (process.env.PAZEL_SEED === '1') service.seedDemo();
   registerIpc();

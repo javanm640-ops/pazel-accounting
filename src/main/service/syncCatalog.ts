@@ -62,7 +62,7 @@ export function SyncCatalogMixin(Base: typeof ServiceCore): any {
   /** خطای همگام‌سازی بدون کلید API ذخیره/نمایش داده می‌شود، حتی اگر سرور آن را برگرداند. */
   sanitizeSyncError(msg: string, extraKey?: string): string {
     let out = String(msg ?? '').trim();
-    for (const key of [this.rawSetting('sync_api_key'), extraKey ?? ''])
+    for (const key of [this.syncApiKey(), extraKey ?? ''])
       if (key) out = out.split(key).join('•••');
     if (/internal server error/i.test(out)) return 'خطای داخلی سایت؛ رویداد در صف می‌ماند و دوباره ارسال می‌شود';
     if (/^cannot (get|post|put|delete|patch) /i.test(out)) return 'این بخش همگام‌سازی هنوز روی سایت فعال نشده است؛ بقیهٔ کارها سالم‌اند';
@@ -99,13 +99,15 @@ export function SyncCatalogMixin(Base: typeof ServiceCore): any {
   /** تنظیمات و وضعیت همگام‌سازی برای رابط؛ کلید API فقط ماسک‌شده برمی‌گردد. */
   getSyncSettings() {
     const state = this.syncState();
-    const key = this.rawSetting('sync_api_key');
+    const key = this.syncApiKey();
     let lastCatalogSyncResult: CatalogImportResult | null = null;
     try { lastCatalogSyncResult = JSON.parse(this.rawSetting('sync_catalog_last_result') || 'null'); } catch { lastCatalogSyncResult = null; }
     return {
       enabled: this.rawSetting('sync_enabled', '0') === '1',
       baseUrl: this.rawSetting('sync_base_url'),
       hasApiKey: !!key, apiKeyMasked: maskApiKey(key),
+      // کلید رمزشده روی این کامپیوتر/کاربر ویندوز باز نشد (مثلاً بعد از انتقال دیتابیس): باید دوباره وارد شود.
+      apiKeyUnreadable: this.syncApiKeyUnreadable(),
       state, stateFa: SYNC_STATE_FA[state],
       lastSyncAt: this.rawSetting('sync_last_at') || null,
       lastSyncStatus: this.rawSetting('sync_last_status') || null,
@@ -126,14 +128,14 @@ export function SyncCatalogMixin(Base: typeof ServiceCore): any {
     const baseUrl = input.baseUrl === undefined ? this.rawSetting('sync_base_url') : normalizeBaseUrl(input.baseUrl);
     const enabled = input.enabled === undefined ? this.rawSetting('sync_enabled', '0') === '1' : !!input.enabled;
     if (enabled && !baseUrl) throw new Error('برای فعال کردن همگام‌سازی، نشانی API سایت را وارد کنید');
-    const newKey = input.clearApiKey ? '' : (input.apiKey?.trim() ? input.apiKey.trim() : this.rawSetting('sync_api_key'));
+    const newKey = input.clearApiKey ? '' : (input.apiKey?.trim() ? input.apiKey.trim() : this.syncApiKey());
     if (enabled && !newKey) throw new Error('برای فعال کردن همگام‌سازی، کلید API را وارد کنید');
     this.tx(() => {
       this.writeSetting('sync_enabled', enabled ? '1' : '0');
       this.writeSetting('sync_base_url', baseUrl);
       if (input.clearApiKey || input.apiKey?.trim()) {
-        const old = this.rawSetting('sync_api_key');
-        this.writeSetting('sync_api_key', newKey);
+        const old = this.syncApiKey();
+        this.storeSyncApiKey(newKey);
         this.audit(this.actor(), 'update', 'settings', null, 'sync_api_key', maskApiKey(old), maskApiKey(newKey));
       }
       this.audit(this.actor(), 'update', 'settings', null, 'sync_enabled', null, enabled ? '1' : '0');
@@ -143,8 +145,10 @@ export function SyncCatalogMixin(Base: typeof ServiceCore): any {
   }
   syncConfig(override?: { baseUrl?: string; apiKey?: string }): { baseUrl: string; apiKey: string } {
     const baseUrl = override?.baseUrl?.trim() ? normalizeBaseUrl(override.baseUrl) : this.rawSetting('sync_base_url');
-    const apiKey = override?.apiKey?.trim() ? override.apiKey.trim() : this.rawSetting('sync_api_key');
+    const apiKey = override?.apiKey?.trim() ? override.apiKey.trim() : this.syncApiKey();
     if (!baseUrl) throw new Error('نشانی API سایت تنظیم نشده است؛ اول آن را در تنظیمات همگام‌سازی وارد کنید');
+    if (!apiKey && this.syncApiKeyUnreadable())
+      throw new Error('کلید اتصال سایت روی این کامپیوتر قابل خواندن نیست (دیتابیس از کامپیوتر یا کاربر ویندوز دیگری آمده)؛ کلید را دوباره در تنظیمات همگام‌سازی وارد کنید');
     if (!apiKey) throw new Error('کلید API سایت تنظیم نشده است؛ اول آن را در تنظیمات همگام‌سازی وارد کنید');
     return { baseUrl, apiKey };
   }
