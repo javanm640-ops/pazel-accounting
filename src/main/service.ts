@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './backupCrypto';
+import { backupInfo, ensureDailyBackup, eventBackup } from './dataSafety';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../shared/auth';
 import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../shared/reminders';
 import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../shared/siteSync';
@@ -377,6 +378,8 @@ export class AccountingService {
     }
     if (!data || data.ok === false || !Array.isArray(data.categories) || !Array.isArray(data.products))
       throw new Error('پاسخ سایت قالب کاتالوگ معتبر ندارد؛ دسته‌بندی و کالا دریافت نشد');
+    // قبل از اعمال دریافت سایت، بکاپ کامل گرفته می‌شود تا هر اتفاقی برگشت‌پذیر باشد.
+    if (this.dbPath) eventBackup(this.db, this.dbPath, 'site-import');
     const { result, imageJobs } = this.applySiteCatalog(data);
     const img = await this.downloadCatalogImages(cfg, imageJobs,
       opts.imageFetchFn ?? input?.imageFetchFn ?? opts.fetchFn ?? input?.fetchFn,
@@ -2826,6 +2829,12 @@ export class AccountingService {
     return id;
   }
   // ---------- پشتیبان رمزشده ----------
+  /** بکاپ روزانهٔ خودکار (شروع برنامه و هر ۶ ساعت صدا زده می‌شود؛ روزی یک فایل). */
+  autoBackup(): void { if (this.dbPath) ensureDailyBackup(this.db, this.dbPath); }
+  backupStatus() {
+    this.requirePerm('backup', 'view');
+    return this.dbPath ? backupInfo(this.dbPath) : { dir: '', count: 0, lastAt: null, lastName: null };
+  }
   exportEncryptedBackup(password: string): { data: string; createdAt: string } {
     this.requirePerm('backup', 'export');
     const plain = Buffer.from((this.db as any).serialize());

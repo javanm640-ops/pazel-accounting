@@ -31,7 +31,7 @@ function registerIpc(): void {
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
     'authStatus','setupUsers','login','logout','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
     'createUser','deleteUser','listRoles','createRole','updateRole','deleteRole','copyRole','setAutoLock','loginHistory','userActivity',
-    'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup',
+    'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup','backupStatus',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
   ] as const;
   for (const m of methods) {
@@ -130,12 +130,21 @@ app.whenReady().then(() => {
   const pendingRestore = dbPath + '.restore-pending';
   if (fs.existsSync(pendingRestore)) {
     try {
-      if (fs.existsSync(dbPath)) fs.copyFileSync(dbPath, dbPath + '.pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak');
+      if (fs.existsSync(dbPath)) {
+        const keep = dbPath + '.pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak';
+        fs.copyFileSync(dbPath, keep);
+        for (const suffix of ['-wal', '-shm']) if (fs.existsSync(dbPath + suffix)) fs.copyFileSync(dbPath + suffix, keep + suffix);
+      }
       for (const suffix of ['-wal', '-shm']) { try { fs.rmSync(dbPath + suffix); } catch { /* نبود */ } }
       fs.renameSync(pendingRestore, dbPath);
     } catch (err) { console.error('[بازیابی پشتیبان ناموفق]', err); }
   }
-  service = new AccountingService(openDb(dbPath), dbPath);
+  try { service = new AccountingService(openDb(dbPath), dbPath); }
+  catch (err: any) {
+    dialog.showErrorBox('حسابداری پازل سلامتی', String(err?.message ?? err));
+    app.quit(); return;
+  }
+  setInterval(() => { try { service.autoBackup(); } catch { /* دفعهٔ بعد */ } }, 6 * 3600 * 1000);
   if (process.env.PAZEL_SEED === '1') service.seedDemo();
   registerIpc();
   registerUpdaterIpc();

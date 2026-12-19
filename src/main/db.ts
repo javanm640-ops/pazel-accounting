@@ -2,23 +2,33 @@
 import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth';
+import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
+
+/** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
+export const SCHEMA_REVISION = '2026-12-19-site-section';
 
 export type Db = DatabaseSync;
 
 export function openDb(path: string): Db {
-  // پشتیبان خودکار قبل از اولین مهاجرت اسکیمای خرید/چک روی دیتابیس موجود.
-  if (path !== ':memory:' && fs.existsSync(path) && fs.statSync(path).size > 0) {
-    try {
-      const probe = new DatabaseSync(path, { readOnly: true });
-      const hasSettings = probe.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='settings'").get();
-      probe.close();
-      if (!hasSettings) fs.copyFileSync(path, path + '.pre-purchase-cheque-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak');
-    } catch { /* دیتابیس تازه یا ناخوانا؛ مهاجرت خودش خطا را نشان می‌دهد */ }
-  }
+  const existing = path !== ':memory:' && fs.existsSync(path) && fs.statSync(path).size > 0;
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // WAL + synchronous=FULL: قطع برق وسط ثبت سند، سند را نصفه نمی‌کند.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  if (existing) {
+    integrityCheck(db);
+    // قبل از هر مهاجرت اسکیما، یک بکاپ کامل کنار دیتابیس گرفته می‌شود.
+    let revision = '';
+    try {
+      const r = db.prepare("SELECT value FROM settings WHERE key='schema_revision'").get() as any;
+      revision = String(r?.value ?? '');
+    } catch { /* دیتابیس قدیمی بدون جدول تنظیمات */ }
+    if (revision !== SCHEMA_REVISION) eventBackup(db, path, 'migration');
+  }
   migrate(db);
   seedReference(db);
+  db.prepare("INSERT INTO settings(key,value) VALUES ('schema_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+    .run(SCHEMA_REVISION);
+  if (existing) ensureDailyBackup(db, path);
   return db;
 }
 

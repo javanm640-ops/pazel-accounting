@@ -246,6 +246,8 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
   const [users, setUsers] = useState<any[]>(s.users);
   const [userPw, setUserPw] = useState<Record<number, { next: string; confirm: string }>>({});
   const [backupPw, setBackupPw] = useState('');
+  const [autoBackup, setAutoBackup] = useState<any>(null);
+  useEffect(() => { void api().backupStatus?.().then(setAutoBackup).catch(() => {}); }, []);
   const [restorePw, setRestorePw] = useState('');
   const [restoreFile, setRestoreFile] = useState<{ path: string; data: string } | null>(null);
   const [staged, setStaged] = useState(false);
@@ -347,7 +349,10 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
         </p>
       </Card>}
       {show('backup') && <Card title="پشتیبان رمزشده" icon="shield">
-        <p className="muted">فایل پشتیبان با رمز شما رمزنگاری می‌شود (AES-256). رمز را جدا نگه دارید؛ بدون رمز، فایل باز نمی‌شود.</p>
+        <p className="muted">پشتیبان خودکار روزانه روی همین کامپیوتر گرفته می‌شود (۱۴ روز آخر) و قبل از هر به‌روزرسانی و دریافت از سایت هم یک نسخهٔ کامل نگه داشته می‌شود.
+          {autoBackup ? ` الان ${autoBackup.count} نسخهٔ پشتیبان خودکار هست${autoBackup.lastAt ? `؛ آخرینش ${new Date(autoBackup.lastAt).toLocaleString('fa-IR')}` : ''}.` : ''}
+          {' '}برای اطمینان بیشتر، ماهی یک بار پشتیبان رمزشده بسازید و روی فلش یا جای دیگر نگه دارید.</p>
+        <p className="muted">فایل پشتیبان رمزشده با رمز شما رمزنگاری می‌شود (AES-256). رمز را جدا نگه دارید؛ بدون رمز، فایل باز نمی‌شود.</p>
         <div className="row">
           <Field label="رمز پشتیبان"><input className="input" type="password" value={backupPw} autoComplete="new-password"
             onChange={e => setBackupPw(e.target.value)} placeholder="دست‌کم ۴ نویسه" /></Field>
