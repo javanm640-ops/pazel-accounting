@@ -65,8 +65,10 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
             WHERE d.status IN ('posted','permanent','reversed') AND d.total_rials<>0
               AND d.doc_type NOT IN ('cheque_deposit','cheque_deposit_reversal') -- سپردن چک فقط وضعیت را عوض می‌کند
               AND NOT EXISTS (SELECT 1 FROM journal_entries je WHERE je.document_id=d.id) LIMIT 100`);
-          const draftJournal = this.all(`SELECT d.id documentId, d.doc_type docType, 'یادداشت یا باطل با ردیف دفتر' problem FROM documents d
-            WHERE d.status IN ('draft','void') AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.document_id=d.id) LIMIT 50`);
+          // باطلِ بعد از برگشت ردیف دفتر دارد و سند برگشتی اثرش را صفر کرده؛ فقط باطلِ بدون برگشتی ناسازگار است.
+          const draftJournal = this.all(`SELECT d.id documentId, d.doc_type docType, 'سند ابطال‌شده بدون سند برگشتی؛ اثرش هنوز در دفتر است' problem FROM documents d
+            WHERE d.status IN ('draft','void') AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.document_id=d.id)
+              AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.reversal_of=d.id) LIMIT 50`);
           const reversed = this.all(`SELECT d.id documentId, d.doc_type docType, 'برگشت‌خورده بدون سند برگشت' problem FROM documents d
             WHERE d.status='reversed' AND (d.reversed_by IS NULL OR NOT EXISTS (SELECT 1 FROM documents r WHERE r.id=d.reversed_by)) LIMIT 50`);
           add('documents', 'سند و ردیف دفتر', [...noJournal, ...draftJournal, ...reversed], 'error', 'هر سند ثبت‌شده ردیف دفتر دارد و یادداشت‌ها ندارند', n => `${n} سند با وضعیت ناسازگار`);
@@ -185,23 +187,33 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
     }
     /** اولین سندی که ماندهٔ صندوق را منفی کرد. */
     cashCulprit(bankAccountId: number) {
-      let run = 0;
+      // فقط شروع منفیِ فعلی؛ منفیِ قدیمی که با برگشت/ورودی جبران شده سند شروع مشکل نیست.
+      let run = 0; let culprit: any = null;
       for (const l of this.all(`SELECT je.document_id doc, je.date_iso date, jl.debit_rials-jl.credit_rials amt FROM journal_lines jl
         JOIN journal_entries je ON je.id=jl.entry_id WHERE jl.account_code=? AND jl.tafzili_type='bank' AND jl.tafzili_id=? ORDER BY je.date_iso, je.id`, this.acc('cash'), bankAccountId)) {
-        run += Number(l.amt);
-        if (run < 0) return { documentId: l.doc, dateIso: l.date, balanceAfter: run };
+        const before = run; run += Number(l.amt);
+        if (before >= 0 && run < 0) culprit = { documentId: l.doc, dateIso: l.date, balanceAfter: run };
+        if (run >= 0) culprit = null;
       }
-      return null;
+      return culprit;
     }
     /** اولین سندی که موجودی کالا را منفی کرد. */
     stockCulprit(productId: number) {
-      let run = 0;
+      let run = 0; let culprit: any = null;
       for (const m of this.all(`SELECT sm.document_id doc, d.date_iso date, sm.qty FROM stock_movements sm JOIN documents d ON d.id=sm.document_id
         WHERE sm.product_id=? ORDER BY d.date_iso, sm.id`, productId)) {
-        run += Number(m.qty);
-        if (run < 0) return { documentId: m.doc, dateIso: m.date, qtyAfter: run };
+        const before = run; run += Number(m.qty);
+        if (before >= 0 && run < 0) culprit = { documentId: m.doc, dateIso: m.date, qtyAfter: run };
+        if (run >= 0) culprit = null;
       }
-      return null;
+      return culprit;
+    }
+    /** سند ابطال‌شده‌ای که سند برگشتی ندارد و اثرش هنوز در دفتر است؛ اصلاح خودکارش ساخت همان برگشتی است. */
+    voidedWithoutReversal(documentId: number | null): boolean {
+      if (!documentId) return false;
+      const d = this.one('SELECT status FROM documents WHERE id=?', documentId);
+      return !!d && ['void', 'reversed'].includes(d.status)
+        && !this.one('SELECT 1 FROM documents WHERE reversal_of=?', documentId);
     }
     /** به هر نمونه مقصد کلیک (link)، توضیح اصلاح (fix)، سند شروع مشکل و در صورت امکان اصلاح خودکار امن (autoFix) می‌دهد. */
     decorateCheck(c: CheckResult) {
@@ -234,6 +246,8 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
           case 'balance': case 'accounts': case 'documents': case 'fiscal':
             if (doc) set({ kind: 'document', documentId: doc }, this.docLabel(doc));
             else if (smp.jy) set({ kind: 'fiscal', jy: smp.jy });
+            if (c.key === 'documents' && this.voidedWithoutReversal(doc))
+              out.autoFix = { label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [doc] } as AutoFix;
             break;
           case 'stock':
             if (doc) set({ kind: 'document', documentId: doc }, this.docLabel(doc));
@@ -256,6 +270,8 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
           case 'cash_negative': {
             const cul = this.cashCulprit(smp.bankAccountId);
             if (cul) { out.culprit = cul; set({ kind: 'document', documentId: cul.documentId }, this.docLabel(cul.documentId)); }
+            if (cul && this.voidedWithoutReversal(cul.documentId))
+              out.autoFix = { label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [cul.documentId] } as AutoFix;
             out.secondaryLink = { kind: 'account', code: this.acc('cash'), tafziliType: 'bank', tafziliId: smp.bankAccountId };
             if (!cul) set(out.secondaryLink);
             if (!this.one("SELECT 1 FROM opening_runs WHERE status='posted'")) out.tertiaryLink = { kind: 'opening' };

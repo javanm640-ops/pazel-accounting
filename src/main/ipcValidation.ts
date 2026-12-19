@@ -14,7 +14,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   createSupplier: ['object'], updateSupplier: ['id', 'object'],
   postSale: ['object'], postPurchase: ['object'],
   postSalesReturn: ['object'], postPurchaseReturn: ['object'],
-  reverseDocument: ['id'], voidDocument: ['id'],
+  reverseDocument: ['id'], repairVoidedDocument: ['id'], voidDocument: ['id'],
   issueCheque: ['object'], payCheque: ['id'], bounceCheque: ['id'],
   cancelCheque: ['id'], markChequeLost: ['id'], depositCheque: ['id', 'id'],
   collectCheque: ['id'], endorseCheque: ['id', 'id'], updateChequeFields: ['id', 'object'],

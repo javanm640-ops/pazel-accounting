@@ -138,6 +138,56 @@ describe('چکاپ: رفتن به جای مشکل', () => {
     expect(s.integrityCheck().checks.find((x: any) => x.key === 'recurring').level).toBe('ok');
     expect(s.exportIntegrityCsv()).toMatch(/سند شروع مشکل/);
   });
+  it('خرید نقدی ابطال‌شده صندوق را منفی نمی‌کند و هشدار نمی‌دهد', () => {
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده تستی' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالای تستی', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+      payments: [{ method: 'cash', amountRials: 15_000_000 }],
+    } as any);
+    expect(level('cash_negative')).toBe('warn');
+    s.reverseDocument(purchase, 'خرید تستی');
+    s.voidDocument(purchase, 'ابطال نهایی');
+    const cash = db.prepare(`SELECT COALESCE(SUM(jl.debit_rials-jl.credit_rials),0) balance FROM journal_lines jl
+      WHERE jl.account_code='1010' AND jl.tafzili_type='bank' AND jl.tafzili_id=3`).get() as any;
+    expect(Number(cash.balance)).toBe(0);
+    const check = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative');
+    expect(check.level).toBe('ok');
+    expect(check.samples).toEqual([]);
+  });
+  it('خرید ابطال‌شدهٔ قدیمی بدون سند برگشتی: هشدار با اصلاح خودکار، بعد از اصلاح صندوق صفر', () => {
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+      payments: [{ method: 'cash', amountRials: 15_000_000 }],
+    } as any);
+    // وضعیت دادهٔ مهدی: سند «ابطال‌شده» دیده می‌شود ولی سند برگشتی‌اش در دفتر نیست.
+    dropGuards();
+    db.prepare("UPDATE documents SET status='void', void_reason='خرید تستی' WHERE id=?").run(purchase);
+    const cashCheck = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative');
+    expect(cashCheck.level).toBe('warn');
+    expect(cashCheck.samples[0].culprit.documentId).toBe(purchase);
+    expect(cashCheck.samples[0].autoFix).toMatchObject({ method: 'repairVoidedDocument', args: [purchase] });
+    expect(level('documents')).toBe('error');
+    const reversal = (s as any).repairVoidedDocument(purchase);
+    expect((s as any).repairVoidedDocument(purchase)).toBe(reversal); // تکرار اثر دوم ندارد
+    const cash = db.prepare(`SELECT COALESCE(SUM(jl.debit_rials-jl.credit_rials),0) balance FROM journal_lines jl
+      WHERE jl.account_code='1010' AND jl.tafzili_type='bank' AND jl.tafzili_id=3`).get() as any;
+    expect(Number(cash.balance)).toBe(0);
+    expect(s.stockOf(p.id).qty).toBe(0);
+    expect(level('cash_negative')).toBe('ok');
+    expect(level('documents')).toBe('ok');
+  });
+  it('سند شروع مشکل فقط شروع منفی فعلی است، نه منفی قدیمی جبران‌شده', () => {
+    const out1 = s.postVoucherDirect({ dateIso: '2026-12-01', description: 'خروج', lines: [{ accountCode: '6010', debitRials: 1000 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 1000 }] });
+    s.reverseDocument(out1, 'برگشت', '2026-12-01');
+    const out2 = s.postVoucherDirect({ dateIso: '2026-12-02', description: 'خروج دوم', lines: [{ accountCode: '6010', debitRials: 500 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 500 }] });
+    const smp = s.integrityCheck().checks.find((x: any) => x.key === 'cash_negative').samples[0];
+    expect(smp.culprit.documentId).toBe(out2);
+  });
   it('خرابی سند: کلیک به خود سند', () => {
     realistic(4);
     dropGuards();

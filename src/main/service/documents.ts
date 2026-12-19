@@ -363,18 +363,8 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
   }
 
   // ---------- reversal (only correction path; posted docs are immutable) ----------
-  reverseDocument(documentId: number, reason?: string, dateIso?: string): number {
-    const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
-    if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
-    this.requirePerm('journal_docs', 'reverse');
-    return this.tx(() => {
-      const date = dateIso ?? today();
-      const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
-      if (!orig) throw new Error('document not found');
-      if (orig.status === 'reversed') throw new Error('document already reversed');
-      if (orig.status === 'permanent') throw new Error('سند دائم برگشت نمی‌خورد؛ اصلاح فقط با سند دستی تازه در دورهٔ باز');
-      if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
-      if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
+  /** سند برگشتیِ سند اصلی را می‌سازد: ردیف‌ها، حرکت انبار و دفتر دقیقاً برعکس می‌شوند تا اثر سند صفر شود. */
+  createReversalDocument(orig: any, date: string, reason?: string): number {
       const docId = this.insertDocument(orig.doc_type + '_reversal', date, orig.party_type, orig.party_id,
         { gross: orig.gross_rials, discountAmount: orig.discount_amount_rials, shipping: orig.shipping_rials, freight: orig.freight_rials, total: orig.total_rials }, orig.id, reason?.trim() ? 'ابطال سند: ' + reason.trim() : 'سند برگشتی');
       for (const ol of this.all('SELECT * FROM document_lines WHERE document_id=?', orig.id)) {
@@ -389,12 +379,47 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
           .map(l => ({ account: l.account_code, tafziliType: l.tafzili_type, tafziliId: l.tafzili_id, debit: l.credit_rials, credit: l.debit_rials, description: l.description }));
         this.journal(docId, date, 'برگشت: ' + e.description, lines);
       }
-      this.db.prepare("UPDATE documents SET status='reversed', reversed_by=?, void_reason=?, voided_at=datetime('now'), voided_by=? WHERE id=?")
-        .run(docId, reason?.trim() || null, this.actor(), orig.id);
-      this.audit(this.actor(), 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');
-      if (reason?.trim()) this.audit(this.actor(), 'void', 'document', orig.id, 'void_reason', null, reason.trim());
+      this.db.prepare("UPDATE documents SET reversed_by=? WHERE id=?").run(docId, orig.id);
       this.queueSyncEvent('document_reversed', 'document', orig.id, { documentId: orig.id, reversalId: docId });
       this.queueStockSync(this.all('SELECT DISTINCT product_id FROM document_lines WHERE document_id=?', orig.id).map((r: any) => r.product_id), docId);
+      return docId;
+  }
+  reverseDocument(documentId: number, reason?: string, dateIso?: string): number {
+    const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
+    if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
+    this.requirePerm('journal_docs', 'reverse');
+    return this.tx(() => {
+      const date = dateIso ?? today();
+      const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
+      if (!orig) throw new Error('document not found');
+      if (orig.status === 'reversed') throw new Error('document already reversed');
+      if (orig.status === 'permanent') throw new Error('سند دائم برگشت نمی‌خورد؛ اصلاح فقط با سند دستی تازه در دورهٔ باز');
+      if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
+      if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
+      const docId = this.createReversalDocument(orig, date, reason);
+      this.db.prepare("UPDATE documents SET status='reversed', void_reason=?, voided_at=datetime('now'), voided_by=? WHERE id=?")
+        .run(reason?.trim() || null, this.actor(), orig.id);
+      this.audit(this.actor(), 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');
+      if (reason?.trim()) this.audit(this.actor(), 'void', 'document', orig.id, 'void_reason', null, reason.trim());
+      return docId;
+    });
+  }
+  /** اصلاح سند ابطال‌شدهٔ قدیمی که سند برگشتی‌اش ساخته نشده و اثرش هنوز در دفتر مانده (مثلاً صندوق منفی).
+   *  سند برگشتی جاافتاده را می‌سازد تا اثر سند صفر شود؛ اگر برگشتی هست همان را برمی‌گرداند (تکرار اثر دوم ندارد). */
+  repairVoidedDocument(documentId: number): number {
+    const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
+    if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
+    this.requirePerm('journal_docs', 'reverse');
+    return this.tx(() => {
+      const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
+      if (!orig) throw new Error('document not found');
+      const existing = this.one('SELECT id FROM documents WHERE reversal_of=? ORDER BY id LIMIT 1', orig.id)
+        ?? (orig.reversed_by ? this.one('SELECT id FROM documents WHERE id=?', orig.reversed_by) : null);
+      if (existing) return Number(existing.id);
+      if (!['void', 'reversed'].includes(orig.status)) throw new Error('فقط سند ابطال‌شدهٔ بدون سند برگشتی اصلاح می‌شود');
+      if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
+      const docId = this.createReversalDocument(orig, today(), orig.void_reason ?? 'اصلاح ابطال بدون سند برگشتی');
+      this.audit(this.actor(), 'reverse', 'document', orig.id, 'reversed_by', null, docId);
       return docId;
     });
   }
