@@ -57,12 +57,16 @@ describe('notes in DB (service)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pazel-notes-'));
     const path = join(dir, 'db.sqlite');
     try {
-      const s1 = new AccountingService(openDb(path));
+      const db1 = openDb(path);
+      const s1 = new AccountingService(db1);
       s1.createNote({ title: 'چک فردا', remindAtMs: NOW - 7200000 });
-      const s2 = new AccountingService(openDb(path)); // باز شدن دوبارهٔ برنامه
+      db1.close(); // روی ویندوز فایل باز قفل می‌شود؛ قبل از باز شدن دوباره بسته شود
+      const db2 = openDb(path);
+      const s2 = new AccountingService(db2); // باز شدن دوبارهٔ برنامه
       const due = s2.dueNoteAlarms(NOW);
       expect(due.alarms.map((a: any) => a.title)).toEqual(['چک فردا']);
       expect(s2.listNotes(NOW).overdueCount).toBe(1);
+      db2.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it('top shortcut bar has notes button with overdue badge and global alarm popup', () => {
