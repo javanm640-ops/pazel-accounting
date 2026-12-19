@@ -47,7 +47,7 @@ export function SiteSyncSettings({ s }: { s: Store }) {
       setApiKey('');
       const r = await api().importCatalogFromSite();
       setCatalogResult(r);
-      s.toast(`محصولات سایت دریافت شد: موجودی ${faNum(r.stockUpdated ?? 0)} کالا تنظیم شد، عکس ${faNum(r.imagesDownloaded ?? 0)} کالا دانلود شد`);
+      s.toast(`محصولات سایت دریافت شد: موجودی ${faNum(r.stockUpdated ?? 0)} کالا تنظیم شد، عکس ${faNum(r.imagesDownloaded ?? 0)} کالا و ${faNum(r.categoryImagesDownloaded ?? 0)} دسته‌بندی دانلود شد`);
       reload(); await s.refresh();
     } catch (e: any) { s.toast(e.message, 'err'); reload(); }
     finally { setBusy(''); }
@@ -111,7 +111,10 @@ export function SiteSyncSettings({ s }: { s: Store }) {
             <span className="chip">وصل‌شده به کالای موجود: {faNum(shownCatalog.productsLinked ?? shownCatalog.linked ?? 0)}</span>
             {(shownCatalog.inactive ?? 0) > 0 && <span className="chip warn">غیرفعال در سایت: {faNum(shownCatalog.inactive)}</span>}
             <span className="chip">موجودی تنظیم‌شده با سایت: {faNum(shownCatalog.stockUpdated ?? shownCatalog.stockDiffCount ?? 0)} کالا</span>
-            <span className="chip">عکس دانلودشده: {faNum(shownCatalog.imagesDownloaded ?? 0)}</span>
+            <span className="chip">عکس کالا دانلودشده: {faNum(shownCatalog.imagesDownloaded ?? 0)}</span>
+            <span className="chip">عکس دسته‌بندی دانلودشده: {faNum(shownCatalog.categoryImagesDownloaded ?? 0)}</span>
+            {(shownCatalog.categoryImagesSkipped ?? 0) > 0 && <span className="chip">عکس دسته از قبل موجود: {faNum(shownCatalog.categoryImagesSkipped)}</span>}
+            {(shownCatalog.categoryImagesFailed ?? 0) > 0 && <span className="chip warn">عکس دسته دانلودنشده: {faNum(shownCatalog.categoryImagesFailed)}</span>}
             {(shownCatalog.imagesSkipped ?? 0) > 0 && <span className="chip">عکس از قبل موجود: {faNum(shownCatalog.imagesSkipped)}</span>}
             {(shownCatalog.imagesFailed ?? 0) > 0 && <span className="chip warn">عکس دانلودنشده: {faNum(shownCatalog.imagesFailed)}</span>}
           </div>

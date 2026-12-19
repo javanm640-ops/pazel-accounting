@@ -44,6 +44,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     ] },
     { key: 'products', label: 'کالاها', icon: 'box', subs: [
       { label: 'فهرست کالاها', page: 'products' },
+      { label: 'دسته‌بندی‌ها', page: 'products', intent: 'categories' },
       { label: 'کالای جدید', page: 'products', intent: 'new-product' },
       { label: 'کم‌موجودی‌ها', page: 'warehouse', intent: 'low-stock', tone: 'warn' },
       { label: 'ارزش موجودی', page: 'reports', intent: 'report:inventory-value', tone: 'info' },

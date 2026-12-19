@@ -222,6 +222,7 @@ function migrate(db: Db): void {
     WHERE site_product_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_products_site_category ON products(site_category_id);
   `);
+  addMissingColumns(db, 'categories', { local_image_path: 'TEXT', image_source_url: 'TEXT' });
   addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
   addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)

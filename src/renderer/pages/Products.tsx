@@ -77,7 +77,18 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
   const [filter, setFilter] = useState<'all' | 'low' | 'weight' | 'count'>('all');
   const [form, setForm] = useState<null | { p?: Product }>(null);
   const [detail, setDetail] = useState<Product | null>(null);
-  useEffect(() => { if (intent?.type === 'new-product') setForm({}); else if (intent?.type === 'low-stock') setFilter('low'); else if (intent?.type === 'all-stock') setFilter('all'); }, [intent]);
+  const [view, setView] = useState<'products' | 'categories'>('products');
+  const [categories, setCategories] = useState<any[]>([]);
+  useEffect(() => {
+    if (intent?.type === 'new-product') { setView('products'); setForm({}); }
+    else if (intent?.type === 'categories') setView('categories');
+    else if (intent?.type === 'low-stock') { setView('products'); setFilter('low'); }
+    else if (intent?.type === 'all-stock') { setView('products'); setFilter('all'); }
+  }, [intent]);
+  useEffect(() => {
+    if (view === 'categories')
+      void api().listCategories().then((d: any) => setCategories(asArray(d))).catch(() => setCategories([]));
+  }, [view, s.products]);
   const rows = useMemo(() => s.products.filter(p =>
     (filter === 'all' || (filter === 'low' ? isLow(p) : p.unit === filter)) &&
     (!q.trim() || p.name.includes(q.trim()) || (p.barcode ?? '').includes(q.trim()) || (p.barcodes ?? []).some(b => b.includes(q.trim())))), [s.products, q, filter]);
@@ -91,12 +102,29 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={17} />افزودن کالا</button>
       </div>}>
       <div className="row" style={{ marginBottom: 14 }}>
-        <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا هر بارکد…" />
         <div className="tabs">
+          <button className={view === 'products' ? 'active' : ''} onClick={() => setView('products')}>کالاها</button>
+          <button className={view === 'categories' ? 'active' : ''} onClick={() => setView('categories')}>دسته‌بندی‌ها</button>
+        </div>
+        {view === 'products' && <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا هر بارکد…" />}
+        {view === 'products' && <div className="tabs">
           {([['all', 'همه'], ['low', 'کم‌موجودی'], ['weight', 'وزنی'], ['count', 'عددی']] as const).map(([k, l]) =>
             <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}
-        </div>
+        </div>}
       </div>
+      {view === 'categories' ? (
+        categories.length ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(180px,1fr))', gap: 14 }}>
+            {categories.map(c => (
+              <div key={c.id} className="glass" style={{ padding: 14, borderRadius: 16, textAlign: 'center' }}>
+                <ProductThumb product={c} size={96} />
+                <div style={{ marginTop: 10 }}><strong>{c.name}</strong></div>
+                <div className="muted">{faNum(c.productCount ?? 0)} کالا{c.active === 0 ? ' — غیرفعال' : ''}</div>
+                {!c.localImagePath && <div className="muted">عکس هنوز دانلود نشده؛ «دریافت محصولات از سایت» را بزنید</div>}
+              </div>))}
+          </div>
+        ) : <p className="muted">دسته‌بندی‌ای نیست؛ در تنظیمات ← همگام‌سازی سایت، «دریافت محصولات از سایت» را بزنید تا دسته‌بندی‌ها با عکسشان بیایند.</p>
+      ) : (<>
       <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
         { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div className="product-cell">
           <ProductThumb product={p} size={44} />
@@ -116,6 +144,7 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         </div> },
       ]} />
       <p className="muted" style={{ marginTop: 12 }}>نمایش {faNum(rows.length)} کالا از {faNum(s.products.length)} کالا — موجودی از روی حرکت‌های انبار محاسبه می‌شود.</p>
+      </>)}
       {form && <ProductForm s={s} initial={form.p} onClose={() => setForm(null)} />}
       {detail && <Modal title={detail.name} onClose={() => setDetail(null)}>
         <div className="product-cell" style={{ marginBottom: 10 }}><ProductThumb product={detail} size={96} />

@@ -58,6 +58,7 @@ export interface CatalogImportResult {
   stockDiffCount: number; stockDiffExamples: CatalogStockDiff[]; warnings: string[];
   stockUpdated: number; stockUnchangedCount: number; stockAdjustmentDocId: number | null;
   imagesDownloaded: number; imagesSkipped: number; imagesFailed: number;
+  categoryImagesDownloaded: number; categoryImagesSkipped: number; categoryImagesFailed: number;
   imageFailExamples: string[];
 }
 /**

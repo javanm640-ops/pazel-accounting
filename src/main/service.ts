@@ -323,7 +323,11 @@ export class AccountingService {
     let data: any = null;
     try { data = await res.json(); } catch { try { data = { message: await res.text() }; } catch { data = null; } }
     if (!res.ok) {
-      const msg = this.sanitizeSyncError(data?.message ?? data?.error ?? `پاسخ سایت: ${res.status}`, cfg.apiKey);
+      const rawMsg = String(data?.message ?? data?.error ?? '');
+      const msg = this.sanitizeSyncError(
+        /^Cannot (GET|POST|PUT|DELETE|PATCH) /.test(rawMsg)
+          ? 'این بخش همگام‌سازی هنوز روی سایت فعال نشده است؛ بقیهٔ کارها سالم‌اند'
+          : rawMsg || `پاسخ سایت: ${res.status}`, cfg.apiKey);
       throw Object.assign(new Error(msg), { kind: res.status === 401 || res.status === 403 ? 'auth' : 'http', status: res.status });
     }
     return data ?? {};
@@ -372,6 +376,11 @@ export class AccountingService {
     result.imagesDownloaded = img.downloaded;
     result.imagesSkipped = img.skipped;
     result.imagesFailed = img.failed;
+    result.categoryImagesDownloaded = img.catDownloaded;
+    result.categoryImagesSkipped = img.catSkipped;
+    result.categoryImagesFailed = img.catFailed;
+    if (img.catFailed > 0)
+      result.warnings.push(`عکس ${img.catFailed} دسته‌بندی دانلود نشد؛ دریافت بعدی دوباره تلاش می‌کند`);
     result.imageFailExamples = img.failExamples;
     if (img.failed > 0)
       result.warnings.push(`عکس ${img.failed} کالا دانلود نشد (مثلاً ${img.failExamples.slice(0, 3).join('، ')})؛ دریافت بعدی دوباره تلاش می‌کند`);
@@ -401,12 +410,14 @@ export class AccountingService {
   private async downloadCatalogImages(
     cfg: { baseUrl: string; apiKey: string },
     jobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
-      localPath: string | null; sourceUrl: string | null }[],
+      localPath: string | null; sourceUrl: string | null; kind?: 'product' | 'category' }[],
     fetchFn?: SyncFetch, imageDirOverride?: string,
-  ): Promise<{ downloaded: number; skipped: number; failed: number; failExamples: string[] }> {
+  ): Promise<{ downloaded: number; skipped: number; failed: number; failExamples: string[];
+    catDownloaded: number; catSkipped: number; catFailed: number }> {
     const doFetch: SyncFetch | undefined = fetchFn ?? ((globalThis as any).fetch as SyncFetch);
     const dir = this.productImageDir(imageDirOverride);
     let downloaded = 0, skipped = 0, failed = 0;
+    let catDownloaded = 0, catSkipped = 0, catFailed = 0;
     const failExamples: string[] = [];
     const queue = [...jobs];
     const worker = async () => {
@@ -418,7 +429,9 @@ export class AccountingService {
           const localHost = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
           if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localHost))
             throw new Error('نشانی عکس امن نیست');
-          if (job.sourceUrl === url.href && job.localPath && fs.existsSync(job.localPath)) { skipped++; continue; }
+          if (job.sourceUrl === url.href && job.localPath && fs.existsSync(job.localPath)) {
+            if (job.kind === 'category') catSkipped++; else skipped++; continue;
+          }
           if (!doFetch) throw new Error('امکان اتصال شبکه نیست');
           const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : null;
@@ -437,24 +450,32 @@ export class AccountingService {
           if (!ext) throw new Error('قالب عکس پشتیبانی نمی‌شود');
           const buf = Buffer.from(await res.arrayBuffer());
           if (!buf.length || buf.length > 10 * 1024 * 1024) throw new Error('حجم عکس معتبر نیست');
-          fs.mkdirSync(dir, { recursive: true });
+          const jobDir = job.kind === 'category'
+            ? path.join(path.dirname(dir), 'category-images') : dir;
+          fs.mkdirSync(jobDir, { recursive: true });
           const safeId = job.siteProductId.replace(/[^\w-]/g, '_').slice(0, 60) || String(job.productId);
           const hash = createHash('sha1').update(url.href).digest('hex').slice(0, 10);
-          const target = path.join(dir, `site-${safeId}-${hash}${ext}`);
+          const target = path.join(jobDir, `site-${safeId}-${hash}${ext}`);
           const tmp = target + '.tmp-' + randomUUID().slice(0, 8);
           fs.writeFileSync(tmp, buf);
           fs.renameSync(tmp, target);
-          this.db.prepare('UPDATE products SET local_image_path=?, image_source_url=? WHERE id=?')
-            .run(target, url.href, job.productId);
-          downloaded++;
+          if (job.kind === 'category') {
+            this.db.prepare('UPDATE categories SET local_image_path=?, image_source_url=? WHERE id=?')
+              .run(target, url.href, job.productId);
+            catDownloaded++;
+          } else {
+            this.db.prepare('UPDATE products SET local_image_path=?, image_source_url=? WHERE id=?')
+              .run(target, url.href, job.productId);
+            downloaded++;
+          }
         } catch {
-          failed++;
-          if (failExamples.length < 10) failExamples.push(job.name);
+          if (job.kind === 'category') catFailed++;
+          else { failed++; if (failExamples.length < 10) failExamples.push(job.name); }
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(6, Math.max(1, jobs.length)) }, () => worker()));
-    return { downloaded, skipped, failed, failExamples };
+    return { downloaded, skipped, failed, failExamples, catDownloaded, catSkipped, catFailed };
   }
   /**
    * اعمال کاتالوگ دریافتی؛ کالا و دسته و تعدیل موجودی در یک تراکنش ثبت می‌شود.
@@ -463,7 +484,7 @@ export class AccountingService {
   private applySiteCatalog(data: any): {
     result: CatalogImportResult;
     imageJobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
-      localPath: string | null; sourceUrl: string | null }[];
+      localPath: string | null; sourceUrl: string | null; kind?: 'product' | 'category' }[];
   } {
     const syncedAt = new Date().toISOString();
     return this.tx(() => {
@@ -473,6 +494,8 @@ export class AccountingService {
 
       // ---- دسته‌بندی‌ها: تطبیق با شناسهٔ سایت ----
       let categoriesCreated = 0, categoriesUpdated = 0, categoriesUnchanged = 0;
+      const categoryImageJobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
+        localPath: string | null; sourceUrl: string | null; kind: 'category' }[] = [];
       const categoryNameBySiteId = new Map<string, string>();
       const seenCategoryIds = new Set<string>();
       for (const c of data.categories) {
@@ -487,16 +510,25 @@ export class AccountingService {
         const active = c.isActive === false || c.isActive === 0 ? 0 : 1;
         const imageUrl = String(c.imageUrl ?? '').trim() || null;
         const existing = this.one('SELECT * FROM categories WHERE site_category_id=?', siteCategoryId);
+        let categoryId: number;
         if (!existing) {
-          this.run('INSERT INTO categories(site_category_id,name,slug,sort_order,active,image_url) VALUES (?,?,?,?,?,?)',
+          categoryId = this.run('INSERT INTO categories(site_category_id,name,slug,sort_order,active,image_url) VALUES (?,?,?,?,?,?)',
             siteCategoryId, name, slug, sortOrder, active, imageUrl);
           categoriesCreated++;
-        } else if (existing.name !== name || (existing.slug ?? null) !== slug || existing.sort_order !== sortOrder
-          || existing.active !== active || (existing.image_url ?? null) !== imageUrl) {
-          this.db.prepare('UPDATE categories SET name=?,slug=?,sort_order=?,active=?,image_url=? WHERE id=?')
-            .run(name, slug, sortOrder, active, imageUrl, existing.id);
-          categoriesUpdated++;
-        } else categoriesUnchanged++;
+        } else {
+          categoryId = existing.id;
+          if (existing.name !== name || (existing.slug ?? null) !== slug || existing.sort_order !== sortOrder
+            || existing.active !== active || (existing.image_url ?? null) !== imageUrl) {
+            this.db.prepare('UPDATE categories SET name=?,slug=?,sort_order=?,active=?,image_url=? WHERE id=?')
+              .run(name, slug, sortOrder, active, imageUrl, existing.id);
+            categoriesUpdated++;
+          } else categoriesUnchanged++;
+        }
+        if (imageUrl) categoryImageJobs.push({
+          productId: categoryId, name, siteProductId: siteCategoryId, imageUrl,
+          localPath: existing?.local_image_path ?? null,
+          sourceUrl: existing?.image_source_url ?? null, kind: 'category',
+        });
       }
 
       // ---- کالاها ----
@@ -703,9 +735,22 @@ export class AccountingService {
         stockDiffCount, stockDiffExamples, warnings,
         stockUpdated: stockAdjustments.length, stockUnchangedCount, stockAdjustmentDocId,
         imagesDownloaded: 0, imagesSkipped: 0, imagesFailed: 0, imageFailExamples: [],
+        categoryImagesDownloaded: 0, categoryImagesSkipped: 0, categoryImagesFailed: 0,
       };
-      return { result, imageJobs };
+      return { result, imageJobs: [...categoryImageJobs, ...imageJobs] };
     });
+  }
+  /** دسته‌بندی‌های واردشده از سایت با عکس محلی و تعداد کالا. */
+  listCategories() {
+    return this.all(`SELECT c.*, (SELECT COUNT(*) FROM products p
+        WHERE p.site_category_id = c.site_category_id OR p.category = c.name) product_count
+      FROM categories c ORDER BY c.active DESC, c.sort_order, c.name`)
+      .map((c: any) => ({
+        id: c.id, name: c.name, slug: c.slug ?? null, sortOrder: c.sort_order,
+        active: c.active, imageUrl: c.image_url ?? null, siteImageUrl: c.image_url ?? null,
+        localImagePath: c.local_image_path ?? null, productCount: Number(c.product_count ?? 0),
+        siteCategoryId: c.site_category_id ?? null,
+      }));
   }
   /**
    * نقطهٔ برش (watermark): آخرین شمارهٔ رویداد سایت که اثرش در موجودی برنامه هست.

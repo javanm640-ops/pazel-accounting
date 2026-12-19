@@ -275,7 +275,7 @@ describe('catalog UI + wiring guards', () => {
   it('prominent one-click button, busy text, stock note, default url; no stale note', () => {
     const page = read('src/renderer/pages/SiteSync.tsx');
     for (const t of ['دریافت محصولات از سایت', 'در حال دریافت…', 'importCatalogFromSite',
-      'همگام‌سازی موجودی سایت', 'عکس دانلودشده', 'DEFAULT_SYNC_BASE_URL'])
+      'همگام‌سازی موجودی سایت', 'عکس دسته‌بندی دانلودشده', 'DEFAULT_SYNC_BASE_URL'])
       expect(page).toContain(t);
     expect(page).not.toContain('تا وقتی سمت سایت آماده نشده');
     expect(read('src/shared/siteSync.ts')).toContain("DEFAULT_SYNC_BASE_URL = 'https://pazelsalamati.ir'");
