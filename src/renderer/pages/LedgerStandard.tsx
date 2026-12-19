@@ -3,6 +3,7 @@ import { api, asArray, faMoney, faNum, todayIso, type Store } from '../api';
 import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
+import { BooksPage } from './Books';
 
 /* صفحه‌های «دفتر استاندارد» (مرحلهٔ ۱): رابط کاربری APIهای هارک در service/ledger.ts.
  * مجوزها در بک‌اند اعمال می‌شوند؛ اینجا فقط دکمه‌های بدون مجوز پنهان می‌شوند. */
@@ -19,6 +20,15 @@ const ROLE_FA: Record<string, string> = {
   shipping_income: 'درآمد کرایه حمل', cogs: 'بهای تمام‌شده', expense_other: 'هزینه‌های بدون دسته',
   gateway_fee: 'کارمزد درگاه', settlement_offset: 'تهاتر و تخفیف تسویه',
 };
+const STATEMENT_LINE_FA: Record<string, string> = {
+  current_assets: 'دارایی‌های جاری', noncurrent_assets: 'دارایی‌های غیرجاری',
+  current_liabilities: 'بدهی‌های جاری', longterm_liabilities: 'بدهی‌های بلندمدت', equity: 'حقوق صاحبان سرمایه',
+  sales: 'فروش ناخالص', sales_returns: 'برگشت از فروش و تخفیفات', service_revenue: 'درآمد خدمات و حمل',
+  cogs: 'بهای تمام‌شدهٔ کالای فروش‌رفته', opex: 'هزینه‌های عملیاتی', other_income: 'سایر درآمدها',
+  financial: 'هزینه‌های مالی', adjustments: 'اصلاح موجودی و تهاتر',
+};
+const BALANCE_LINES = ['current_assets', 'noncurrent_assets', 'current_liabilities', 'longterm_liabilities', 'equity'];
+const PNL_LINES = ['sales', 'sales_returns', 'service_revenue', 'cogs', 'opex', 'other_income', 'financial', 'adjustments'];
 const STATUS_KIND: Record<string, string> = { draft: 'warn', posted: 'info', permanent: 'final', reversed: 'return', void: 'return' };
 
 function usePerms(s: Store) {
@@ -41,7 +51,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
   const tabs: [string, string][] = [
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
-    ['fiscal', 'سال مالی'],
+    ['fiscal', 'سال مالی'], ['books', 'دفاتر و صورت‌های مالی'],
   ];
   return (
     <div>
@@ -56,6 +66,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'expenses' && <ExpensesTab s={s} />}
       {tab === 'persons' && <PersonsTab s={s} />}
       {tab === 'fiscal' && <FiscalTab s={s} />}
+      {tab === 'books' && <BooksPage s={s} />}
     </div>
   );
 }
@@ -89,6 +100,7 @@ function AccountsTab({ s }: { s: Store }) {
           <span className="chip" dir="ltr">{a.code}</span>
           <span style={{ flex: 1 }}>{a.name}
             {a.tafziliType && <span className="muted"> — تفصیلی: {TAFZILI_FA[a.tafziliType]}</span>}
+            {a.level === 3 && a.statementLine && <span className="muted"> — خط صورت: {STATEMENT_LINE_FA[a.statementLine] ?? a.statementLine}</span>}
             {!a.active && <span className="muted"> (غیرفعال)</span>}
           </span>
           <Badge kind={a.level === 3 ? 'info' : ''}>{LEVEL_FA[a.level]}</Badge>
@@ -127,11 +139,12 @@ function AccountForm({ s, parent, account, onClose, onDone }: any) {
   const [nature, setNature] = useState(account?.nature ?? parent?.nature ?? 'debit');
   const [tafziliType, setTafziliType] = useState(account?.tafziliType ?? '');
   const [active, setActive] = useState(account?.active ?? true);
+  const [statementLine, setStatementLine] = useState(account?.statementLine ?? '');
   const level = account ? account.level : parent.level + 1;
   useEffect(() => { if (parent) api().nextAccountCode(parent.code).then(setCode).catch(() => {}); }, [parent]);
   const save = async () => {
     const r = account
-      ? await s.act(() => api().updateAccount(account.code, { name, nature, active, ...(level === 3 ? { tafziliType: tafziliType || null } : {}) }), 'حساب ذخیره شد')
+      ? await s.act(() => api().updateAccount(account.code, { name, nature, active, ...(level === 3 ? { tafziliType: tafziliType || null } : {}), ...(statementLine ? { statementLine } : {}) }), 'حساب ذخیره شد')
       : await s.act(() => api().createAccount({ parentCode: parent.code, name, code: code || undefined, nature, tafziliType: level === 3 ? (tafziliType || null) : null }), 'حساب ساخته شد');
     if (r !== undefined) onDone();
   };
@@ -149,6 +162,11 @@ function AccountForm({ s, parent, account, onClose, onDone }: any) {
             disabled={!!account?.hasPostings} title={account?.hasPostings ? 'تفصیلی حسابی که گردش دارد عوض نمی‌شود' : ''}>
             <option value="">بدون تفصیلی</option>
             {Object.entries(TAFZILI_FA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select></Field>}
+        {account && <Field label={`خط صورت مالی (${account.statement === 'pnl' ? 'سود و زیان' : 'ترازنامه'})`}>
+          <select className="input" value={statementLine} onChange={e => setStatementLine(e.target.value)}>
+            {(account.statement === 'pnl' ? PNL_LINES : BALANCE_LINES).map(k =>
+              <option key={k} value={k}>{STATEMENT_LINE_FA[k]}</option>)}
           </select></Field>}
         {account && <label className="row" style={{ alignItems: 'center' }}>
           <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> حساب فعال است</label>}
