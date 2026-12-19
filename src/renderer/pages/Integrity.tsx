@@ -41,6 +41,7 @@ export function sampleText(sample: any): string {
   if (sample == null || typeof sample !== 'object') return String(sample ?? '');
   const parts: string[] = [];
   for (const [k, v] of Object.entries(sample)) {
+    if (['link','linkLabel','culprit','secondaryLink','tertiaryLink','autoFix'].includes(k)) continue;
     if (v === null || v === undefined || v === '') continue;
     const label = SAMPLE_LABEL[k] ?? k;
     let text: string;
@@ -57,6 +58,39 @@ export function sampleText(sample: any): string {
   }
   return parts.join(' — ');
 }
+
+
+export interface IssueLink { kind: string; [k: string]: any }
+/** مقصد کلیک هر نمونهٔ چکاپ: صفحه و intent همان بخش؛ سند با پنجرهٔ جزئیات باز می‌شود. */
+export function linkTarget(link: IssueLink | null | undefined):
+  { page: string; intent?: string } | { documentId: number } | null {
+  if (!link?.kind) return null;
+  switch (link.kind) {
+    case 'document': return link.documentId ? { documentId: Number(link.documentId) } : null;
+    case 'account': return { page: 'ledger-std',
+      intent: `ledger:books:ledger:${link.code ?? ''}${link.tafziliType ? `:${link.tafziliType}:${link.tafziliId ?? ''}` : ''}` };
+    case 'product': return { page: 'reports', intent: `report:kardex:${link.productId ?? ''}` };
+    case 'cheque': return { page: 'reports', intent: `report:cheque-history:${link.chequeId ?? ''}` };
+    case 'party': return link.partyType === 'supplier'
+      ? { page: 'reports', intent: `report:supplier-statement:${link.partyId ?? ''}` }
+      : { page: 'parties', intent: 'customers' };
+    case 'asset': return { page: 'ledger-std', intent: 'ledger:schedule:assets' };
+    case 'recurring': return { page: 'ledger-std', intent: 'ledger:schedule:recurring' };
+    case 'opening': return { page: 'ledger-std', intent: 'ledger:opening' };
+    case 'bankRecon': return { page: 'ledger-std', intent: `ledger:treasury:recon:${link.bankAccountId ?? ''}` };
+    case 'vat': return { page: 'ledger-std', intent: `ledger:treasury:vat:${link.jy ?? ''}` };
+    case 'fiscal': return { page: 'ledger-std', intent: `ledger:fiscal:${link.jy ?? ''}` };
+    case 'sync': return { page: 'settings', intent: 'site-sync' };
+    case 'backup': return { page: 'settings', intent: 'backup' };
+    default: return null;
+  }
+}
+const LINK_FA: Record<string, string> = {
+  document: 'دیدن سند', account: 'دفتر حساب', product: 'کارتکس کالا', cheque: 'تاریخچهٔ چک',
+  party: 'صورت‌حساب شخص', asset: 'دارایی‌های ثابت', recurring: 'سندهای دوره‌ای', opening: 'ماندهٔ افتتاحیه',
+  bankRecon: 'مغایرت‌گیری بانکی', vat: 'مالیات بر ارزش افزوده', fiscal: 'سال مالی',
+  sync: 'همگام‌سازی سایت', backup: 'پشتیبان رمزشده',
+};
 
 export interface RestoreSummary {
   ranAt: string; level: IntegrityLevel;
@@ -132,6 +166,33 @@ export function IntegrityPage({ s }: { s: Store }) {
     finally { setBusy(false); }
   }, []);
   useEffect(() => { void run(); }, [run]);
+  // برگشت به این صفحه (از صفحهٔ اصلاح) چکاپ را خودکار دوباره اجرا می‌کند.
+  useEffect(() => {
+    const onFocus = () => { if (!document.hidden) void run(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => { window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus); };
+  }, [run]);
+  const [fixing, setFixing] = useState('');
+  const goLink = (link: any) => {
+    const target = linkTarget(link);
+    if (!target) return;
+    if ('documentId' in target) s.showConfirm?.(target.documentId);
+    else s.goIntent?.(target.page, target.intent);
+  };
+  const runAutoFix = async (sample: any, key: string) => {
+    const af = sample?.autoFix;
+    if (!af?.method || typeof api()[af.method] !== 'function') return;
+    setFixing(key);
+    try {
+      await api()[af.method](...(Array.isArray(af.args) ? af.args : []));
+      s.toast('اصلاح انجام شد؛ چکاپ دوباره اجرا می‌شود');
+      await s.refresh();
+      await run();
+    } catch (e: any) { s.toast(e.message, 'err'); }
+    finally { setFixing(''); }
+  };
 
   const exportCsv = async () => {
     try {
@@ -195,10 +256,45 @@ export function IntegrityPage({ s }: { s: Store }) {
                       <Badge kind={LEVEL_BADGE[g.level]}>{LEVEL_FA[g.level]}</Badge>
                     </div>
                     <div className="muted" style={{ marginTop: 3 }}>{c.message}</div>
+                    {c.fix && g.level !== 'ok' && (
+                      <div style={{ marginTop: 4 }}><strong>راه اصلاح:</strong> {c.fix}</div>)}
                     {asArray(c.samples).length > 0 && (
                       <ul style={{ margin: '6px 0 0', paddingInlineStart: 18 }}>
-                        {asArray(c.samples).map((sample: any, i: number) => (
-                          <li key={i}>{sampleText(sample)}</li>))}
+                        {asArray(c.samples).map((sample: any, i: number) => {
+                          const key = `${c.key}-${i}`;
+                          const main = linkTarget(sample?.link);
+                          const sec = linkTarget(sample?.secondaryLink);
+                          const ter = linkTarget(sample?.tertiaryLink);
+                          return (
+                            <li key={i} style={{ marginBottom: 6 }}>
+                              {sampleText(sample)}
+                              {sample?.culprit && (
+                                <div style={{ color: 'var(--red)', marginTop: 2 }}>
+                                  مشکل از این سند شروع شد: {sample.culprit.label ?? `سند ${faNum(sample.culprit.documentId ?? 0)}`}
+                                </div>)}
+                              <span className="row" style={{ display: 'inline-flex', gap: 6, marginInlineStart: 8, flexWrap: 'wrap' }}>
+                                {main && (
+                                  <button className="btn ghost" onClick={() => goLink(sample.link)}>
+                                    {sample.linkLabel || LINK_FA[sample.link.kind] || 'رفتن به جای مشکل'}
+                                  </button>)}
+                                {sec && (
+                                  <button className="btn ghost" style={{ padding: '2px 10px', fontSize: '.85em' }}
+                                    onClick={() => goLink(sample.secondaryLink)}>
+                                    {LINK_FA[sample.secondaryLink.kind] || 'مشاهدهٔ مرتبط'}
+                                  </button>)}
+                                {ter && (
+                                  <button className="btn ghost" style={{ padding: '2px 10px', fontSize: '.85em' }}
+                                    onClick={() => goLink(sample.tertiaryLink)}>
+                                    {LINK_FA[sample.tertiaryLink.kind] || 'مشاهدهٔ مرتبط'}
+                                  </button>)}
+                                {sample?.autoFix && (
+                                  <button className="btn primary" disabled={fixing === key}
+                                    onClick={() => void runAutoFix(sample, key)}>
+                                    {fixing === key ? 'در حال اصلاح…' : sample.autoFix.label}
+                                  </button>)}
+                              </span>
+                            </li>);
+                        })}
                       </ul>)}
                   </div>
                 ))}

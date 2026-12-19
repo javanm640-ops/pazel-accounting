@@ -18,10 +18,11 @@ function usePerms(s: Store) {
   return (m: string, a: string) => !s.currentUser || perms.includes(`${m}.${a}`);
 }
 
-export function SchedulePage({ s }: { s: Store }) {
+export function SchedulePage({ s, initialTab }: { s: Store; initialTab?: 'recurring' | 'assets' }) {
   const can = usePerms(s);
   const canEdit = can('accounting', 'approve');
-  const [tab, setTab] = useState<'recurring' | 'assets'>('recurring');
+  const [tab, setTab] = useState<'recurring' | 'assets'>(initialTab ?? 'recurring');
+  useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
   const [lastRun, setLastRun] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);

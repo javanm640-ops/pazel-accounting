@@ -24,8 +24,9 @@ const ErrBox = ({ err }: { err: string }) => err
   ? <div className="alert-strip noprint" role="alert"><Icon name="alert" size={17} />{err}</div> : null;
 const signed = (v: number) => v === 0 ? '—' : faMoney(v);
 
-export function TreasuryTaxPage({ s }: { s: Store }) {
-  const [tab, setTab] = useState('vat');
+export function TreasuryTaxPage({ s, initialSub }: { s: Store; initialSub?: string }) {
+  const [tab, setTab] = useState(initialSub?.startsWith('recon') ? 'recon' : 'vat');
+  useEffect(() => { if (initialSub) setTab(initialSub.startsWith('recon') ? 'recon' : 'vat'); }, [initialSub]);
   const tabs: [string, string][] = [
     ['vat', 'مالیات بر ارزش افزوده'], ['transfer', 'انتقال وجه'],
     ['recon', 'مغایرت‌گیری بانکی'], ['cashflow', 'صورت جریان وجوه نقد'],
@@ -36,9 +37,9 @@ export function TreasuryTaxPage({ s }: { s: Store }) {
         {tabs.map(([k, label]) => (
           <button key={k} className={`btn ${tab === k ? 'primary' : 'ghost'}`} onClick={() => setTab(k)}>{label}</button>))}
       </div>
-      {tab === 'vat' && <VatTab s={s} />}
+      {tab === 'vat' && <VatTab s={s} initialJy={Number((initialSub ?? '').split(':')[1]) || undefined} />}
       {tab === 'transfer' && <TransferTab s={s} />}
-      {tab === 'recon' && <ReconTab s={s} />}
+      {tab === 'recon' && <ReconTab s={s} initialBankId={Number((initialSub ?? '').split(':')[1]) || 0} />}
       {tab === 'cashflow' && <CashFlowTab s={s} />}
     </div>
   );
@@ -55,9 +56,9 @@ function BankSelect({ s, value, onChange, label = 'حساب بانک یا صند
 }
 
 /* ---------- مالیات بر ارزش افزودهٔ فصلی ---------- */
-function VatTab({ s }: { s: Store }) {
+function VatTab({ s, initialJy }: { s: Store; initialJy?: number }) {
   const can = usePerms(s);
-  const [jy, setJy] = useState(() => jalaliParts(todayIso()).jy);
+  const [jy, setJy] = useState(() => initialJy || jalaliParts(todayIso()).jy);
   const { data, err, reload } = useLoad<any[]>(() => api().vatQuarters(jy), [jy]);
   const rows = asArray(data).map((q: any) => ({ ...q, id: q.quarter }));
   const [settle, setSettle] = useState<any>(null);
@@ -185,10 +186,10 @@ function TransferTab({ s }: { s: Store }) {
 }
 
 /* ---------- مغایرت‌گیری بانکی ---------- */
-function ReconTab({ s }: { s: Store }) {
+function ReconTab({ s, initialBankId }: { s: Store; initialBankId?: number }) {
   const can = usePerms(s);
   const bankAccounts = s.banks.filter((b: any) => b.kind === 'bank');
-  const [bankId, setBankId] = useState(0);
+  const [bankId, setBankId] = useState(initialBankId || 0);
   const [asOfIso, setAsOfIso] = useState(todayIso());
   const [nonce, setNonce] = useState(0);
   const refresh = () => setNonce(n => n + 1);

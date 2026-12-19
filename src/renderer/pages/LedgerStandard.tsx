@@ -51,7 +51,15 @@ const ErrBox = ({ err }: { err: string }) => err
 
 export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: string; nonce: number } | null }) {
   const [tab, setTab] = useState('accounts');
-  useEffect(() => { if (intent?.type?.startsWith('ledger:')) setTab(intent.type.slice(7)); }, [intent]);
+  const [sub, setSub] = useState('');
+  useEffect(() => {
+    if (intent?.type?.startsWith('ledger:')) {
+      const rest = intent.type.slice(7);
+      const i = rest.indexOf(':');
+      setTab(i < 0 ? rest : rest.slice(0, i));
+      setSub(i < 0 ? '' : rest.slice(i + 1));
+    }
+  }, [intent]);
   const tabs: [string, string][] = [
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
@@ -71,10 +79,10 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'expenses' && <ExpensesTab s={s} />}
       {tab === 'persons' && <PersonsTab s={s} />}
       {tab === 'fiscal' && <FiscalTab s={s} />}
-      {tab === 'books' && <BooksPage s={s} />}
-      {tab === 'treasury' && <TreasuryTaxPage s={s} />}
+      {tab === 'books' && <BooksPage s={s} initialTab={sub.split(':')[0] || undefined} initialLedger={sub} />}
+      {tab === 'treasury' && <TreasuryTaxPage s={s} initialSub={sub} />}
       {tab === 'opening' && <OpeningPage s={s} />}
-      {tab === 'schedule' && <SchedulePage s={s} />}
+      {tab === 'schedule' && <SchedulePage s={s} initialTab={sub === 'assets' ? 'assets' : 'recurring'} />}
       {tab === 'integrity' && <IntegrityPage s={s} />}
     </div>
   );

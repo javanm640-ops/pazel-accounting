@@ -52,7 +52,7 @@ function RangeFields({ fromIso, toIso, setFromIso, setToIso }: any) {
 const rangeParams = (fromIso: string, toIso: string) =>
   ({ ...(fromIso ? { fromIso } : {}), ...(toIso ? { toIso } : {}) });
 
-export function BooksPage({ s, initialTab }: { s: Store; initialTab?: string }) {
+export function BooksPage({ s, initialTab, initialLedger }: { s: Store; initialTab?: string; initialLedger?: string }) {
   const [tab, setTab] = useState(initialTab || 'journal');
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
   const tabs: [string, string][] = [
@@ -72,7 +72,7 @@ export function BooksPage({ s, initialTab }: { s: Store; initialTab?: string }) 
       </p>
       {tab === 'journal' && <JournalTab s={s} />}
       {tab === 'legal' && <LegalTab s={s} />}
-      {tab === 'ledger' && <LedgerTab s={s} />}
+      {tab === 'ledger' && <LedgerTab s={s} initial={initialLedger} />}
       {tab === 'trial6' && <Trial6Tab s={s} />}
       {tab === 'income' && <IncomeTab s={s} />}
       {tab === 'balance' && <BalanceTab s={s} />}
@@ -154,15 +154,17 @@ function LegalTab({ s }: { s: Store }) {
 }
 
 /* ---------- دفتر حساب (گروه/کل/معین) و دفتر تفصیلی ---------- */
-function LedgerTab({ s }: { s: Store }) {
-  const [mode, setMode] = useState<'account' | 'tafzili'>('account');
+function LedgerTab({ s, initial }: { s: Store; initial?: string }) {
+  // از چکاپ سلامت: ledger:<code>[:<tafziliType>:<tafziliId>] حساب/تفصیلی را از قبل انتخاب می‌کند.
+  const initParts = (initial ?? '').split(':');
+  const [mode, setMode] = useState<'account' | 'tafzili'>(initParts[2] && initParts[3] ? 'tafzili' : 'account');
   const [fromIso, setFromIso] = useState(''); const [toIso, setToIso] = useState('');
   const { data: accData } = useLoad<any[]>(() => api().listAccounts(false));
   const { data: personData } = useLoad<any[]>(() => api().listTafziliPersons(false).catch(() => []));
   const accounts = asArray(accData);
-  const [code, setCode] = useState('');
-  const [tafType, setTafType] = useState('customer');
-  const [tafId, setTafId] = useState(0);
+  const [code, setCode] = useState(initParts[1] ?? '');
+  const [tafType, setTafType] = useState(initParts[2] || 'customer');
+  const [tafId, setTafId] = useState(Number(initParts[3]) || 0);
   const tafOptions = tafType === 'customer' ? s.customers : tafType === 'supplier' ? s.suppliers
     : tafType === 'bank' ? s.banks : asArray(personData);
   const params = mode === 'account'

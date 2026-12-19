@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseRestoreSummary, sampleText } from '../src/renderer/pages/Integrity';
+import { linkTarget, parseRestoreSummary, sampleText } from '../src/renderer/pages/Integrity';
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 const page = read('src/renderer/pages/Integrity.tsx');
@@ -49,5 +49,39 @@ describe('integrity check UI (pages for Hark integrity APIs)', () => {
     expect(s?.level).toBe('warn');
     expect(s?.counts).toEqual({ ok: 15, warn: 2, error: 0 });
     expect(s?.problems).toEqual(['انبار: اختلاف']);
+  });
+});
+
+describe('integrity clickable issues', () => {
+  it('maps every link kind to its page', () => {
+    expect(linkTarget({ kind: 'document', documentId: 7 })).toEqual({ documentId: 7 });
+    expect(linkTarget({ kind: 'account', code: '1010', tafziliType: 'bank', tafziliId: 2 }))
+      .toEqual({ page: 'ledger-std', intent: 'ledger:books:ledger:1010:bank:2' });
+    expect(linkTarget({ kind: 'product', productId: 5 })).toEqual({ page: 'reports', intent: 'report:kardex:5' });
+    expect(linkTarget({ kind: 'cheque', chequeId: 9 })).toEqual({ page: 'reports', intent: 'report:cheque-history:9' });
+    expect(linkTarget({ kind: 'party', partyType: 'supplier', partyId: 3 }))
+      .toEqual({ page: 'reports', intent: 'report:supplier-statement:3' });
+    expect(linkTarget({ kind: 'asset', assetId: 1 })).toEqual({ page: 'ledger-std', intent: 'ledger:schedule:assets' });
+    expect(linkTarget({ kind: 'recurring', runId: 4 })).toEqual({ page: 'ledger-std', intent: 'ledger:schedule:recurring' });
+    expect(linkTarget({ kind: 'opening' })).toEqual({ page: 'ledger-std', intent: 'ledger:opening' });
+    expect(linkTarget({ kind: 'bankRecon', bankAccountId: 2 })).toEqual({ page: 'ledger-std', intent: 'ledger:treasury:recon:2' });
+    expect(linkTarget({ kind: 'vat', jy: 1405, quarter: 2 })).toEqual({ page: 'ledger-std', intent: 'ledger:treasury:vat:1405' });
+    expect(linkTarget({ kind: 'fiscal', jy: 1405 })).toEqual({ page: 'ledger-std', intent: 'ledger:fiscal:1405' });
+    expect(linkTarget({ kind: 'sync' })).toEqual({ page: 'settings', intent: 'site-sync' });
+    expect(linkTarget({ kind: 'backup' })).toEqual({ page: 'settings', intent: 'backup' });
+    expect(linkTarget(null)).toBeNull();
+  });
+  it('shows fix, culprit, linkLabel, secondary links and autoFix then rechecks', () => {
+    expect(page).toContain('راه اصلاح:');
+    expect(page).toContain('مشکل از این سند شروع شد');
+    expect(page).toContain('sample.linkLabel');
+    expect(page).toContain('secondaryLink');
+    expect(page).toContain('tertiaryLink');
+    expect(page).toContain('sample.autoFix.label');
+    expect(page).toContain('api()[af.method]');
+    expect(page).toContain("window.addEventListener('focus', onFocus)");
+    // link fields must not leak into the readable sample text
+    expect(sampleText({ problem: 'کسری', link: { kind: 'document', documentId: 1 }, culprit: { documentId: 1 } }))
+      .not.toContain('document');
   });
 });
