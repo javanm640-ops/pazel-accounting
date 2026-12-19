@@ -219,14 +219,31 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
     }
     /** اولین سندی که موجودی کالا را منفی کرد. */
     stockCulprit(productId: number) {
-      let run = 0; let culprit: any = null;
-      for (const m of this.all(`SELECT sm.document_id doc, d.date_iso date, sm.qty FROM stock_movements sm JOIN documents d ON d.id=sm.document_id
-        WHERE sm.product_id=? ORDER BY d.date_iso, sm.id`, productId)) {
-        const before = run; run += Number(m.qty);
-        if (before >= 0 && run < 0) culprit = { documentId: m.doc, dateIso: m.date, qtyAfter: run };
-        if (run >= 0) culprit = null;
+      const moves = this.all(`SELECT sm.document_id doc, d.date_iso date, sm.qty, d.status, d.doc_type docType
+        FROM stock_movements sm JOIN documents d ON d.id=sm.document_id
+        WHERE sm.product_id=? ORDER BY d.date_iso, sm.id`, productId);
+      // اول: سند ابطال‌شده‌ای که اثرش صفر نشده — همان باید اصلاح شود.
+      const seen = new Set<number>();
+      for (const m of moves) {
+        if (!m.doc || seen.has(m.doc)) continue;
+        seen.add(m.doc);
+        if (['void', 'reversed'].includes(m.status) && this.voidedEffectUncancelled(m.doc))
+          return { documentId: m.doc, dateIso: m.date, status: m.status, docType: m.docType };
       }
-      return culprit;
+      // بعد: شروع منفیِ فعلی روی سندهای مؤثر. سند ابطال‌شده و برگشتی‌اش (اثر خالص صفر) کنار گذاشته می‌شوند؛
+      // وگرنه مثل برگشت از فروشِ ابطال‌شده، سند برگشتی «شروع مشکل» می‌شود که خودش برگشت نمی‌خورد و دکمه‌ای ندارد،
+      // در حالی که سند واقعیِ شروع مشکل فروش بدون موجودی است.
+      const crossing = (rows: any[]) => {
+        let run = 0; let culprit: any = null;
+        for (const m of rows) {
+          const before = run; run += Number(m.qty);
+          if (before >= 0 && run < 0) culprit = { documentId: m.doc, dateIso: m.date, qtyAfter: run, status: m.status, docType: m.docType };
+          if (run >= 0) culprit = null;
+        }
+        return culprit;
+      };
+      return crossing(moves.filter((m: any) => !['void', 'reversed'].includes(m.status) && !String(m.docType ?? '').endsWith('_reversal')))
+        ?? crossing(moves);
     }
     /** سند ابطال‌شده‌ای که سند برگشتی ندارد و اثرش هنوز در دفتر است؛ اصلاح خودکارش ساخت همان برگشتی است. */
     voidedWithoutReversal(documentId: number | null): boolean {
@@ -241,7 +258,7 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
         accounts: 'سند را باز کنید و با سند برگشتی/اصلاحی روی حساب معین و تفصیلی درست ثبت کنید.',
         documents: 'سند را باز کنید؛ اگر ثبت ناقص است برگشتش بزنید و دوباره ثبت کنید.',
         stock: 'دفتر حساب موجودی کالا را با گردش انبار مقایسه کنید؛ سند دستی روی این حساب مجاز نیست.',
-        stock_negative: 'سندی که موجودی را منفی کرد باز کنید: یا خرید قبلش جا مانده، یا مقدار فروش/برگشت اشتباه است.',
+        stock_negative: 'سندی که موجودی را منفی کرد باز کنید: یا خرید قبلش جا مانده، یا مقدار فروش/برگشت اشتباه است. اگر سند اشتباه یا تستی است دکمهٔ برگشت را بزنید؛ اگر سند درست است لغو کنید و خرید جاافتاده را ثبت کنید.',
         cheques: 'چک‌های این شخص را با دفتر اسناد دریافتنی/پرداختنی مقایسه کنید؛ چکی که وضعیتش بدون سند عوض شده را اصلاح کنید.',
         parties: 'پرداخت‌های این شخص را باز کنید و به فاکتورهای باز تخصیص دهید.',
         cash_negative: 'سندی که صندوق را منفی کرد باز کنید: یا ماندهٔ اول صندوق در افتتاحیه نیامده، یا روش پرداخت آن سند باید بانک باشد.',
@@ -275,6 +292,18 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
             const cul = this.stockCulprit(smp.productId);
             if (cul) { out.culprit = cul; set({ kind: 'document', documentId: cul.documentId }, this.docLabel(cul.documentId)); }
             else set({ kind: 'product', productId: smp.productId });
+            // هشدار موجودی منفی همیشه دکمهٔ اصلاح دارد، مثل صندوق منفی.
+            if (cul && ['void', 'reversed'].includes(cul.status))
+              out.autoFix = { label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [cul.documentId] } as AutoFix;
+            else if (cul && cul.status === 'posted' && !String(cul.docType ?? '').endsWith('_reversal'))
+              out.autoFix = { label: 'برگشت و ابطال سند شروع مشکل', method: 'reverseDocument',
+                args: [cul.documentId, 'اصلاح موجودی منفی از سلامت دفاتر'],
+                confirm: 'این سند با سند برگشتی ابطال می‌شود و اثرش روی انبار و دفتر برعکس می‌شود. فقط وقتی بزنید که سند اشتباه یا تستی است؛ اگر سند درست است، لغو کنید و خرید جاافتاده را ثبت کنید یا با انبارگردانی تعدیل بزنید.' } as AutoFix;
+            else
+              // سند دائم یا برگشتی برگشت نمی‌خورد: تعدیل انبار تا صفر، فقط با تأیید شمارش فیزیکی.
+              out.autoFix = { label: 'تعدیل انبار تا صفر شدن موجودی', method: 'postStockAdjustment',
+                args: [{ productId: smp.productId, qtyDelta: -Number(smp.qty), reason: 'اصلاح موجودی منفی از سلامت دفاتر' }],
+                confirm: 'یک سند تعدیل انبار ثبت می‌شود تا موجودی این کالا صفر شود. فقط وقتی بزنید که شمارش فیزیکی کالا صفر است؛ اگر کالا در انبار هست، لغو کنید و خرید جاافتاده را ثبت کنید.' } as AutoFix;
             out.secondaryLink = { kind: 'product', productId: smp.productId };
             break;
           }

@@ -275,6 +275,59 @@ describe('چکاپ: رفتن به جای مشکل', () => {
     (s as any)[cashCheck.samples[0].autoFix.method](...cashCheck.samples[0].autoFix.args);
     expect(level('cash_negative')).toBe('ok');
   });
+  it('موجودی منفی از فروش بدون موجودی: دکمهٔ برگشت سند شروع مشکل', () => {
+    const p = s.createProduct({ category: 'عمومی', name: 'کالای تست', unit: 'count', storePriceRials: 10000, sitePriceRials: 10000 });
+    const sale = s.postSale({ customerId: s.createCustomer({ name: 'مشتری تست' }), lines: [{ productId: p.id, qty: 1 }] } as any);
+    expect(s.stockOf(p.id).qty).toBe(-1);
+    const smp = s.integrityCheck().checks.find((x: any) => x.key === 'stock_negative').samples[0];
+    expect(smp.culprit.documentId).toBe(sale);
+    expect(smp.autoFix).toMatchObject({ label: 'برگشت و ابطال سند شروع مشکل', method: 'reverseDocument' });
+    expect(smp.autoFix.confirm).toMatch(/تستی/);
+    (s as any)[smp.autoFix.method](...smp.autoFix.args);
+    expect(s.stockOf(p.id).qty).toBe(0);
+    expect(level('stock_negative')).toBe('ok');
+  });
+  it('عکس مهدی: برگشت از فروش ابطال شده و موجودی ‎−۱؛ سند شروع مشکل فروش است، نه سند برگشتی', () => {
+    const p = s.createProduct({ category: 'عمومی', name: 'کالای تست', unit: 'count', storePriceRials: 10000, sitePriceRials: 10000 });
+    const sale = s.postSale({ customerId: s.createCustomer({ name: 'مشتری تست' }), lines: [{ productId: p.id, qty: 1 }] } as any);
+    const ret = s.postSalesReturn({ originalDocumentId: sale, lines: [{ productId: p.id, qty: 1, condition: 'sellable' }] } as any);
+    s.reverseDocument(ret, 'برگشت تستی');
+    expect(s.stockOf(p.id).qty).toBe(-1);
+    const smp = s.integrityCheck().checks.find((x: any) => x.key === 'stock_negative').samples[0];
+    expect(smp.qty).toBe(-1);
+    expect(smp.culprit.documentId).toBe(sale); // نه sales_return_reversal که برگشت نمی‌خورد
+    expect(smp.autoFix).toMatchObject({ method: 'reverseDocument' });
+    (s as any)[smp.autoFix.method](...smp.autoFix.args);
+    expect(s.stockOf(p.id).qty).toBe(0);
+    expect(level('stock_negative')).toBe('ok');
+  });
+  it('موجودی منفی از سند ابطال‌شدهٔ بدون برگشتی: دکمهٔ ثبت سند برگشتی ابطال', () => {
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 10000, sitePriceRials: 10000 });
+    const sale = s.postSale({ customerId: s.createCustomer({ name: 'مشتری تست' }), lines: [{ productId: p.id, qty: 1 }] } as any);
+    dropGuards();
+    db.prepare("UPDATE documents SET status='void', void_reason='تستی' WHERE id=?").run(sale);
+    const smp = s.integrityCheck().checks.find((x: any) => x.key === 'stock_negative').samples[0];
+    expect(smp.culprit.documentId).toBe(sale);
+    expect(smp.autoFix).toMatchObject({ label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [sale] });
+    (s as any)[smp.autoFix.method](...smp.autoFix.args);
+    expect(s.stockOf(p.id).qty).toBe(0);
+    expect(level('stock_negative')).toBe('ok');
+  });
+  it('موجودی منفی با سند شروع مشکل دائم: دکمهٔ تعدیل انبار تا صفر', () => {
+    const sup = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 10000, sitePriceRials: 10000 });
+    s.postPurchase({ supplierId: sup, lines: [{ productId: p.id, qty: 1, unitPriceRials: 5000 }] } as any);
+    const sale = s.postSale({ customerId: s.createCustomer({ name: 'مشتری تست' }), lines: [{ productId: p.id, qty: 2 }] } as any);
+    dropGuards();
+    db.prepare("UPDATE documents SET status='permanent' WHERE id=?").run(sale);
+    const smp = s.integrityCheck().checks.find((x: any) => x.key === 'stock_negative').samples[0];
+    expect(smp.culprit.documentId).toBe(sale);
+    expect(smp.autoFix).toMatchObject({ label: 'تعدیل انبار تا صفر شدن موجودی', method: 'postStockAdjustment' });
+    expect(smp.autoFix.confirm).toMatch(/شمارش فیزیکی/);
+    (s as any)[smp.autoFix.method](...smp.autoFix.args);
+    expect(s.stockOf(p.id).qty).toBe(0);
+    expect(level('stock_negative')).toBe('ok');
+  });
   it('خرابی سند: کلیک به خود سند', () => {
     realistic(4);
     dropGuards();
