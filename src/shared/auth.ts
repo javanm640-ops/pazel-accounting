@@ -38,6 +38,8 @@ export const SENSITIVE_PERMISSIONS = [
   ['credit_sale', 'فروش نسیه'],
   ['change_doc_date', 'تغییر تاریخ سند'],
   ['change_security_settings', 'تغییر تنظیمات امنیتی'],
+  ['lock_period', 'قفل و باز کردن ماه مالی'],
+  ['close_fiscal_year', 'بستن سال مالی'],
 ] as const;
 export type SensitivePermission = typeof SENSITIVE_PERMISSIONS[number][0];
 export const SENSITIVE_FA: Record<string, string> = Object.fromEntries(SENSITIVE_PERMISSIONS);

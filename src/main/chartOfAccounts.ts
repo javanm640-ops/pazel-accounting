@@ -66,6 +66,7 @@ export const STANDARD_CHART: ChartNode[] = [
   M('3020', 'برداشت صاحبان', 'debit', 'balance', 'contra_equity', 'person'),
   M('3030', 'سود (زیان) انباشته', 'both', 'balance', 'equity'),
   M('3040', 'خلاصهٔ سود و زیان', 'both', 'balance', 'equity'),
+  M('3050', 'تعدیلات سنواتی', 'both', 'balance', 'equity'),
 
   G('4', 'درآمدها', 'credit', 'pnl', 'income'),
   K('40', 'درآمدهای عملیاتی', 'credit', 'pnl', 'income'),
@@ -129,6 +130,9 @@ export const ACCOUNT_ROLES: { role: string; name: string; code: string; locked: 
   { role: 'vat_input', name: 'اعتبار مالیات خرید', code: '2040', locked: true },
   { role: 'vat_output', name: 'مالیات فروش پرداختنی', code: '2050', locked: true },
   { role: 'capital', name: 'سرمایه / افتتاحیه', code: '3010', locked: true },
+  { role: 'retained_earnings', name: 'سود (زیان) انباشته', code: '3030', locked: true },
+  { role: 'pnl_summary', name: 'خلاصهٔ سود و زیان', code: '3040', locked: true },
+  { role: 'prior_year_adjustments', name: 'تعدیلات سنواتی', code: '3050', locked: true },
   { role: 'inventory_shortage', name: 'کسری و ضایعات', code: '6030', locked: true },
   { role: 'inventory_adjustment', name: 'اصلاح موجودی', code: '7010', locked: true },
   { role: 'sales', name: 'فروش', code: '4010', locked: false },

@@ -9,6 +9,7 @@ const methods = [
   'listExpenseCategories','createExpenseCategory','updateExpenseCategory','listTafziliPersons','createTafziliPerson','updateTafziliPerson',
   'createVoucherDraft','updateVoucherDraft','deleteVoucherDraft','postVoucher','postVoucherDirect','makeVoucherPermanent',
   'makeVouchersPermanentUntil','reverseVoucher','getVoucher','listVouchers','trialBalanceByLevel',
+    'listFiscalYears','openNextFiscalYear','lockPeriod','unlockPeriod','fiscalCloseCheck','closeFiscalYear','trialBalanceForYear','journalEntryNumber',
   'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
     'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
   'getSetting','setSetting','listSettings','listAuditLog','listSyncEvents','markSyncEvent','siteStockExport',

@@ -21,6 +21,7 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
     [key: string]: any;
   nextNumber(docType: string): number { return Number(this.one('SELECT COALESCE(MAX(doc_number),0)+1 n FROM documents WHERE doc_type=?', docType).n); }
   insertDocument(docType: string, dateIso: string, partyType: string | null, partyId: number | null, fields: Partial<Record<string, number>>, reversalOf: number | null, note?: string, extra: Record<string, unknown> = {}): number {
+    this.ensureFiscalYearFor(dateIso);
     const id = this.run(`INSERT INTO documents(doc_type,doc_number,date_iso,party_type,party_id,gross_rials,discount_percent_bp,discount_amount_rials,shipping_rials,freight_rials,total_rials,reversal_of,note,
       supplier_invoice_no,invoice_date_iso,received_date_iso,due_date_iso,payment_terms,vat_rials,attachment_path,finalized_at,finalized_by)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, docType, this.nextNumber(docType), dateIso, partyType, partyId,
@@ -31,6 +32,7 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
     return id;
   }
   journal(documentId: number | null, dateIso: string, description: string, lines: JLine[]): number {
+    this.ensureFiscalYearFor(dateIso);
     const clean = lines.filter(l => (l.debit ?? 0) !== 0 || (l.credit ?? 0) !== 0);
     const d = clean.reduce((s, l) => s + (l.debit ?? 0), 0), c = clean.reduce((s, l) => s + (l.credit ?? 0), 0);
     if (d !== c) throw new Error(`journal not balanced: debit ${d} != credit ${c}`);

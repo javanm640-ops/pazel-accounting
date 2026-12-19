@@ -4,10 +4,11 @@ import * as fs from 'node:fs';
 import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth';
 import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
 import { installLedgerGuards, LEDGER_GUARD_PREFIX } from './ledgerGuards';
+import { seedFiscal } from './fiscal';
 import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-19-chart-vouchers';
+export const SCHEMA_REVISION = '2026-12-19-fiscal-years';
 
 export type Db = DatabaseSync;
 
@@ -29,6 +30,8 @@ export function openDb(path: string): Db {
   migrate(db);
   seedReference(db);
   seedChart(db);
+  seedFiscal(db);
+  grantFiscalPermissionsOnce(db);
   // قفل دفتر در سطح دیتابیس: سند نهایی و ردیف‌های حسابداری/انبار/پرداخت قابل ویرایش یا حذف نیستند.
   installLedgerGuards(db);
   db.prepare("INSERT INTO settings(key,value) VALUES ('schema_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
@@ -434,4 +437,19 @@ function seedChart(db: Db): void {
   // دسته‌های متنی هزینه‌های قبلی هم به جدول می‌آیند (فقط برای هزینه‌های آینده؛ سند قبلی دست نمی‌خورد).
   for (const r of db.prepare("SELECT DISTINCT TRIM(category) c FROM expenses WHERE category IS NOT NULL AND TRIM(category)<>''").all() as any[])
     insCat.run(String(r.c), guessExpenseAccount(String(r.c)), 500);
+}
+
+/** مجوزهای حساس تازهٔ سال مالی فقط یک بار به نقش‌های سیستمی‌ای داده می‌شود که در پیش‌فرض دارند؛
+ * بعد از آن تصمیم مدیر (حذف یا دادن) حفظ می‌شود. */
+function grantFiscalPermissionsOnce(db: Db): void {
+  const done = db.prepare("SELECT value FROM settings WHERE key='perm_seed_fiscal'").get() as any;
+  if (done?.value === '1') return;
+  const ins = db.prepare("INSERT OR IGNORE INTO role_permissions(role_id,module,action) VALUES (?,'sensitive',?)");
+  for (const r of DEFAULT_ROLES) {
+    const role = db.prepare('SELECT id FROM roles WHERE key=?').get(r.key) as any;
+    if (!role) continue;
+    for (const k of ['lock_period', 'close_fiscal_year'])
+      if ((r.permissions as any).sensitive?.includes(k)) ins.run(role.id, k);
+  }
+  db.prepare("INSERT INTO settings(key,value) VALUES ('perm_seed_fiscal','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
 }

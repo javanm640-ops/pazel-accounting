@@ -17,7 +17,7 @@ describe('users, roles and granular permissions (backend enforced)', () => {
     expect(roles.map((r: any) => r.key)).toEqual(
       expect.arrayContaining(['system_admin', 'financial_manager', 'accountant', 'seller', 'cashier']));
     const admin = roles.find((r: any) => r.key === 'system_admin');
-    expect(admin.permissions).toHaveLength(174); // 16 ماژول × 10 اقدام + 14 مجوز حساس
+    expect(admin.permissions).toHaveLength(176); // 16 ماژول × 10 اقدام + 16 مجوز حساس (قفل ماه و بستن سال اضافه شد)
     const st = s.authStatus();
     expect(st.users).toHaveLength(2);
     expect(st.users.every((u: any) => u.role === 'system_admin' && u.username)).toBe(true);

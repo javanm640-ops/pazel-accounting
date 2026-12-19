@@ -324,6 +324,7 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
       const d = this.voucherDoc(id);
       if (d.status !== 'draft') throw new Error('این سند یادداشت نیست');
       this.checkDocDate(d.date_iso);
+      this.ensureFiscalYearFor(d.date_iso);
       const payload = JSON.parse(d.payload_json ?? '{}');
       const { lines, total } = this.validateVoucher({ dateIso: d.date_iso, description: payload.description ?? d.note, lines: payload.lines ?? [] });
       return this.tx(() => {
@@ -382,7 +383,9 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
             .map((r: any) => ({ accountCode: r.account_code, accountName: r.account_name, tafziliType: r.tafzili_type, tafziliId: r.tafzili_id,
               description: r.description, debitRials: Number(r.debit_rials), creditRials: Number(r.credit_rials) }));
       return { id: d.id, docType: d.doc_type, number: d.doc_number, dateIso: d.date_iso, status: d.status, statusFa: STATUS_FA[d.status] ?? d.status,
-        description: payload.description ?? d.note ?? '', totalRials: Number(d.total_rials), reversalOf: d.reversal_of, reversedBy: d.reversed_by, lines };
+        description: payload.description ?? d.note ?? '', totalRials: Number(d.total_rials), reversalOf: d.reversal_of, reversedBy: d.reversed_by,
+        entryNumber: this.one('SELECT en.number FROM entry_numbers en JOIN journal_entries je ON je.id=en.entry_id WHERE je.document_id=? ORDER BY je.id LIMIT 1', id)?.number ?? null,
+        lines };
     }
     listVouchers(filter: { status?: string; fromIso?: string; toIso?: string } = {}) {
       this.requirePerm('journal_docs', 'view');
@@ -395,12 +398,14 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
 
     // ---------- تراز در هر سطح ----------
     /** تراز دوستونی در سطح گروه (۱)، کل (۲) یا معین (۳)؛ جمع هر سطح دقیقاً برابر سطح دیگر است. */
-    trialBalanceByLevel(level: 1 | 2 | 3 = 3, fromIso = '0000-01-01', toIso = '9999-12-31', includeZero = false) {
+    trialBalanceByLevel(level: 1 | 2 | 3 = 3, fromIso = '0000-01-01', toIso = '9999-12-31', includeZero = false, excludeDocTypes: string[] = []) {
       this.requirePerm('accounting', 'view');
       if (![1, 2, 3].includes(Number(level))) throw new Error('سطح تراز نامعتبر است');
       const moein = this.all(`SELECT jl.account_code code, COALESCE(SUM(jl.debit_rials),0) d, COALESCE(SUM(jl.credit_rials),0) c
         FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id
-        WHERE je.date_iso>=? AND je.date_iso<=? GROUP BY jl.account_code`, fromIso, toIso);
+        WHERE je.date_iso>=? AND je.date_iso<=?
+          AND (je.document_id IS NULL OR je.document_id NOT IN (SELECT id FROM documents WHERE doc_type IN (SELECT value FROM json_each(?))))
+        GROUP BY jl.account_code`, fromIso, toIso, JSON.stringify(excludeDocTypes ?? []));
       const accounts = new Map<string, any>(this.all('SELECT code, name, level, parent_code, nature FROM accounts').map((a: any) => [a.code, a]));
       const up = (code: string): string => {
         let a = accounts.get(code);

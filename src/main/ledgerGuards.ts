@@ -15,6 +15,7 @@
  * تازه‌ای که بعداً اضافه می‌شوند خودبه‌خود قفل شوند (مگر صریحاً در فهرست مجاز بیایند).
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { fiscalGuardSql } from './fiscal';
 
 /** ستون‌هایی از سند نهایی که تغییرشان مجاز است (با قیدهای جدا در تریگر). */
 export const DOCUMENT_MUTABLE_COLUMNS = new Set([
@@ -25,7 +26,7 @@ export const DOCUMENT_MUTABLE_COLUMNS = new Set([
 export const LEDGER_GUARD_PREFIX = 'trg_guard_';
 export const LEDGER_LOCK_MESSAGE = 'قفل دفتر: سند ثبت‌شده و ردیف‌های حسابداری و انبار قابل ویرایش یا حذف نیستند';
 
-const APPEND_ONLY_TABLES = ['journal_entries', 'journal_lines', 'stock_movements', 'payments'];
+const APPEND_ONLY_TABLES = ['journal_entries', 'journal_lines', 'stock_movements', 'payments', 'entry_numbers'];
 
 function columns(db: DatabaseSync, table: string): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(r => String(r.name));
@@ -79,7 +80,11 @@ export function installLedgerGuards(db: DatabaseSync): void {
   BEGIN SELECT RAISE(ABORT, 'ثبت در دفتر فقط به حساب معین مجاز است؛ گروه و کل جمع‌کننده‌اند'); END;`);
 
   // ---- جدول‌های فقط‌افزودنی ----
+  // ---- سال مالی و قفل ماه (اگر جدول‌هایش ساخته شده باشد) ----
+  if (columns(db, 'fiscal_years').length) sql.push(fiscalGuardSql(LEDGER_GUARD_PREFIX));
+
   for (const t of APPEND_ONLY_TABLES) {
+    if (!columns(db, t).length) continue;
     sql.push(`
   CREATE TRIGGER ${LEDGER_GUARD_PREFIX}${t}_update BEFORE UPDATE ON ${t} BEGIN ${abort(t)} END;
   CREATE TRIGGER ${LEDGER_GUARD_PREFIX}${t}_delete BEFORE DELETE ON ${t} BEGIN ${abort(t)} END;`);

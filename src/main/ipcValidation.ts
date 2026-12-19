@@ -48,7 +48,9 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   createVoucherDraft: ['object'], updateVoucherDraft: ['id', 'object'], deleteVoucherDraft: ['id'],
   postVoucher: ['id'], postVoucherDirect: ['object'], makeVoucherPermanent: ['id'], makeVouchersPermanentUntil: ['string'],
   reverseVoucher: ['id', 'string', 'string'], getVoucher: ['id'], listVouchers: ['object'],
-  trialBalanceByLevel: ['number', 'string', 'string', 'boolean'],
+  trialBalanceByLevel: ['number', 'string', 'string', 'boolean', 'array'],
+  lockPeriod: ['id', 'number'], unlockPeriod: ['id', 'number', 'string'], fiscalCloseCheck: ['id'], closeFiscalYear: ['id'],
+  trialBalanceForYear: ['id', 'number', 'boolean'], journalEntryNumber: ['id'],
 };
 
 function isPlainData(value: unknown, depth: number): boolean {

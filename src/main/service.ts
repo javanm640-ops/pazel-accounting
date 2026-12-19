@@ -10,6 +10,7 @@ import { UsersMixin } from './service/users';
 import { BackupMixin } from './service/backup';
 import { ReportsMixin } from './service/reports';
 import { LedgerMixin } from './service/ledger';
+import { FiscalMixin } from './service/fiscal';
 
 export type { SyncFetch, SyncFetchResponse, SyncRunOptions } from './service/core';
 
@@ -19,11 +20,12 @@ export type { SyncFetch, SyncFetchResponse, SyncRunOptions } from './service/cor
  * کالا و دسته‌بندی products، خرید و فروش documents، چک cheques،
  * گزارش reports، همگام‌سازی سایت syncCatalog و siteOrders،
  * کاربران و مجوزها users، پشتیبان backup، یادداشت notes،
- * سرفصل حساب‌ها، حساب‌های پیش‌فرض، دستهٔ هزینه و سند دستی ledger.
+ * سرفصل حساب‌ها، حساب‌های پیش‌فرض، دستهٔ هزینه و سند دستی ledger،
+ * سال مالی، قفل ماه و بستن سال fiscal.
  */
-export class AccountingService extends LedgerMixin(ReportsMixin(BackupMixin(UsersMixin(PaymentsMixin(
+export class AccountingService extends FiscalMixin(LedgerMixin(ReportsMixin(BackupMixin(UsersMixin(PaymentsMixin(
   ChequesMixin(DocumentsMixin(ProductsMixin(NotesMixin(SiteOrdersMixin(
-    SyncCatalogMixin(ServiceCore))))))))))) {
+    SyncCatalogMixin(ServiceCore)))))))))))) {
   constructor(db: ConstructorParameters<typeof ServiceCore>[0], dbPath?: string) { super(db, dbPath); }
   static allocate(total: number, weights: number[]): number[] {
     return allocateMoney(total, weights);

@@ -10,6 +10,7 @@ import { backupInfo, ensureDailyBackup, eventBackup } from '../dataSafety';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../../shared/auth';
 import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../../shared/reminders';
 import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../../shared/siteSync';
+import { ensureFiscalYear, jalaliYearOf } from '../fiscal';
 import { isEncryptedSecret, openSecret, sealSecret, type SecretCodec } from '../secretStore';
 import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements } from '../../shared/siteSection';
 
@@ -149,6 +150,19 @@ export class ServiceCore {
     const r = this.one('SELECT account_code FROM account_defaults WHERE role=?', role);
     if (!r) throw new Error(`حساب پیش‌فرض «${role}» تعریف نشده است`);
     return String(r.account_code);
+  }
+  // ---------- سال مالی ----------
+  /** سال مالیِ تاریخ سند؛ اگر نباشد ساخته می‌شود (تا فروشگاه اول فروردین نخوابد)،
+   * مگر تاریخ قبل از پایان یک سال بستهٔ مالی باشد. قفل ماه و سال را خود دیتابیس هم چک می‌کند. */
+  ensureFiscalYearFor(dateIso: string): number {
+    const y = this.one('SELECT id, status FROM fiscal_years WHERE ? BETWEEN start_iso AND end_iso', dateIso);
+    if (y) {
+      if (y.status === 'closed') throw new Error('سال مالی این تاریخ بسته است؛ اصلاح فقط با سند تازه در سال باز (تعدیلات سنواتی)');
+      return Number(y.id);
+    }
+    if (this.one("SELECT 1 FROM fiscal_years WHERE status='closed' AND end_iso >= ?", dateIso))
+      throw new Error('تاریخ سند قبل از یک سال مالی بسته است');
+    return ensureFiscalYear(this.db, jalaliYearOf(dateIso));
   }
   // ---------- رازها: کلید سایت رمزشده با انبار امن سیستم‌عامل ----------
   secretCodec: SecretCodec | null = null;
