@@ -181,6 +181,36 @@ describe('چکاپ: رفتن به جای مشکل', () => {
     expect(level('cash_negative')).toBe('ok');
     expect(level('documents')).toBe('ok');
   });
+  it('عکس مهدی: برگشتی هست ولی صندوق صفر نشده؛ دکمهٔ اصلاح روی هشدار صندوق دیده می‌شود', () => {
+    const supplier = s.createSupplier({ name: 'تأمین‌کننده' });
+    const p = s.createProduct({ category: 'عمومی', name: 'کالا', unit: 'count', storePriceRials: 20_000_000, sitePriceRials: 20_000_000 });
+    const purchase = s.postPurchase({
+      supplierId: supplier, dateIso: '2026-12-18',
+      lines: [{ productId: p.id, qty: 1, unitPriceRials: 15_000_000 }],
+      payments: [{ method: 'cash', amountRials: 15_000_000 }],
+    } as any);
+    const reversal = s.reverseDocument(purchase, 'خرید تستی');
+    s.voidDocument(purchase, 'ابطال نهایی');
+    // برگشتیِ ناقصِ دادهٔ قدیمی: نقد به‌جای صندوق (۳) به حساب دیگری (۱) برگشته؛ صندوق ‎−۱٬۵۰۰٬۰۰۰ تومان می‌ماند.
+    dropGuards();
+    db.prepare(`UPDATE journal_lines SET tafzili_id=1 WHERE account_code='1010' AND tafzili_id=3
+      AND entry_id IN (SELECT id FROM journal_entries WHERE document_id=?)`).run(reversal);
+    const r = s.integrityCheck();
+    const cashCheck = r.checks.find((x: any) => x.key === 'cash_negative');
+    expect(cashCheck.level).toBe('warn');
+    expect(cashCheck.samples[0].balance).toBe(-15_000_000);
+    expect(cashCheck.samples[0].culprit.documentId).toBe(purchase);
+    expect(cashCheck.samples[0].autoFix).toMatchObject({ label: 'ثبت سند برگشتی ابطال', method: 'repairVoidedDocument', args: [purchase] });
+    expect(level('documents')).toBe('error');
+    const fix = (s as any).repairVoidedDocument(purchase);
+    expect(fix).not.toBe(reversal);
+    expect((s as any).repairVoidedDocument(purchase)).toBe(reversal); // تکرار اثر دوم ندارد
+    const cash = db.prepare(`SELECT COALESCE(SUM(jl.debit_rials-jl.credit_rials),0) balance FROM journal_lines jl
+      WHERE jl.account_code='1010' AND jl.tafzili_type='bank' AND jl.tafzili_id=3`).get() as any;
+    expect(Number(cash.balance)).toBe(0);
+    expect(level('cash_negative')).toBe('ok');
+    expect(level('documents')).toBe('ok');
+  });
   it('سند شروع مشکل فقط شروع منفی فعلی است، نه منفی قدیمی جبران‌شده', () => {
     const out1 = s.postVoucherDirect({ dateIso: '2026-12-01', description: 'خروج', lines: [{ accountCode: '6010', debitRials: 1000 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 1000 }] });
     s.reverseDocument(out1, 'برگشت', '2026-12-01');

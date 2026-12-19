@@ -71,7 +71,14 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
               AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.reversal_of=d.id) LIMIT 50`);
           const reversed = this.all(`SELECT d.id documentId, d.doc_type docType, 'برگشت‌خورده بدون سند برگشت' problem FROM documents d
             WHERE d.status='reversed' AND (d.reversed_by IS NULL OR NOT EXISTS (SELECT 1 FROM documents r WHERE r.id=d.reversed_by)) LIMIT 50`);
-          add('documents', 'سند و ردیف دفتر', [...noJournal, ...draftJournal, ...reversed], 'error', 'هر سند ثبت‌شده ردیف دفتر دارد و یادداشت‌ها ندارند', n => `${n} سند با وضعیت ناسازگار`);
+          const uncancelled = this.all(`SELECT id documentId, doc_type docType, date_iso dateIso,
+              'سند ابطال‌شده ولی اثرش در دفتر صفر نشده است' problem FROM documents
+            WHERE status IN ('void','reversed') AND doc_type NOT LIKE '%\_reversal' ESCAPE '\\' LIMIT 200`)
+            .filter((d: any) => this.voidedEffectUncancelled(d.documentId));
+          const seen = new Set(uncancelled.map((d: any) => d.documentId));
+          add('documents', 'سند و ردیف دفتر', [...noJournal, ...uncancelled,
+            ...draftJournal.filter((d: any) => !seen.has(d.documentId)),
+            ...reversed.filter((d: any) => !seen.has(d.documentId))], 'error', 'هر سند ثبت‌شده ردیف دفتر دارد و یادداشت‌ها ندارند', n => `${n} سند با وضعیت ناسازگار`);
         });
         safe('stock', 'انبار', () => {
           const neg = this.all(`SELECT p.id productId, p.name, SUM(sm.qty) qty FROM stock_movements sm JOIN products p ON p.id=sm.product_id
@@ -210,10 +217,8 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
     }
     /** سند ابطال‌شده‌ای که سند برگشتی ندارد و اثرش هنوز در دفتر است؛ اصلاح خودکارش ساخت همان برگشتی است. */
     voidedWithoutReversal(documentId: number | null): boolean {
-      if (!documentId) return false;
-      const d = this.one('SELECT status FROM documents WHERE id=?', documentId);
-      return !!d && ['void', 'reversed'].includes(d.status)
-        && !this.one('SELECT 1 FROM documents WHERE reversal_of=?', documentId);
+      // برگشتیِ ناقص هم اصلاح می‌خواهد؛ ملاک صفر نشدن اثر ابطال است، نه فقط نبودن برگشتی.
+      return this.voidedEffectUncancelled(documentId);
     }
     /** به هر نمونه مقصد کلیک (link)، توضیح اصلاح (fix)، سند شروع مشکل و در صورت امکان اصلاح خودکار امن (autoFix) می‌دهد. */
     decorateCheck(c: CheckResult) {

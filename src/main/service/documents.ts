@@ -406,6 +406,27 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
   }
   /** اصلاح سند ابطال‌شدهٔ قدیمی که سند برگشتی‌اش ساخته نشده و اثرش هنوز در دفتر مانده (مثلاً صندوق منفی).
    *  سند برگشتی جاافتاده را می‌سازد تا اثر سند صفر شود؛ اگر برگشتی هست همان را برمی‌گرداند (تکرار اثر دوم ندارد). */
+  /** اثر خالص سند ابطال‌شده و برگشتی‌هایش؛ صفر یعنی ابطال واقعاً اثر سند را خنثی کرده است.
+   *  برگشتیِ ناقص (مثلاً نقد صندوق به حساب دیگری برگشته) این‌جا دیده می‌شود، نه فقط نبودن برگشتی. */
+  voidedNetEffect(documentId: number) {
+    const ids = [documentId, ...this.all("SELECT id FROM documents WHERE reversal_of=? AND doc_type LIKE '%\\_reversal' ESCAPE '\\'", documentId).map((r: any) => Number(r.id))]; // برگشت از خرید/فروش برگشتی ابطال نیست
+    const revBy = this.one('SELECT reversed_by FROM documents WHERE id=?', documentId)?.reversed_by;
+    if (revBy && !ids.includes(Number(revBy))) ids.push(Number(revBy));
+    const ph = ids.map(() => '?').join(',');
+    const journal = this.all(`SELECT jl.account_code account, jl.tafzili_type tafziliType, jl.tafzili_id tafziliId,
+        SUM(jl.debit_rials-jl.credit_rials) net FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id
+      WHERE je.document_id IN (${ph}) GROUP BY 1,2,3 HAVING SUM(jl.debit_rials-jl.credit_rials)<>0`, ...ids);
+    const stock = this.all(`SELECT product_id productId, SUM(qty) qty, SUM(amount_rials) amount FROM stock_movements
+      WHERE document_id IN (${ph}) GROUP BY product_id HAVING SUM(qty)<>0 OR SUM(amount_rials)<>0`, ...ids);
+    return { journal, stock };
+  }
+  voidedEffectUncancelled(documentId: number | null): boolean {
+    if (!documentId) return false;
+    const d = this.one('SELECT status, doc_type FROM documents WHERE id=?', documentId);
+    if (!d || !['void', 'reversed'].includes(d.status) || String(d.doc_type).endsWith('_reversal')) return false;
+    const net = this.voidedNetEffect(documentId);
+    return net.journal.length > 0 || net.stock.length > 0;
+  }
   repairVoidedDocument(documentId: number): number {
     const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
     if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
@@ -413,13 +434,33 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
     return this.tx(() => {
       const orig = this.one('SELECT * FROM documents WHERE id=?', documentId);
       if (!orig) throw new Error('document not found');
-      const existing = this.one('SELECT id FROM documents WHERE reversal_of=? ORDER BY id LIMIT 1', orig.id)
-        ?? (orig.reversed_by ? this.one('SELECT id FROM documents WHERE id=?', orig.reversed_by) : null);
-      if (existing) return Number(existing.id);
       if (!['void', 'reversed'].includes(orig.status)) throw new Error('فقط سند ابطال‌شدهٔ بدون سند برگشتی اصلاح می‌شود');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
-      const docId = this.createReversalDocument(orig, today(), orig.void_reason ?? 'اصلاح ابطال بدون سند برگشتی');
-      this.audit(this.actor(), 'reverse', 'document', orig.id, 'reversed_by', null, docId);
+      const existing = this.one("SELECT id FROM documents WHERE reversal_of=? AND doc_type LIKE '%\\_reversal' ESCAPE '\\' ORDER BY id LIMIT 1", orig.id)
+        ?? (orig.reversed_by ? this.one('SELECT id FROM documents WHERE id=?', orig.reversed_by) : null);
+      if (!existing) {
+        const docId = this.createReversalDocument(orig, today(), orig.void_reason ?? 'اصلاح ابطال بدون سند برگشتی');
+        this.audit(this.actor(), 'reverse', 'document', orig.id, 'reversed_by', null, docId);
+        return docId;
+      }
+      const net = this.voidedNetEffect(orig.id);
+      if (!net.journal.length && !net.stock.length) return Number(existing.id); // ابطال کامل است؛ تکرار اثر دوم ندارد
+      // برگشتی هست ولی اثر ابطال صفر نشده (دادهٔ قدیمی/ناقص): فقط ماندهٔ خالص را برعکس کن.
+      const docId = this.insertDocument(orig.doc_type + '_reversal', today(), orig.party_type, orig.party_id,
+        { gross: orig.gross_rials, discountAmount: orig.discount_amount_rials, shipping: orig.shipping_rials, freight: orig.freight_rials, total: orig.total_rials },
+        orig.id, 'اصلاح ابطال ناقص: صفر کردن اثر باقی‌ماندهٔ سند');
+      for (const m of net.stock) {
+        const ol = this.one('SELECT * FROM document_lines WHERE document_id=? AND product_id=? ORDER BY id LIMIT 1', orig.id, m.productId);
+        const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials) VALUES (?,?,?,?,?,0,?,?)',
+          docId, m.productId, Math.abs(Number(m.qty)), ol?.unit_price_rials ?? 0, Math.abs(Number(m.amount)), Math.abs(Number(m.amount)), Math.abs(Number(m.amount)));
+        this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
+          m.productId, docId, lineId, -Number(m.qty), Number(m.qty) ? Math.round(Math.abs(Number(m.amount)) * COST_SCALE / Math.abs(Number(m.qty))) : 0, -Number(m.amount), 'reversal');
+      }
+      if (net.journal.length) this.journal(docId, today(), 'اصلاح ابطال ناقص سند ' + orig.id,
+        net.journal.map((l: any) => ({ account: l.account, tafziliType: l.tafziliType, tafziliId: l.tafziliId,
+          debit: Number(l.net) < 0 ? -Number(l.net) : 0, credit: Number(l.net) > 0 ? Number(l.net) : 0 })));
+      this.db.prepare('UPDATE documents SET reversed_by=? WHERE id=?').run(docId, orig.id);
+      this.audit(this.actor(), 'reverse', 'document', orig.id, 'reversed_by', Number(existing.id), docId);
       return docId;
     });
   }
