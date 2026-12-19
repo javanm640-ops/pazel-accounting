@@ -41,6 +41,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
   const tabs: [string, string][] = [
     ['accounts', 'سرفصل حساب‌ها'], ['vouchers', 'سند دستی'], ['trial', 'تراز سطحی'],
     ['defaults', 'حساب‌های پیش‌فرض'], ['expenses', 'دسته‌های هزینه'], ['persons', 'اشخاص تفصیلی'],
+    ['fiscal', 'سال مالی'],
   ];
   return (
     <div>
@@ -54,6 +55,7 @@ export function LedgerStandardPage({ s, intent }: { s: Store; intent?: { type: s
       {tab === 'defaults' && <DefaultsTab s={s} />}
       {tab === 'expenses' && <ExpensesTab s={s} />}
       {tab === 'persons' && <PersonsTab s={s} />}
+      {tab === 'fiscal' && <FiscalTab s={s} />}
     </div>
   );
 }
@@ -292,7 +294,8 @@ function VouchersTab({ s }: { s: Store }) {
           <button key={k} className={`btn ${status === k ? 'primary' : 'ghost'}`} onClick={() => setStatus(k)}>{label}</button>))}
       </div>
       <DataTable rows={asArray(data)} emptyText="سند دستی ثبت نشده است" cols={[
-        { key: 'num', title: 'شماره', render: v => faNum(v.number) },
+        { key: 'num', title: 'شماره سند', render: v => faNum(v.number) },
+        { key: 'entry', title: 'شماره سند حسابداری', render: v => v.entryNumber ? faNum(v.entryNumber) : '—' },
         { key: 'date', title: 'تاریخ', render: v => toShamsi(v.dateIso) },
         { key: 'desc', title: 'شرح', render: v => v.description || '—' },
         { key: 'total', title: 'مبلغ', className: 'num-cell', render: v => faMoney(v.totalRials) },
@@ -321,6 +324,7 @@ function VouchersTab({ s }: { s: Store }) {
           <span className="chip">تاریخ: {toShamsi(detail.dateIso)}</span>
           <span className="chip">شرح: {detail.description || '—'}</span>
           <span className="chip">مبلغ کل: {faMoney(detail.totalRials)}</span>
+          <span className="chip">شماره سند حسابداری: {detail.entryNumber ? faNum(detail.entryNumber) : '—'}</span>
         </div>
         <DataTable rows={asArray(detail.lines).map((l: any, i: number) => ({ ...l, id: i }))} cols={[
           { key: 'acc', title: 'حساب', render: l => `${l.accountCode} — ${l.accountName ?? ''}` },
@@ -429,6 +433,26 @@ function VoucherForm({ s, voucher, onClose, onDone }: any) {
   );
 }
 
+/* ---------- جدول تراز (مشترک تراز سطحی و تراز سال مالی) ---------- */
+function TrialTable({ rows, totals }: { rows: any[]; totals: any }) {
+  return (<>
+    <DataTable rows={rows.map((r: any) => ({ ...r, id: r.code }))} emptyText="در این دوره گردشی نیست" cols={[
+      { key: 'code', title: 'کد', render: r => r.code },
+      { key: 'name', title: 'حساب', render: r => r.name },
+      { key: 'd', title: 'گردش بدهکار', className: 'num-cell', render: r => r.debit ? faMoney(r.debit) : '—' },
+      { key: 'c', title: 'گردش بستانکار', className: 'num-cell', render: r => r.credit ? faMoney(r.credit) : '—' },
+      { key: 'bd', title: 'مانده بدهکار', className: 'num-cell', render: r => r.balanceDebit ? <strong>{faMoney(r.balanceDebit)}</strong> : '—' },
+      { key: 'bc', title: 'مانده بستانکار', className: 'num-cell', render: r => r.balanceCredit ? <strong>{faMoney(r.balanceCredit)}</strong> : '—' },
+    ]} />
+    {rows.length > 0 && <div className="row" style={{ marginTop: 12 }}>
+      <span className="chip">جمع گردش بدهکار: {faMoney(totals.debit ?? 0)}</span>
+      <span className="chip">جمع گردش بستانکار: {faMoney(totals.credit ?? 0)}</span>
+      <span className={`badge ${totals.balanceDebit === totals.balanceCredit ? 'ok' : 'bad'}`}>
+        مانده‌ها {totals.balanceDebit === totals.balanceCredit ? 'تراز است ✓' : 'تراز نیست!'}</span>
+    </div>}
+  </>);
+}
+
 /* ---------- تراز سطحی ---------- */
 function TrialTab({ s }: { s: Store }) {
   const [level, setLevel] = useState(3);
@@ -450,20 +474,189 @@ function TrialTab({ s }: { s: Store }) {
         <label className="row" style={{ alignItems: 'center' }}>
           <input type="checkbox" checked={includeZero} onChange={e => setIncludeZero(e.target.checked)} /> حساب‌های بدون گردش هم بیایند</label>
       </div>
-      <DataTable rows={rows.map((r: any) => ({ ...r, id: r.code }))} emptyText="در این دوره گردشی نیست" cols={[
-        { key: 'code', title: 'کد', render: r => r.code },
-        { key: 'name', title: 'حساب', render: r => r.name },
-        { key: 'd', title: 'گردش بدهکار', className: 'num-cell', render: r => r.debit ? faMoney(r.debit) : '—' },
-        { key: 'c', title: 'گردش بستانکار', className: 'num-cell', render: r => r.credit ? faMoney(r.credit) : '—' },
-        { key: 'bd', title: 'مانده بدهکار', className: 'num-cell', render: r => r.balanceDebit ? <strong>{faMoney(r.balanceDebit)}</strong> : '—' },
-        { key: 'bc', title: 'مانده بستانکار', className: 'num-cell', render: r => r.balanceCredit ? <strong>{faMoney(r.balanceCredit)}</strong> : '—' },
-      ]} />
-      {rows.length > 0 && <div className="row" style={{ marginTop: 12 }}>
-        <span className="chip">جمع گردش بدهکار: {faMoney(totals.debit ?? 0)}</span>
-        <span className="chip">جمع گردش بستانکار: {faMoney(totals.credit ?? 0)}</span>
-        <span className={`badge ${totals.balanceDebit === totals.balanceCredit ? 'ok' : 'bad'}`}>
-          مانده‌ها {totals.balanceDebit === totals.balanceCredit ? 'تراز است ✓' : 'تراز نیست!'}</span>
-      </div>}
+      <TrialTable rows={rows} totals={totals} />
     </Card>
+  );
+}
+
+/* ---------- سال مالی: قفل ماه، بستن سال، تراز سالانه (مرحلهٔ ۲) ---------- */
+const faDigits = (v: string) => v.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[^0-9]/g, '');
+
+function FiscalTab({ s }: { s: Store }) {
+  const can = usePerms(s);
+  const canLock = can('sensitive', 'lock_period');
+  const canClose = can('sensitive', 'close_fiscal_year');
+  const { data, err, reload } = useLoad<any[]>(() => api().listFiscalYears());
+  const years = asArray(data);
+  const [yearId, setYearId] = useState<number | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const [level, setLevel] = useState(3);
+  const [includeClosing, setIncludeClosing] = useState(false);
+  const [lockTarget, setLockTarget] = useState<any>(null);
+  const [unlockTarget, setUnlockTarget] = useState<any>(null);
+  const [unlockReason, setUnlockReason] = useState('');
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeTyped, setCloseTyped] = useState('');
+  const [openNextConfirm, setOpenNextConfirm] = useState(false);
+  const [closeResult, setCloseResult] = useState<any>(null);
+
+  useEffect(() => {
+    if (yearId === null && years.length) {
+      const open = years.filter((y: any) => y.status === 'open');
+      setYearId((open[open.length - 1] ?? years[years.length - 1]).id);
+    }
+  }, [years, yearId]);
+  const year = years.find((y: any) => y.id === yearId) ?? null;
+
+  const { data: check, err: checkErr } = useLoad<any>(
+    () => yearId ? api().fiscalCloseCheck(yearId) : Promise.resolve(null), [yearId, nonce]);
+  const { data: trial, err: trialErr } = useLoad<any>(
+    () => yearId ? api().trialBalanceForYear(yearId, level, includeClosing) : Promise.resolve(null),
+    [yearId, level, includeClosing, nonce]);
+
+  // ماه‌ها به ترتیب قفل می‌شوند و فقط آخرین ماه قفل‌شده باز می‌شود (قاعدهٔ بک‌اند)
+  const allPeriods = years.flatMap((y: any) => asArray(y.periods).map((p: any) => ({ ...p, yearId: y.id, yearStatus: y.status })));
+  const firstOpen = allPeriods.find((p: any) => p.status === 'open');
+  const locked = allPeriods.filter((p: any) => p.status === 'locked');
+  const lastLocked = locked[locked.length - 1];
+
+  const refresh = () => { reload(); setNonce(n => n + 1); void s.refresh(); };
+  const doLock = async () => {
+    const r = await s.act(() => api().lockPeriod(lockTarget.yearId, lockTarget.month),
+      `ماه ${lockTarget.name} قفل شد و سندهای دستی موقتش دائم شدند`);
+    if (r !== undefined) refresh();
+  };
+  const doUnlock = async () => {
+    const r = await s.act(() => api().unlockPeriod(unlockTarget.yearId, unlockTarget.month, unlockReason.trim()),
+      `ماه ${unlockTarget.name} باز شد`);
+    if (r !== undefined) { setUnlockTarget(null); setUnlockReason(''); refresh(); }
+  };
+  const doClose = async () => {
+    const r = await s.act(() => api().closeFiscalYear(year.id), `سال مالی ${year.title} بسته شد و سال بعد باز شد`);
+    if (r !== undefined) { setCloseOpen(false); setCloseTyped(''); setCloseResult(r); refresh(); }
+  };
+  const doOpenNext = async () => {
+    const r = await s.act(() => api().openNextFiscalYear(), 'سال مالی بعد باز شد');
+    if (r !== undefined) refresh();
+  };
+
+  if (!years.length) return <Card title="سال مالی" icon="calendar"><ErrBox err={err} /><Empty text="سال مالی بارگذاری نشد" /></Card>;
+  return (
+    <div className="grid" style={{ gap: 14 }}>
+      <Card title="سال‌های مالی" icon="calendar" action={canClose &&
+        <button className="btn ghost" onClick={() => setOpenNextConfirm(true)}>باز کردن سال بعد</button>}>
+        <ErrBox err={err} />
+        <div className="row" style={{ marginBottom: 10 }}>
+          {years.map((y: any) => (
+            <button key={y.id} className={`btn ${y.id === yearId ? 'primary' : 'ghost'}`} onClick={() => setYearId(y.id)}>
+              سال {y.title} <Badge kind={y.status === 'closed' ? 'final' : 'ok'}>{y.statusFa}</Badge>
+            </button>))}
+        </div>
+        {year && <p className="muted" style={{ margin: 0 }}>
+          {toShamsi(year.startIso)} تا {toShamsi(year.endIso)} — شمارهٔ سند حسابداری هر سال از ۱ شروع می‌شود و در فهرست سند دستی دیده می‌شود.
+          {year.status === 'closed' && ' این سال بسته است و دیگر باز نمی‌شود؛ اصلاح با سند تعدیلات سنواتی در سال جاری انجام می‌شود.'}
+        </p>}
+        {closeResult && <div className="alert-strip" role="status" style={{ marginTop: 12 }}>
+          <Icon name="check" size={17} />
+          سال {closeResult.title} بسته شد؛ نتیجهٔ سال: {closeResult.netResultRials >= 0 ? 'سود' : 'زیان'} {faMoney(Math.abs(closeResult.netResultRials))}.
+          سندهای اختتامیه و افتتاحیهٔ سال بعد به‌صورت دائم ثبت شدند.
+        </div>}
+      </Card>
+
+      {year && <Card title={`ماه‌های سال ${year.title}`} icon="shield">
+        <p className="muted" style={{ marginTop: 0 }}>
+          ماه‌ها به ترتیب قفل می‌شوند؛ با قفل ماه، سندهای دستی موقت آن ماه دائم می‌شوند و دیگر هیچ سندی در آن ماه ثبت نمی‌شود.
+          فقط آخرین ماه قفل‌شده و با دلیل باز می‌شود.
+        </p>
+        <DataTable rows={asArray(year.periods).map((p: any) => ({ ...p, id: p.month }))} emptyText="دوره‌ای نیست" cols={[
+          { key: 'name', title: 'ماه', render: p => p.name },
+          { key: 'range', title: 'بازه', render: p => `${toShamsi(p.startIso)} تا ${toShamsi(p.endIso)}` },
+          { key: 'status', title: 'وضعیت', render: p => <Badge kind={p.status === 'locked' ? 'final' : 'ok'}>{p.statusFa}</Badge> },
+          { key: 'drafts', title: 'پیش‌نویس باز', render: p => p.draftCount
+            ? <Badge kind="warn">{faNum(p.draftCount)} پیش‌نویس</Badge> : '—' },
+          { key: 'ops', title: '', render: p => {
+            const isFirstOpen = firstOpen && firstOpen.yearId === year.id && firstOpen.month === p.month;
+            const isLastLocked = lastLocked && lastLocked.yearId === year.id && lastLocked.month === p.month;
+            if (!canLock || year.status !== 'open') return null;
+            if (p.status === 'open') return (
+              <button className="btn ghost" disabled={!isFirstOpen || p.draftCount > 0}
+                title={p.draftCount > 0 ? 'اول تکلیف پیش‌نویس‌های باز این ماه را روشن کنید'
+                  : !isFirstOpen ? 'ماه‌ها به ترتیب قفل می‌شوند' : `قفل کردن ${p.name}`}
+                onClick={() => setLockTarget({ ...p, yearId: year.id })}>قفل کن</button>);
+            return (
+              <button className="btn ghost" disabled={!isLastLocked}
+                title={isLastLocked ? `باز کردن ${p.name} با دلیل` : 'فقط آخرین ماه قفل‌شده باز می‌شود'}
+                onClick={() => setUnlockTarget({ ...p, yearId: year.id })}>باز کن</button>);
+          } },
+        ]} />
+      </Card>}
+
+      {year && year.status === 'open' && <Card title={`بستن سال مالی ${year.title}`} icon="alert">
+        <ErrBox err={checkErr} />
+        {check?.ok
+          ? <p style={{ marginTop: 0 }}><span className="badge ok">شرط‌های بستن سال کامل است ✓</span></p>
+          : <ul style={{ marginTop: 0, paddingInlineStart: 20 }}>
+              {asArray(check?.problems).map((p: string, i: number) => <li key={i}>{p}</li>)}
+            </ul>}
+        <p className="muted">
+          با بستن سال، سود و زیان به سود انباشته منتقل و سند اختتامیه و افتتاحیهٔ سال بعد به‌صورت دائم ثبت می‌شود.
+          قبلش پشتیبان خودکار گرفته می‌شود.
+        </p>
+        {canClose
+          ? <button className="btn primary" disabled={!check?.ok}
+              title={check?.ok ? '' : 'اول شرط‌های بالا کامل شود'}
+              onClick={() => setCloseOpen(true)}>بستن سال {year.title}…</button>
+          : <span className="muted">مجوز حساس «بستن سال مالی» را ندارید.</span>}
+      </Card>}
+
+      {year && <Card title={`تراز سال مالی ${year.title}`} icon="chart">
+        <ErrBox err={trialErr} />
+        <div className="row" style={{ marginBottom: 12 }}>
+          {[[1, 'گروه'], [2, 'کل'], [3, 'معین']].map(([k, label]) => (
+            <button key={k} className={`btn ${level === k ? 'primary' : 'ghost'}`} onClick={() => setLevel(k as number)}>سطح {label}</button>))}
+          <label className="row" style={{ alignItems: 'center' }}>
+            <input type="checkbox" checked={includeClosing} onChange={e => setIncludeClosing(e.target.checked)} />
+            سندهای بستن سال هم بیایند</label>
+          {!includeClosing && <span className="muted">بدون سندهای بستن، گردش واقعی سال دیده می‌شود.</span>}
+        </div>
+        <TrialTable rows={asArray(trial?.rows)} totals={trial?.totals ?? {}} />
+      </Card>}
+
+      {lockTarget && <Confirm
+        text={`⚠️ ماه ${lockTarget.name} قفل شود؟ سندهای دستی موقت این ماه دائم می‌شوند و دیگر هیچ سندی با تاریخ این ماه ثبت نمی‌شود. باز کردنش فقط اگر آخرین ماه قفل‌شده باشد و با دلیل ممکن است.`}
+        onClose={() => setLockTarget(null)} onYes={() => void doLock()} />}
+      {unlockTarget && <Modal title={`باز کردن ماه ${unlockTarget.name}`} onClose={() => setUnlockTarget(null)}>
+        <div className="grid" style={{ gap: 12 }}>
+          <p style={{ margin: 0 }}>دلیل باز کردن ماه در لاگ تغییرات ثبت می‌شود. سندهایی که با قفل ماه دائم شده‌اند دائم می‌مانند.</p>
+          <Field label="دلیل باز کردن *">
+            <input className="input" autoFocus value={unlockReason} placeholder="مثلاً اصلاح سند اجاره"
+              onChange={e => setUnlockReason(e.target.value)} /></Field>
+          <div className="row end">
+            <button className="btn ghost" onClick={() => setUnlockTarget(null)}>انصراف</button>
+            <button className="btn primary" disabled={!unlockReason.trim()} onClick={() => void doUnlock()}>ماه را باز کن</button>
+          </div>
+        </div>
+      </Modal>}
+      {openNextConfirm && <Confirm
+        text="سال مالی بعد از همین حالا باز شود؟ معمولاً با اولین سند سال بعد خودش ساخته می‌شود؛ باز کردن زودهنگام فقط برای ثبت سند افتتاحیه یا برنامه‌ریزی لازم است."
+        onClose={() => setOpenNextConfirm(false)} onYes={() => void doOpenNext()} />}
+      {closeOpen && year && <Modal title={`⚠️ بستن سال مالی ${year.title}`} onClose={() => setCloseOpen(false)}>
+        <div className="grid" style={{ gap: 12 }}>
+          <p style={{ margin: 0 }}>
+            این کار <strong>برگشت ندارد</strong>: سال {year.title} بسته می‌شود و دیگر هیچ سندی در آن ثبت یا اصلاح نمی‌شود.
+            سود و زیان سال به سود انباشته منتقل، سند اختتامیه و افتتاحیهٔ سال بعد دائم ثبت و قبل از شروع پشتیبان خودکار گرفته می‌شود.
+            اگر بعداً اشتباهی در این سال پیدا شد، اصلاحش فقط با سند تعدیلات سنواتی در سال جاری است.
+          </p>
+          <Field label={`برای تأیید، عدد سال را بنویسید: ${faNum(year.jy)}`}>
+            <input className="input num" autoFocus value={closeTyped} inputMode="numeric"
+              onChange={e => setCloseTyped(e.target.value)} /></Field>
+          <div className="row end">
+            <button className="btn ghost" onClick={() => setCloseOpen(false)}>انصراف</button>
+            <button className="btn primary" disabled={faDigits(closeTyped) !== String(year.jy)}
+              onClick={() => void doClose()}>سال {year.title} را ببند</button>
+          </div>
+        </div>
+      </Modal>}
+    </div>
   );
 }

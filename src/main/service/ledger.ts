@@ -389,11 +389,14 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
     }
     listVouchers(filter: { status?: string; fromIso?: string; toIso?: string } = {}) {
       this.requirePerm('journal_docs', 'view');
-      return this.all(`SELECT id, doc_type, doc_number, date_iso, status, total_rials, note, reversal_of, reversed_by FROM documents
-        WHERE doc_type IN ('voucher','voucher_reversal') AND (? IS NULL OR status=?) AND date_iso>=? AND date_iso<=? ORDER BY date_iso DESC, id DESC`,
+      return this.all(`SELECT d.id, d.doc_type, d.doc_number, d.date_iso, d.status, d.total_rials, d.note, d.reversal_of, d.reversed_by,
+          (SELECT en.number FROM entry_numbers en JOIN journal_entries je ON je.id=en.entry_id WHERE je.document_id=d.id ORDER BY je.id LIMIT 1) entry_number
+        FROM documents d
+        WHERE d.doc_type IN ('voucher','voucher_reversal') AND (? IS NULL OR d.status=?) AND d.date_iso>=? AND d.date_iso<=? ORDER BY d.date_iso DESC, d.id DESC`,
         filter.status ?? null, filter.status ?? null, filter.fromIso ?? '0000-01-01', filter.toIso ?? '9999-12-31')
         .map((r: any) => ({ id: r.id, docType: r.doc_type, number: r.doc_number, dateIso: r.date_iso, status: r.status, statusFa: STATUS_FA[r.status] ?? r.status,
-          totalRials: Number(r.total_rials), description: r.note ?? '', reversalOf: r.reversal_of, reversedBy: r.reversed_by }));
+          totalRials: Number(r.total_rials), description: r.note ?? '', reversalOf: r.reversal_of, reversedBy: r.reversed_by,
+          entryNumber: r.entry_number ?? null }));
     }
 
     // ---------- تراز در هر سطح ----------

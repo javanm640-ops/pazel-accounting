@@ -99,6 +99,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'حساب‌های پیش‌فرض', page: 'ledger-std', intent: 'ledger:defaults' },
       { label: 'دسته‌های هزینه', page: 'ledger-std', intent: 'ledger:expenses' },
       { label: 'اشخاص تفصیلی', page: 'ledger-std', intent: 'ledger:persons' },
+      { label: 'سال مالی', page: 'ledger-std', intent: 'ledger:fiscal', tone: 'warn' },
       { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
       { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },

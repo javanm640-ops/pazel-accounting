@@ -10,7 +10,7 @@ const LIST_METHODS = new Set([
   'findProducts', 'listUnits', 'listProductUnits', 'listPriceSuggestions', 'unallocatedPayments', 'unsettledInvoices',
   'agingReport', 'listBanks', 'listChequeBooks', 'listChequeLeaves', 'chequeEvents', 'chequeMonthlyCommitments',
   'purchaseReport', 'priceHistory', 'reorderSuggestions', 'discrepancyReport', 'documentsList',
-  'supplierBalances', 'staleProducts', 'listAccounts', 'getAccountDefaults', 'listExpenseCategories', 'listTafziliPersons', 'listVouchers', 'salesPeriodReport', 'profitReport', 'cashflowMonthly', 'voidedDocuments',
+  'supplierBalances', 'staleProducts', 'listAccounts', 'getAccountDefaults', 'listExpenseCategories', 'listTafziliPersons', 'listVouchers', 'listFiscalYears', 'salesPeriodReport', 'profitReport', 'cashflowMonthly', 'voidedDocuments',
 ]);
 export const api = () => {
   if (!window.api) throw new Error('این رابط باید داخل برنامهٔ Electron اجرا شود');
