@@ -696,6 +696,38 @@ html[data-theme="dark"] .note-row{background:rgba(255,255,255,.05)}
 .note-main{flex:1;min-width:0}
 .note-overdue-text{color:#c0271b;font-weight:800}
 .btn.ghost.danger{color:#c0271b}
+/* تقویم شمسی مدرن انتخاب روز یادآوری */
+.remind-cal{display:grid;gap:12px}
+.remind-cal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:12px 14px;border-radius:16px;color:#fff;
+  background:linear-gradient(120deg,var(--green-dark,#064E45),var(--green,#087F65),var(--green-light,#10A982))}
+.remind-cal-title{display:flex;align-items:center;gap:10px;font-size:19px}
+.remind-cal-today{color:#fff;border-color:rgba(255,255,255,.45);padding:4px 12px}
+.remind-cal-nav{width:38px;height:38px;border-radius:12px;font-size:24px;line-height:1;color:#fff;
+  background:rgba(255,255,255,.16);border:0;cursor:pointer}
+.remind-cal-nav:hover{background:rgba(255,255,255,.30)}
+.remind-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}
+.remind-cal-week{color:var(--muted);font-size:12.5px;font-weight:800}
+.remind-cal-week .friday{color:var(--red,#c0271b)}
+.remind-cal-day{position:relative;border:0;background:rgba(8,127,101,.06);border-radius:14px;
+  min-height:52px;padding:6px 0 4px;cursor:pointer;font:inherit;font-size:17px;font-weight:700;color:var(--ink);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:background .12s,transform .12s}
+.remind-cal-day small{font-size:10px;font-weight:800;color:var(--green,#087F65)}
+.remind-cal-day:hover:not(:disabled){background:rgba(16,169,130,.20);transform:translateY(-1px)}
+.remind-cal-day.today{outline:2px solid var(--green-light,#10A982);outline-offset:-2px}
+.remind-cal-day.selected{background:linear-gradient(135deg,var(--green-light,#10A982),var(--green,#087F65));
+  color:#fff;box-shadow:0 6px 16px rgba(8,127,101,.35)}
+.remind-cal-day.selected small{color:#dff7ee}
+.remind-cal-day.friday{color:var(--red,#c0271b)}
+.remind-cal-day.selected.friday{color:#fff}
+.remind-cal-day:disabled{opacity:.32;cursor:not-allowed}
+html[data-theme="dark"] .remind-cal-day{background:rgba(255,255,255,.06)}
+.remind-cal-time{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.remind-cal-time-label{display:inline-flex;align-items:center;gap:6px;font-weight:800}
+.remind-cal-chips{flex-wrap:wrap}
+.remind-cal-summary{padding:10px 14px;border-radius:13px;text-align:center;font-size:15.5px;
+  background:rgba(16,169,130,.12);border:1px solid rgba(16,169,130,.35)}
+.remind-cal-summary.past{background:rgba(192,39,27,.08);border-color:rgba(192,39,27,.35);color:#c0271b;font-weight:700}
 /* نشان تعداد سفارش تازهٔ سایت: روی بخش «سایت»، زیرمنوی سفارش‌ها و میان‌بر بالا */
 .nav-count-badge{flex:0 0 auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:grid;place-items:center;
   background:var(--danger);color:#fff;font-size:11px;font-weight:800;box-shadow:0 3px 9px rgba(192,57,43,.45)}

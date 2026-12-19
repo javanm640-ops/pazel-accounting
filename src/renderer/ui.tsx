@@ -76,12 +76,21 @@ export function Field({ label, children }: any) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
+const modalStack: symbol[] = [];
 export function Modal({ title, onClose, children, wide }: any) {
-  // Esc همیشه پنجره را می‌بندد تا هیچ پنجره‌ای گیر نکند.
+  // Esc فقط پنجرهٔ رویی را می‌بندد (مثلاً تقویم روی پنجرهٔ یادداشت) تا هیچ پنجره‌ای گیر نکند.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const id = Symbol('modal');
+    modalStack.push(id);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) { e.stopPropagation(); onClose(); }
+    };
     document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const i = modalStack.indexOf(id);
+      if (i >= 0) modalStack.splice(i, 1);
+    };
   }, [onClose]);
   // پورتال به بدنهٔ سند: پنجره داخل کارت شیشه‌ای (backdrop-filter) گیر نمی‌کند و همیشه کل صفحه را می‌پوشاند.
   return createPortal(

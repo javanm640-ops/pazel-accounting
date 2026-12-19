@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { openDb } from '../src/main/db';
 import { AccountingService } from '../src/main/service';
-import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../src/shared/reminders';
+import { dueAlarms, overdueCount, reminderMsFromIsoTime, snoozeUntilMs, sortNotes } from '../src/shared/reminders';
 
 const NOW = new Date('2026-12-19T12:00:00').getTime();
 
@@ -79,5 +79,23 @@ describe('notes in DB (service)', () => {
     expect(notes).toContain('playAlarmSound');
     expect(notes).toContain('ShamsiDatePicker');
     expect(notes).toContain('۱۰ دقیقه بعد');
+  });
+  it('calendar day picker replaces the one-hour button in dashboard and notes modal', () => {
+    const dash = readFileSync('src/renderer/pages/Dashboard.tsx', 'utf8');
+    const notes = readFileSync('src/renderer/pages/Notes.tsx', 'utf8');
+    const cal = readFileSync('src/renderer/ReminderCalendar.tsx', 'utf8');
+    expect(dash).not.toContain('یک ساعت دیگر');
+    expect(notes).not.toContain('یک ساعت دیگر');
+    expect(dash).toContain('ReminderCalendarPicker');
+    expect(notes).toContain('ReminderCalendarPicker');
+    expect(dash).toContain('انتخاب روز');
+    expect(notes).toContain('انتخاب روز');
+    expect(cal).toContain('jalaliCalendarGrid');
+    expect(cal).toContain('تأیید این روز');
+    // روز انتخابی + ساعت، دقیقاً همان زمان محلی را می‌سازد و ورودی خراب رد می‌شود.
+    expect(reminderMsFromIsoTime('2026-12-25', '09:30'))
+      .toBe(new Date(2026, 11, 25, 9, 30, 0, 0).getTime());
+    expect(reminderMsFromIsoTime('2026-12-25', '25:00')).toBeNull();
+    expect(reminderMsFromIsoTime('', '09:00')).toBeNull();
   });
 });

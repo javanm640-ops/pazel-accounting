@@ -24,6 +24,15 @@ export const dueAlarms = (notes: NoteLike[], nowMs: number): NoteLike[] =>
     const t = effectiveRemindMs(n);
     return isOverdue(n, nowMs) && t !== null && (n.lastAlarmedAtMs ?? 0) < t;
   }).sort((a, b) => (effectiveRemindMs(a) ?? 0) - (effectiveRemindMs(b) ?? 0));
+/** زمان یادآوری از روز انتخابی تقویم شمسی (ISO میلادی) + ساعت «HH:MM» به وقت محلی. */
+export function reminderMsFromIsoTime(iso: string, time: string): number | null {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+  const tm = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+  if (!dm || !tm) return null;
+  const hh = Number(tm[1]), mm = Number(tm[2]);
+  if (hh > 23 || mm > 59) return null;
+  return new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), hh, mm, 0, 0).getTime();
+}
 /** تعویق: از همین حالا به اندازهٔ دقیقه‌های خواسته‌شده جلو می‌افتد. */
 export const snoozeUntilMs = (nowMs: number, minutes: number): number =>
   nowMs + Math.max(1, Math.round(minutes)) * 60000;

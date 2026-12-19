@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, faNum } from '../api';
 import { Icon, Modal } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
+import { ReminderCalendarPicker, shamsiDayLabel } from '../ReminderCalendar';
 import { formatJalaliInput, JALALI_MONTHS, JALALI_WEEKDAYS, jalaliParts, jalaliWeekday } from '../../shared/jalali';
 import { effectiveRemindMs, isOverdue } from '../../shared/reminders';
 
@@ -49,6 +50,7 @@ export function NotesShortcut({ toast }: { toast: (m: string, k?: 'ok' | 'err') 
   const [dateIso, setDateIso] = useState('');
   const [time, setTime] = useState('09:00');
   const [withAlarm, setWithAlarm] = useState(true);
+  const [calOpen, setCalOpen] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -71,10 +73,9 @@ export function NotesShortcut({ toast }: { toast: (m: string, k?: 'ok' | 'err') 
   }, [reload]);
   useEffect(() => { if (open) { void reload(); requestAnimationFrame(() => titleRef.current?.focus()); } }, [open, reload]);
 
-  const quickSet = (kind: 'hour' | 'tomorrow' | 'evening') => {
+  const quickSet = (kind: 'tomorrow' | 'evening') => {
     const d = new Date();
-    if (kind === 'hour') d.setHours(d.getHours() + 1);
-    else if (kind === 'tomorrow') { d.setDate(d.getDate() + 1); d.setHours(9, 0); }
+    if (kind === 'tomorrow') { d.setDate(d.getDate() + 1); d.setHours(9, 0); }
     else d.setHours(18, 0);
     setWithAlarm(true);
     setDateIso(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
@@ -126,11 +127,20 @@ export function NotesShortcut({ toast }: { toast: (m: string, k?: 'ok' | 'err') 
                 value={time} onChange={e => setTime(e.target.value)} />
             </div>
             <div className="row" style={{ gap: 7 }}>
-              <button className="btn ghost" onClick={() => quickSet('hour')}>یک ساعت دیگر</button>
+              <button className="btn ghost" title="تقویم شمسی باز می‌شود تا روز مورد نظر را انتخاب کنید"
+                onClick={() => setCalOpen(true)}>
+                <Icon name="calendar" size={15} /> انتخاب روز
+              </button>
               <button className="btn ghost" onClick={() => quickSet('evening')}>امروز ساعت ۱۸</button>
               <button className="btn ghost" onClick={() => quickSet('tomorrow')}>فردا ساعت ۹</button>
-              {dateIso && <span className="muted">{formatJalaliInput(dateIso)} — ساعت {faDigits(time)}</span>}
+              {dateIso && <span className="muted">{shamsiDayLabel(dateIso)} ({formatJalaliInput(dateIso)}) — ساعت {faDigits(time)}</span>}
             </div>
+            {calOpen && (
+              <ReminderCalendarPicker initialIso={dateIso} initialTime={time}
+                onClose={() => setCalOpen(false)}
+                onConfirm={(iso, t) => {
+                  setWithAlarm(true); setDateIso(iso); setTime(t); setCalOpen(false);
+                }} />)}
           </>)}
           <button className="btn primary" onClick={() => void create()}>ثبت یادداشت</button>
         </div>

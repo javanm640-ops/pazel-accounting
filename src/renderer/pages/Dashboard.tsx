@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { remindLabel } from './Notes';
-import { effectiveRemindMs, isOverdue } from '../../shared/reminders';
+import { ReminderCalendarPicker, shamsiDayLabel } from '../ReminderCalendar';
+import { effectiveRemindMs, isOverdue, reminderMsFromIsoTime } from '../../shared/reminders';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, todayIso, type Store } from '../api';
 import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
@@ -81,19 +82,29 @@ const faDigits = (v: number | string) => String(v).replace(/[0-9]/g, d => FA_DIG
 function DashboardReminders({ s }: { s: Store }) {
   const [notes, setNotes] = useState<any[]>([]);
   const [title, setTitle] = useState('');
-  const [when, setWhen] = useState<'hour' | 'evening' | 'tomorrow'>('hour');
+  const [when, setWhen] = useState<'custom' | 'evening' | 'tomorrow'>('tomorrow');
+  const [customIso, setCustomIso] = useState('');
+  const [customTime, setCustomTime] = useState('09:00');
+  const [calOpen, setCalOpen] = useState(false);
   const reload = useCallback(async () => {
     try { const r = await api().listNotes(); setNotes(r.notes ?? []); } catch { /* قبل از ورود */ }
   }, []);
   useEffect(() => { void reload(); const t = setInterval(() => void reload(), 20000); return () => clearInterval(t); }, [reload]);
   const add = async () => {
     if (!title.trim()) { s.toast('متن یادداشت را بنویسید', 'err'); return; }
-    const d = new Date();
-    if (when === 'hour') d.setHours(d.getHours() + 1);
-    else if (when === 'evening') d.setHours(18, 0, 0, 0);
-    else { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+    let remindAtMs: number;
+    if (when === 'custom') {
+      const ms = customIso ? reminderMsFromIsoTime(customIso, customTime) : null;
+      if (ms === null) { s.toast('روز یادآوری را از تقویم انتخاب کنید', 'err'); setCalOpen(true); return; }
+      remindAtMs = ms;
+    } else {
+      const d = new Date();
+      if (when === 'evening') d.setHours(18, 0, 0, 0);
+      else { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+      remindAtMs = d.getTime();
+    }
     try {
-      await api().createNote({ title: title.trim(), body: '', remindAtMs: d.getTime() });
+      await api().createNote({ title: title.trim(), body: '', remindAtMs });
       setTitle(''); s.toast('یادآوری ثبت شد'); await reload();
     } catch (e: any) { s.toast(e.message, 'err'); }
   };
@@ -110,11 +121,24 @@ function DashboardReminders({ s }: { s: Store }) {
           value={title} onChange={e => setTitle(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') void add(); }} />
         <div className="tabs dash-remind-when">
-          {([['hour', 'یک ساعت دیگر'], ['evening', 'امروز ساعت ۱۸'], ['tomorrow', 'فردا ساعت ۹']] as const).map(([k, l]) =>
+          <button className={when === 'custom' ? 'active' : ''} title="تقویم باز می‌شود تا روز مورد نظر را انتخاب کنید"
+            onClick={() => setCalOpen(true)}>
+            <Icon name="calendar" size={15} />{' '}
+            {when === 'custom' && customIso
+              ? `${shamsiDayLabel(customIso)} — ساعت ${faDigits(customTime)}`
+              : 'انتخاب روز'}
+          </button>
+          {([['evening', 'امروز ساعت ۱۸'], ['tomorrow', 'فردا ساعت ۹']] as const).map(([k, l]) =>
             <button key={k} className={when === k ? 'active' : ''} onClick={() => setWhen(k)}>{l}</button>)}
         </div>
         <button className="btn primary" onClick={() => void add()}>ثبت یادآوری</button>
       </div>
+      {calOpen && (
+        <ReminderCalendarPicker initialIso={customIso} initialTime={customTime}
+          onClose={() => setCalOpen(false)}
+          onConfirm={(iso, time) => {
+            setCustomIso(iso); setCustomTime(time); setWhen('custom'); setCalOpen(false);
+          }} />)}
       <div className="dash-remind-list">
         {upcoming.length === 0 && <Empty text="یادآوری پیش‌رویی نیست؛ از همین‌جا یکی ثبت کنید" />}
         {upcoming.slice(0, 6).map(n => {
