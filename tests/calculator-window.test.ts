@@ -21,6 +21,15 @@ describe('calculator floating window', () => {
     expect(calc).toContain('calc-window');
     expect(calc).toContain('onPointerDown={startDrag}');
     expect(calc).not.toContain('درج در');
-    expect(calc).toContain('قیمت نهایی');
+    expect(calc).not.toContain('قیمت نهایی');
+    expect(calc).not.toContain('مبلغ (تومان)');
+    expect(calc).not.toContain('درصد تخفیف');
+    expect(calc).toContain('حافظهٔ محاسبه‌ها');
+    expect(calc).toContain('pazel.calcHistory');
+    expect(calc).toContain('پاک کردن حافظه');
+    expect(calc).toContain("'MC'");
+    expect(calc).toContain("'MR'");
+    expect(calc).toContain("'M+'");
+    expect(calc).toContain('reuse(h.result)');
   });
 });

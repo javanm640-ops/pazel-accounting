@@ -648,7 +648,19 @@ html[data-theme="dark"] .pay-row{background:rgba(16,34,44,.5)}
 .calc-key:hover{border-color:var(--green-light,#10A982)}
 .calc-key.calc-eq{background:linear-gradient(135deg,#10A982,#064E45);color:#fff;grid-row:span 2}
 .calc-key.calc-clear{color:#c0271b}
-.calc-pct{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.calc-memory{display:flex;align-items:center;gap:6px}
+.calc-mem-key{border:1px solid var(--border-soft,rgba(0,0,0,.09));background:transparent;border-radius:9px;padding:5px 10px;font-size:13px;font-weight:800;cursor:pointer;color:var(--green-dark,#064E45)}
+.calc-mem-key:hover:not(:disabled){border-color:var(--green-light,#10A982)}
+.calc-mem-key:disabled{opacity:.35;cursor:default}
+.calc-mem-value{margin-inline-start:auto;font-size:13px;font-weight:800;color:var(--muted,#5b7268)}
+.calc-history{border-top:1px solid var(--border-soft,rgba(0,0,0,.09));padding-top:8px;display:grid;gap:6px}
+.calc-history-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:900;color:var(--green-dark,#064E45)}
+.calc-history-clear{border:0;background:transparent;color:#c0271b;font-size:12px;font-weight:800;cursor:pointer;padding:2px 4px}
+.calc-history-empty{font-size:12.5px;color:var(--muted,#5b7268)}
+.calc-history-list{display:grid;gap:4px;max-height:168px;overflow-y:auto}
+.calc-history-item{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid transparent;background:var(--surface,rgba(255,255,255,.5));border-radius:9px;padding:6px 10px;cursor:pointer;color:inherit;font-size:14px;text-align:left}
+.calc-history-item:hover{border-color:var(--green-light,#10A982)}
+.calc-history-expr{color:var(--muted,#5b7268);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ساعت عقربه‌ای و تقویم شمسی داشبورد */
 .clock-cal{align-items:stretch}

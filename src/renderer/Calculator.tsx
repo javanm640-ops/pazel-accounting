@@ -1,40 +1,67 @@
 import { useEffect, useRef, useState } from 'react';
 import { parseNum } from './api';
 import { Icon } from './ui';
-import { applyOp, discountFinal, percentOf, roundCalc, type CalcOp } from '../shared/calc';
+import { applyOp, percentOf, roundCalc, type CalcOp } from '../shared/calc';
+
+type HistoryItem = { expr: string; result: number; at: number };
+const HISTORY_KEY = 'pazel.calcHistory';
+const MEMORY_KEY = 'pazel.calcMemory';
+const HISTORY_LIMIT = 50;
+
+function loadHistory(): HistoryItem[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter(h => h && typeof h.expr === 'string' && Number.isFinite(h.result)).slice(0, HISTORY_LIMIT) : [];
+  } catch { return []; }
+}
 
 /** پنجرهٔ شناور ماشین‌حساب: در همهٔ صفحه‌ها با میان‌بر بالا یا F11 باز می‌شود،
- *  با جابه‌جایی بین صفحه‌ها می‌ماند و با کشیدن سربرگش جابه‌جا می‌شود. */
+ *  با جابه‌جایی بین صفحه‌ها می‌ماند و با کشیدن سربرگش جابه‌جا می‌شود.
+ *  هر محاسبه در حافظهٔ تاریخچه ذخیره می‌شود و با کلیک دوباره قابل استفاده است. */
 export function CalculatorWindow({ onClose }: { onClose: () => void }) {
   const [display, setDisplay] = useState('0');
   const [acc, setAcc] = useState<number | null>(null);
   const [op, setOp] = useState<CalcOp | null>(null);
   const [fresh, setFresh] = useState(true);
-  const [pctAmount, setPctAmount] = useState('');
-  const [pct, setPct] = useState('');
+  const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
+  const [memory, setMemory] = useState<number>(() => {
+    const v = Number(localStorage.getItem(MEMORY_KEY));
+    return Number.isFinite(v) ? v : 0;
+  });
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
 
   const value = parseNum(display);
-  const amount = parseNum(pctAmount);
-  const pctVal = parseNum(pct);
-  const { discount, final } = discountFinal(amount, pctVal);
   const fa = (v: number) => roundCalc(v).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+  const opLabel = (o: CalcOp) => o === '*' ? '×' : o === '/' ? '÷' : o === '-' ? '−' : '+';
 
   useEffect(() => { rootRef.current?.focus(); }, []);
+  useEffect(() => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch { /* حافظهٔ مرورگر پر است */ } }, [history]);
+  useEffect(() => { try { localStorage.setItem(MEMORY_KEY, String(memory)); } catch { /* نادیده */ } }, [memory]);
+
+  const record = (a: number, o: CalcOp, b: number, result: number) => {
+    const item: HistoryItem = { expr: `${fa(a)} ${opLabel(o)} ${fa(b)}`, result: roundCalc(result), at: Date.now() };
+    setHistory(h => [item, ...h].slice(0, HISTORY_LIMIT));
+  };
 
   const digit = (d: string) => {
     setDisplay(fresh || display === '0' ? (d === '.' ? '0.' : d) : display + d);
     setFresh(false);
   };
   const pressOp = (next: CalcOp) => {
-    const cur = acc !== null && op && !fresh ? applyOp(acc, op, value) : value;
+    let cur = value;
+    if (acc !== null && op && !fresh) {
+      cur = applyOp(acc, op, value);
+      record(acc, op, value, cur);
+    }
     setAcc(cur); setOp(next); setDisplay(String(roundCalc(cur))); setFresh(true);
   };
   const equals = () => {
     if (acc === null || !op) return;
-    setDisplay(String(roundCalc(applyOp(acc, op, value))));
+    const result = applyOp(acc, op, value);
+    record(acc, op, value, result);
+    setDisplay(String(roundCalc(result)));
     setAcc(null); setOp(null); setFresh(true);
   };
   const percentKey = () => { // درصد از عدد قبلی، مثل ماشین‌حساب ساده: ۵۰۰۰۰۰ + ۱۰٪
@@ -43,8 +70,16 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
   };
   const clear = () => { setDisplay('0'); setAcc(null); setOp(null); setFresh(true); };
   const backspace = () => setDisplay(display.length > 1 ? display.slice(0, -1) : '0');
+  const reuse = (result: number) => { setDisplay(String(result)); setFresh(true); rootRef.current?.focus(); };
+
+  const memKeys: [string, () => void, string][] = [
+    ['MC', () => setMemory(0), 'پاک کردن حافظه'],
+    ['MR', () => reuse(memory), 'آوردن عدد حافظه'],
+    ['M+', () => setMemory(m => roundCalc(m + value)), 'افزودن به حافظه'],
+    ['M−', () => setMemory(m => roundCalc(m - value)), 'کم کردن از حافظه'],
+  ];
+
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === 'INPUT') return; // فیلدهای درصد کیبورد خودشان را دارند
     if (/^[0-9.]$/.test(e.key)) digit(e.key);
     else if (['+', '-', '*', '/'].includes(e.key)) pressOp(e.key as CalcOp);
     else if (e.key === 'Enter' || e.key === '=') equals();
@@ -86,22 +121,37 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
         <button type="button" className="icon-btn" aria-label="بستن ماشین‌حساب" title="بستن (F11)"
           onPointerDown={e => e.stopPropagation()} onClick={onClose}><Icon name="x" size={16} /></button>
       </div>
-      <div className="calc-display" dir="ltr">{fa(value)}{op ? ` ${op === '*' ? '×' : op === '/' ? '÷' : op}` : ''}</div>
+      <div className="calc-display" dir="ltr">{fa(value)}{op ? ` ${opLabel(op)}` : ''}</div>
+      <div className="calc-memory" dir="ltr">
+        {memKeys.map(([label, fn, title]) => (
+          <button key={label} type="button" className="calc-mem-key" title={title} disabled={(label === 'MC' || label === 'MR') && memory === 0}
+            onClick={fn} onMouseUp={() => rootRef.current?.focus()}>{label}</button>))}
+        {memory !== 0 && <span className="calc-mem-value" title="عدد حافظه">M: {fa(memory)}</span>}
+      </div>
       <div className="calc-keys">
         {keys.map(([label, fn, cls]) => (
           <button key={label} type="button" className={`calc-key ${cls ?? ''}`}
             onClick={fn} onMouseUp={() => rootRef.current?.focus()}>{label}</button>))}
       </div>
-      <div className="calc-pct">
-        <label className="field"><span>مبلغ (تومان)</span>
-          <input className="input num" inputMode="decimal" placeholder="۰" value={pctAmount}
-            onChange={e => setPctAmount(e.target.value)} /></label>
-        <label className="field"><span>درصد تخفیف ٪</span>
-          <input className="input num" inputMode="decimal" placeholder="۰" value={pct}
-            onChange={e => setPct(e.target.value)} /></label>
+      <div className="calc-history">
+        <div className="calc-history-head">
+          <span>حافظهٔ محاسبه‌ها</span>
+          {history.length > 0 && (
+            <button type="button" className="calc-history-clear" onClick={() => setHistory([])}
+              onMouseUp={() => rootRef.current?.focus()}>پاک کردن حافظه</button>)}
+        </div>
+        {history.length === 0
+          ? <div className="calc-history-empty">هنوز محاسبه‌ای ذخیره نشده است.</div>
+          : (
+            <div className="calc-history-list">
+              {history.map((h, i) => (
+                <button key={`${h.at}-${i}`} type="button" className="calc-history-item" dir="ltr"
+                  title="کلیک کن تا نتیجه دوباره استفاده شود" onClick={() => reuse(h.result)}>
+                  <span className="calc-history-expr">{h.expr} =</span>
+                  <strong>{fa(h.result)}</strong>
+                </button>))}
+            </div>)}
       </div>
-      <div className="summary-line"><span>مبلغ تخفیف</span><strong>{fa(discount)} تومان</strong></div>
-      <div className="summary-line"><span>قیمت نهایی</span><strong>{fa(final)} تومان</strong></div>
     </div>
   );
 }
