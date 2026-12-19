@@ -115,6 +115,11 @@ export function FiscalMixin(Base: typeof ServiceCore): any {
       const y = this.fiscalYearRow(yearId);
       const check = this.fiscalCloseCheck(yearId);
       if (!check.ok) throw new Error('بستن سال ممکن نیست: ' + check.problems.join('؛ '));
+      // چکاپ سلامت: با خطای پایه‌ای (فایل، تراز، حساب‌ها، انبار) سال بسته نمی‌شود.
+      if (typeof this.integrityCheck === 'function') {
+        const core = this.withBypass(() => this.integrityCheck()).checks.filter((c: any) => c.level === 'error' && ['db', 'balance', 'accounts', 'stock'].includes(c.key));
+        if (core.length) throw new Error('بستن سال ممکن نیست؛ چکاپ سلامت خطا دارد: ' + core.map((c: any) => c.message).join('؛ '));
+      }
       const nextId = ensureFiscalYear(this.db, Number(y.jy) + 1);
       const next = this.fiscalYearRow(nextId);
       if (next.status !== 'open') throw new Error('سال بعد باز نیست');

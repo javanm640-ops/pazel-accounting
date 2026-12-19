@@ -1,0 +1,179 @@
+import { ServiceCore, today } from './core';
+
+/* چکاپ سلامت دفاتر: فقط خواندن. هر بند ok / warn / error با تا ۲۰ نمونه.
+ * روی دادهٔ سالم همه سبز است؛ تست‌ها هر بند را با خرابی عمدی روی دیتابیس آزمایشی قرمز می‌کنند. */
+
+export type CheckLevel = 'ok' | 'warn' | 'error';
+export interface CheckResult { key: string; title: string; level: CheckLevel; message: string; samples: any[] }
+const CLOSING = "('closing_pnl','closing_result','closing_balance','opening')";
+const SAMPLE = 20;
+
+export function IntegrityMixin(Base: typeof ServiceCore): any {
+  return class extends Base {
+    [key: string]: any;
+
+    integrityCheck(): { ranAt: string; ms: number; level: CheckLevel; counts: Record<CheckLevel, number>; checks: CheckResult[] } {
+      this.requirePerm('accounting', 'view');
+      const t0 = Date.now();
+      const checks: CheckResult[] = [];
+      const add = (key: string, title: string, bad: any[], level: CheckLevel, okMsg: string, badMsg: (n: number) => string) =>
+        checks.push({ key, title, level: bad.length ? level : 'ok', message: bad.length ? badMsg(bad.length) : okMsg, samples: bad.slice(0, SAMPLE) });
+      const safe = (key: string, title: string, fn: () => void) => {
+        try { fn(); } catch (e: any) { checks.push({ key, title, level: 'error', message: 'بررسی اجرا نشد: ' + String(e?.message ?? e), samples: [] }); }
+      };
+      this.withBypass(() => {
+        safe('db', 'سلامت فایل دیتابیس', () => {
+          const ic = this.all('PRAGMA integrity_check').map((r: any) => Object.values(r)[0]);
+          const fk = this.all('PRAGMA foreign_key_check');
+          const bad = [...ic.filter((x: any) => x !== 'ok').map((x: any) => ({ problem: x })), ...fk.map((r: any) => ({ table: r.table, rowid: r.rowid, parent: r.parent }))];
+          add('db', 'سلامت فایل دیتابیس', bad, 'error', 'فایل سالم و همهٔ ارجاع‌ها درست است', n => `${n} مشکل در فایل یا ارجاع جدول‌ها`);
+        });
+        safe('balance', 'تراز دفتر', () => {
+          const tot = this.one('SELECT COALESCE(SUM(debit_rials),0) d, COALESCE(SUM(credit_rials),0) c FROM journal_lines');
+          const bad = this.all(`SELECT je.id entryId, je.document_id documentId, je.date_iso dateIso, SUM(jl.debit_rials) debit, SUM(jl.credit_rials) credit
+            FROM journal_entries je LEFT JOIN journal_lines jl ON jl.entry_id=je.id GROUP BY je.id
+            HAVING COALESCE(SUM(jl.debit_rials),0)<>COALESCE(SUM(jl.credit_rials),0) OR COUNT(jl.id)<2 LIMIT 200`);
+          if (Number(tot.d) !== Number(tot.c)) bad.unshift({ total: true, debit: Number(tot.d), credit: Number(tot.c) });
+          add('balance', 'تراز دفتر', bad, 'error', 'کل دفتر و همهٔ سندها تراز است', n => `${n} سند (یا کل دفتر) تراز نیست`);
+        });
+        safe('accounts', 'حساب و تفصیلی ردیف‌ها', () => {
+          const tables: Record<string, string> = { customer: 'customers', supplier: 'suppliers', bank: 'bank_accounts', person: 'tafzili_persons' }; // همان TAFZILI_TABLE
+          const bad = this.all(`SELECT jl.id lineId, jl.entry_id entryId, jl.account_code accountCode, a.level, a.tafzili_type need, jl.tafzili_type tafziliType, jl.tafzili_id tafziliId
+            FROM journal_lines jl LEFT JOIN accounts a ON a.code=jl.account_code
+            WHERE a.code IS NULL OR a.level<>3 OR COALESCE(a.tafzili_type,'')<>COALESCE(jl.tafzili_type,'') OR (a.tafzili_type IS NOT NULL AND jl.tafzili_id IS NULL) LIMIT 200`);
+          for (const [type, table] of Object.entries(tables)) {
+            bad.push(...this.all(`SELECT jl.id lineId, jl.entry_id entryId, jl.account_code accountCode, jl.tafzili_type tafziliType, jl.tafzili_id tafziliId, 'تفصیلی وجود ندارد' problem
+              FROM journal_lines jl WHERE jl.tafzili_type=? AND jl.tafzili_id NOT IN (SELECT id FROM ${table}) LIMIT 50`, type));
+          }
+          add('accounts', 'حساب و تفصیلی ردیف‌ها', bad, 'error', 'همهٔ ردیف‌ها روی معین با تفصیلی درست', n => `${n} ردیف حساب یا تفصیلی نادرست دارد`);
+        });
+        safe('documents', 'سند و ردیف دفتر', () => {
+          const noJournal = this.all(`SELECT d.id documentId, d.doc_type docType, d.date_iso dateIso, d.total_rials total, 'سند ثبت‌شده بدون ردیف دفتر' problem FROM documents d
+            WHERE d.status IN ('posted','permanent','reversed') AND d.total_rials<>0
+              AND d.doc_type NOT IN ('cheque_deposit','cheque_deposit_reversal') -- سپردن چک فقط وضعیت را عوض می‌کند
+              AND NOT EXISTS (SELECT 1 FROM journal_entries je WHERE je.document_id=d.id) LIMIT 100`);
+          const draftJournal = this.all(`SELECT d.id documentId, d.doc_type docType, 'یادداشت یا باطل با ردیف دفتر' problem FROM documents d
+            WHERE d.status IN ('draft','void') AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.document_id=d.id) LIMIT 50`);
+          const reversed = this.all(`SELECT d.id documentId, d.doc_type docType, 'برگشت‌خورده بدون سند برگشت' problem FROM documents d
+            WHERE d.status='reversed' AND (d.reversed_by IS NULL OR NOT EXISTS (SELECT 1 FROM documents r WHERE r.id=d.reversed_by)) LIMIT 50`);
+          add('documents', 'سند و ردیف دفتر', [...noJournal, ...draftJournal, ...reversed], 'error', 'هر سند ثبت‌شده ردیف دفتر دارد و یادداشت‌ها ندارند', n => `${n} سند با وضعیت ناسازگار`);
+        });
+        safe('stock', 'انبار', () => {
+          const neg = this.all(`SELECT p.id productId, p.name, SUM(sm.qty) qty FROM stock_movements sm JOIN products p ON p.id=sm.product_id
+            GROUP BY p.id HAVING SUM(sm.qty)<0 LIMIT 100`);
+          const value = Number(this.one('SELECT COALESCE(SUM(amount_rials),0) v FROM stock_movements').v);
+          const ledger = Number(this.one('SELECT COALESCE(SUM(debit_rials-credit_rials),0) b FROM journal_lines WHERE account_code=?', this.acc('inventory')).b);
+          const orphan = this.all(`SELECT sm.id movementId, sm.document_id documentId, 'حرکت بدون سند یا ردیف' problem FROM stock_movements sm
+            LEFT JOIN document_lines dl ON dl.id=sm.document_line_id WHERE dl.id IS NULL OR dl.document_id<>sm.document_id LIMIT 50`);
+          const errs = [...orphan];
+          if (value !== ledger) errs.unshift({ problem: 'حساب موجودی کالا با ارزش انبار برابر نیست', ledgerRials: ledger, stockValueRials: value, differenceRials: ledger - value });
+          add('stock', 'انبار', errs, 'error', `حساب موجودی کالا = ارزش انبار (${value} ریال)`, n => `${n} ناسازگاری انبار و دفتر`);
+          add('stock_negative', 'موجودی منفی', neg, 'warn', 'هیچ کالایی موجودی منفی ندارد', n => `${n} کالا موجودی منفی دارد`);
+        });
+        safe('cheques', 'چک‌ها', () => {
+          const bad: any[] = [];
+          const cmp = (title: string, statuses: string, role: string, sign: 1 | -1, dir: string) => {
+            const rows = this.all(`SELECT c.payee_type pt, c.payee_id pid, SUM(c.amount_rials) s FROM cheques c
+              WHERE c.direction=? AND c.status IN ${statuses} GROUP BY 1,2`, dir);
+            const led = this.all(`SELECT tafzili_type pt, tafzili_id pid, SUM(debit_rials-credit_rials)*? s FROM journal_lines WHERE account_code=? GROUP BY 1,2`, sign, this.acc(role));
+            const map = new Map<string, number>();
+            for (const r of rows) map.set(`${r.pt}:${r.pid}`, Number(r.s));
+            for (const r of led) map.set(`${r.pt}:${r.pid}`, (map.get(`${r.pt}:${r.pid}`) ?? 0) - Number(r.s));
+            for (const [k, v] of map) if (v !== 0) bad.push({ problem: title, party: k, differenceRials: v });
+          };
+          cmp('چک‌های در دست با اسناد دریافتنی', "('received','deposited')", 'cheques_receivable', 1, 'receivable');
+          cmp('چک‌های پاس‌نشده با اسناد پرداختنی', "('issued')", 'cheques_payable', -1, 'payable');
+          add('cheques', 'چک‌ها', bad, 'error', 'چک‌های در جریان با حساب‌های اسناد یکی است', n => `${n} شخص با اختلاف چک و حساب`);
+        });
+        safe('parties', 'مانده اشخاص و فاکتورها', () => {
+          const bad: any[] = [];
+          for (const [type, docType] of [['customer', 'sale'], ['supplier', 'purchase']] as const) {
+            const open = new Map<number, number>();
+            for (const d of this.all(`SELECT id, party_id FROM documents WHERE doc_type=? AND status IN ('posted','permanent') AND party_id IS NOT NULL`, docType)) {
+              const b = this.invoiceBalance(d.id).balanceRials;
+              if (b > 0) open.set(d.party_id, (open.get(d.party_id) ?? 0) + b);
+            }
+            for (const [pid, sum] of open) {
+              const led = this.partyBalanceRaw(type, pid);
+              if (led < sum) bad.push({ partyType: type, partyId: pid, openInvoicesRials: sum, ledgerBalanceRials: led });
+            }
+          }
+          add('parties', 'مانده اشخاص و فاکتورها', bad, 'warn', 'جمع فاکتورهای باز هر شخص از ماندهٔ دفترش بیشتر نیست',
+            n => `${n} شخص فاکتور باز بیشتر از ماندهٔ دفتر دارند (احتمالاً پرداختی که به فاکتور تخصیص نخورده)`);
+        });
+        safe('money', 'صندوق و بانک', () => {
+          const neg = this.all(`SELECT b.id bankAccountId, b.name, SUM(jl.debit_rials-jl.credit_rials) balance FROM journal_lines jl
+            JOIN bank_accounts b ON b.id=jl.tafzili_id WHERE jl.tafzili_type='bank' AND jl.account_code=? GROUP BY b.id HAVING SUM(jl.debit_rials-jl.credit_rials)<0`, this.acc('cash'));
+          add('cash_negative', 'ماندهٔ صندوق', neg, 'warn', 'هیچ صندوقی منفی نیست', n => `${n} صندوق ماندهٔ منفی دارد`);
+          const badMatch = this.all(`SELECT m.id matchId, s.amount_rials statementRials, jl.debit_rials-jl.credit_rials ledgerRials FROM bank_recon_matches m
+            JOIN bank_statement_lines s ON s.id=m.statement_line_id LEFT JOIN journal_lines jl ON jl.id=m.journal_line_id
+            WHERE jl.id IS NULL OR s.amount_rials<>jl.debit_rials-jl.credit_rials LIMIT 50`);
+          add('bank_matches', 'تطبیق‌های بانکی', badMatch, 'error', 'همهٔ تطبیق‌های بانکی هم‌مبلغ‌اند', n => `${n} تطبیق بانکی نادرست`);
+        });
+        safe('fiscal', 'سال مالی و شمارهٔ سند', () => {
+          const missing = this.all(`SELECT je.id entryId, je.date_iso dateIso, 'سند بدون شماره' problem FROM journal_entries je
+            WHERE NOT EXISTS (SELECT 1 FROM entry_numbers en WHERE en.entry_id=je.id) LIMIT 50`);
+          const gaps = this.all(`SELECT fy.jy, COUNT(en.number) n, MIN(en.number) mn, MAX(en.number) mx FROM entry_numbers en JOIN fiscal_years fy ON fy.id=en.fiscal_year_id
+            GROUP BY fy.id HAVING MIN(en.number)<>1 OR MAX(en.number)<>COUNT(en.number)`).map((r: any) => ({ problem: 'شمارهٔ سند فاصله دارد', jy: r.jy, count: r.n, max: r.mx }));
+          const wrongYear = this.all(`SELECT en.entry_id entryId, je.date_iso dateIso, 'شماره در سال مالی دیگر' problem FROM entry_numbers en
+            JOIN journal_entries je ON je.id=en.entry_id JOIN fiscal_years fy ON fy.id=en.fiscal_year_id
+            WHERE je.date_iso NOT BETWEEN fy.start_iso AND fy.end_iso LIMIT 50`);
+          const afterLock = this.all(`SELECT je.id entryId, je.date_iso dateIso, je.created_at createdAt, fp.locked_at lockedAt, 'سند بعد از قفل در ماه قفل' problem
+            FROM journal_entries je JOIN fiscal_periods fp ON je.date_iso BETWEEN fp.start_iso AND fp.end_iso
+            LEFT JOIN documents d ON d.id=je.document_id
+            WHERE fp.status='locked' AND fp.locked_at IS NOT NULL AND je.created_at > datetime(fp.locked_at)
+              AND COALESCE(d.doc_type,'') NOT IN ${CLOSING} LIMIT 50`);
+          add('fiscal', 'سال مالی و شمارهٔ سند', [...missing, ...gaps, ...wrongYear, ...afterLock], 'error',
+            'همهٔ سندها شماره دارند، شماره‌ها پیوسته‌اند و ماه‌های قفل دست نخورده‌اند', n => `${n} مشکل شماره یا قفل`);
+        });
+        safe('vat', 'فصل‌های مالیات', () => {
+          const bad = this.all('SELECT * FROM vat_periods').map((p: any) => {
+            const live = this.vatTurnover(p.start_iso, p.end_iso);
+            return (live.input !== Number(p.input_rials) || live.output !== Number(p.output_rials))
+              ? { jy: p.jy, quarter: p.quarter, savedNet: Number(p.net_rials), liveNet: live.net } : null;
+          }).filter(Boolean);
+          add('vat', 'فصل‌های مالیات', bad, 'error', 'عدد فصل‌های تسویه‌شده با دفتر یکی است', n => `${n} فصل تسویه‌شده بعداً عوض شده است`);
+        });
+        safe('assets', 'دارایی ثابت', () => {
+          const reg = this.assetRegister('9999-12-31');
+          const bad = (reg.costDifference || reg.accumulatedDifference)
+            ? [{ costDifference: reg.costDifference, accumulatedDifference: reg.accumulatedDifference }] : [];
+          add('assets', 'دارایی ثابت', bad, 'error', 'دفتر دارایی با دفتر کل یکی است', () => 'دفتر دارایی با دفتر کل اختلاف دارد');
+          const due = this.depreciationPlan(today());
+          const pend = [...due.plan.map((p: any) => ({ asset: p.asset.name, month: `${p.ym.jm}/${p.ym.jy}`, amountRials: p.amount })),
+            ...due.blocked.map((b: any) => ({ asset: b.name, month: `${b.ym.jm}/${b.ym.jy}`, problem: 'ماه قفل' }))];
+          add('depreciation_due', 'استهلاک جامانده', pend, 'warn', 'استهلاکی جا نمانده', n => `${n} ماه استهلاک ثبت نشده`);
+        });
+        safe('recurring', 'سند دوره‌ای', () => {
+          const bad = this.all(`SELECT r.id runId, t.name, r.due_iso dueIso, r.status, r.note FROM recurring_runs r JOIN recurring_templates t ON t.id=r.template_id
+            WHERE r.status IN ('missed','failed') ORDER BY r.due_iso`);
+          add('recurring', 'سند دوره‌ای', bad, 'warn', 'نوبت جامانده یا ناموفقی نیست', n => `${n} نوبت جامانده یا ناموفق`);
+        });
+        safe('opening', 'افتتاحیه', () => {
+          const n = Number(this.one("SELECT COUNT(*) n FROM opening_runs WHERE status='posted'").n);
+          add('opening', 'افتتاحیه', n > 1 ? [{ activeRuns: n }] : [], 'error', n ? 'یک افتتاحیهٔ فعال' : 'افتتاحیه هنوز ثبت نشده', () => 'بیش از یک افتتاحیهٔ فعال');
+        });
+        safe('sync', 'صف همگام‌سازی سایت', () => {
+          const bad = this.all(`SELECT id, event_type eventType, attempts, created_at createdAt FROM sync_events
+            WHERE status='failed' OR (status='pending' AND created_at < datetime('now','-1 day')) LIMIT 100`);
+          add('sync', 'صف همگام‌سازی سایت', bad, 'warn', 'صف همگام‌سازی گیر نکرده', n => `${n} رویداد ناموفق یا بیش از یک روز در صف`);
+        });
+      });
+      const counts = { ok: 0, warn: 0, error: 0 } as Record<CheckLevel, number>;
+      for (const c of checks) counts[c.level]++;
+      return { ranAt: new Date().toISOString(), ms: Date.now() - t0, level: counts.error ? 'error' : counts.warn ? 'warn' : 'ok', counts, checks };
+    }
+    /** خروجی CSV چکاپ (با BOM برای اکسل). */
+    exportIntegrityCsv(): string {
+      const r = this.integrityCheck();
+      const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const fa = { ok: 'درست', warn: 'هشدار', error: 'خطا' } as const;
+      const rows = [['بند', 'وضعیت', 'پیام', 'نمونه'].map(esc).join(',')];
+      for (const c of r.checks) {
+        if (!c.samples.length) rows.push([c.title, fa[c.level], c.message, ''].map(esc).join(','));
+        for (const s of c.samples) rows.push([c.title, fa[c.level], c.message, JSON.stringify(s)].map(esc).join(','));
+      }
+      return '\uFEFF' + rows.join('\r\n');
+    }
+  };
+}

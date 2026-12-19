@@ -19,6 +19,7 @@ function registerIpc(): void {
     'listExpenseCategories','createExpenseCategory','updateExpenseCategory','listTafziliPersons','createTafziliPerson','updateTafziliPerson',
     'createVoucherDraft','updateVoucherDraft','deleteVoucherDraft','postVoucher','postVoucherDirect','makeVoucherPermanent',
     'makeVouchersPermanentUntil','reverseVoucher','getVoucher','listVouchers','trialBalanceByLevel',
+    'integrityCheck','exportIntegrityCsv',
     'saveRecurring','setRecurringActive','listRecurring','recurringRuns','postMissedRecurring','runScheduledAccounting','registerAsset','disposeAsset','assetRegister','depreciationSchedule',
     'getOpeningDraft','setOpeningDate','saveOpeningLine','removeOpeningLine','previewOpening','postOpening','reverseOpening',
     'transferFunds','vatQuarters','settleVatQuarter','payVat','setBankStatementOpening','importBankStatement','unmatchedLedgerLines','unmatchedStatementLines','autoMatchBank','matchBankLine','unmatchBankLine','matchedBankLines','recordFromStatement','bankReconciliation','cashFlowStatement',
@@ -139,6 +140,7 @@ app.whenReady().then(() => {
   const dbPath = process.env.PAZEL_DB_PATH ?? path.join(app.getPath('userData'), 'pazel-accounting.sqlite');
   // بازیابی پشتیبانِ آماده‌شده: نسخهٔ فعلی نگه داشته می‌شود، بعد فایل بازیابی جایش می‌نشیند.
   const pendingRestore = dbPath + '.restore-pending';
+  const restoring = fs.existsSync(pendingRestore);
   if (fs.existsSync(pendingRestore)) {
     try {
       if (fs.existsSync(dbPath)) {
@@ -159,6 +161,14 @@ app.whenReady().then(() => {
   try { service.setSecretCodec(osSecretCodec(safeStorage)); }
   catch (err) { console.error('[انبار امن ویندوز در دسترس نیست؛ کلید سایت مثل قبل نگه داشته می‌شود]', err); }
   setInterval(() => { try { service.autoBackup(); } catch { /* دفعهٔ بعد */ } }, 6 * 3600 * 1000);
+  // بعد از بازیابی پشتیبان چکاپ سلامت اجرا و خلاصه‌اش ذخیره می‌شود تا صفحهٔ تنظیمات نشان دهد.
+  if (restoring) {
+    try {
+      const r = service.withBypass(() => service.integrityCheck());
+      service.writeSetting('integrity_after_restore', JSON.stringify({ ranAt: r.ranAt, level: r.level, counts: r.counts,
+        problems: r.checks.filter((c: any) => c.level !== 'ok').map((c: any) => c.title + ': ' + c.message) }));
+    } catch (err) { console.error('[چکاپ بعد از بازیابی]', err); }
+  }
   // سند دوره‌ای و استهلاک ماهانه: در شروع و هر ۶ ساعت؛ تکراری ساخته نمی‌شود.
   const runSchedule = () => { try { service.runScheduledAccounting(); } catch (err) { console.error('[سند خودکار]', err); } };
   runSchedule();

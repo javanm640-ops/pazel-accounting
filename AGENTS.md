@@ -118,3 +118,9 @@
 - الگوی دوره‌ای: روز ماه شمسی (۰ = آخر ماه)، حالت post (پیش‌فرض) یا draft؛ هر نوبت یکتا در recurring_runs. ماه قفل → missed، خطا → failed؛ postMissedRecurring در دورهٔ باز.
 - دارایی ثابت: خط مستقیم (عمر به ماه) یا نزولی (نرخ سالانه bp). شروع: روز خرید ≤ ۱۵ همان ماه، وگرنه ماه بعد؛ افتتاحیه از تاریخ افتتاحیه. ماه آخر باقیماندهٔ ریالی را جبران می‌کند. یک سند depreciation در آخر هر ماه (۶۱۳۰ / ۱۱۹۰).
 - disposeAsset: استهلاک تا پایان ماه قبل، بستن بها و انباشته، سود/زیان به ۴۱۲۰. assetRegister اختلاف دفتر و دفتر دارایی را نشان می‌دهد.
+
+## چکاپ سلامت دفاتر (۲۸ آذر ۱۴۰۵)
+- `src/main/service/integrity.ts`: integrityCheck (فقط خواندن؛ ۱۷ بند ok/warn/error با ۲۰ نمونه) و exportIntegrityCsv.
+- closeFiscalYear با خطای پایه (db، balance، accounts، stock) رد می‌شود. بعد از بازیابی پشتیبان، main.ts چکاپ را اجرا و خلاصه را در تنظیم integrity_after_restore می‌گذارد.
+- سند cheque_deposit عمداً ردیف دفتر ندارد.
+- سرعت: ایندکس‌های idx_jl_entry، idx_je_doc، idx_docs_type_date، idx_docs_date، idx_cheques_doc. آزمون سرعت با PERF=1 (و PERF_K هزار سند) اجرا می‌شود؛ روی ۲۰ هزار فروش: ثبت فروش ۹ms، گزارش‌ها زیر ۷۰ms، چکاپ حدود ۳ ثانیه.

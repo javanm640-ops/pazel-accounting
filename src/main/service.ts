@@ -15,6 +15,7 @@ import { BooksMixin } from './service/books';
 import { TreasuryMixin } from './service/treasury';
 import { OpeningMixin } from './service/opening';
 import { ScheduleMixin } from './service/schedule';
+import { IntegrityMixin } from './service/integrity';
 
 export type { SyncFetch, SyncFetchResponse, SyncRunOptions } from './service/core';
 
@@ -27,11 +28,11 @@ export type { SyncFetch, SyncFetchResponse, SyncRunOptions } from './service/cor
  * سرفصل حساب‌ها، حساب‌های پیش‌فرض، دستهٔ هزینه و سند دستی ledger،
  * سال مالی، قفل ماه و بستن سال fiscal، دفاتر و صورت‌های مالی books،
  * مالیات، انتقال وجه، مغایرت بانکی و جریان وجوه نقد treasury،
- * ماندهٔ افتتاحیهٔ شروع کار opening، سند دوره‌ای و دارایی ثابت schedule.
+ * ماندهٔ افتتاحیهٔ شروع کار opening، سند دوره‌ای و دارایی ثابت schedule، چکاپ سلامت integrity.
  */
-export class AccountingService extends ScheduleMixin(OpeningMixin(TreasuryMixin(BooksMixin(FiscalMixin(LedgerMixin(ReportsMixin(BackupMixin(UsersMixin(PaymentsMixin(
+export class AccountingService extends IntegrityMixin(ScheduleMixin(OpeningMixin(TreasuryMixin(BooksMixin(FiscalMixin(LedgerMixin(ReportsMixin(BackupMixin(UsersMixin(PaymentsMixin(
   ChequesMixin(DocumentsMixin(ProductsMixin(NotesMixin(SiteOrdersMixin(
-    SyncCatalogMixin(ServiceCore)))))))))))))))) {
+    SyncCatalogMixin(ServiceCore))))))))))))))))) {
   constructor(db: ConstructorParameters<typeof ServiceCore>[0], dbPath?: string) { super(db, dbPath); }
   static allocate(total: number, weights: number[]): number[] {
     return allocateMoney(total, weights);

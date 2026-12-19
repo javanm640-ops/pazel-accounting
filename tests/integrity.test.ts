@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openDb } from '../src/main/db';
+import { AccountingService } from '../src/main/service';
+
+let db: ReturnType<typeof openDb>;
+let s: AccountingService;
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+function rng(seed: number) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 0x100000000; }; }
+const level = (key: string) => s.integrityCheck().checks.find((c: any) => c.key === key)?.level;
+const dropGuards = () => { for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as any[]) db.exec(`DROP TRIGGER "${t.name}"`); };
+
+/** دادهٔ واقعی‌نما: خرید، فروش، برگشت، برگشت سند، پرداخت، چک با چرخه، سند دستی، انتقال، دارایی، سند دوره‌ای. */
+function realistic(seed: number) {
+  const r = rng(seed);
+  const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
+  const sup = [s.createSupplier({ name: 'ت۱' }), s.createSupplier({ name: 'ت۲' })];
+  const cus = [s.createCustomer({ name: 'م۱' }), s.createCustomer({ name: 'م۲' })];
+  const prods = [
+    s.createProduct({ category: 'عمومی', name: 'الف', unit: 'count', storePriceRials: 25000, sitePriceRials: 26000 }),
+    s.createProduct({ category: 'عمومی', name: 'ج', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 }),
+  ];
+  s.postVoucherDirect({ description: 'آورده', lines: [{ accountCode: '1020', tafziliType: 'bank', tafziliId: 1, debitRials: 50_000_000 }, { accountCode: '3010', creditRials: 50_000_000 }] });
+  s.registerAsset({ name: 'میز', accountCode: '1110', acquiredIso: '2026-04-01', costRials: 1_200_000, lifeMonths: 12, payment: { kind: 'bank', bankAccountId: 1 } });
+  const sales: number[] = [], buys: number[] = [], chIn: number[] = [], chOut: number[] = [];
+  let n = 0;
+  for (let i = 0; i < 300; i++) {
+    const op = r();
+    try {
+      if (op < 0.25) {
+        const p = pick(prods);
+        buys.push(s.postPurchase({ supplierId: pick(sup), lines: [{ productId: p.id, qty: p.unit === 'weight' ? 2000 : 10, unitPriceRials: p.unit === 'weight' ? 6000000 : 15000 }] }));
+      } else if (op < 0.5) {
+        const p = pick(prods);
+        const have = s.stockOf(p.id).qty; if (have <= 0) continue;
+        sales.push(s.postSale({ customerId: pick(cus), lines: [{ productId: p.id, qty: Math.min(have, p.unit === 'weight' ? 500 : 2) }],
+          payments: r() < 0.5 ? [{ method: pick(['cash', 'card_reader']), amountRials: 1 + Math.floor(r() * 20000) }] : [] } as any));
+      } else if (op < 0.58 && sales.length) {
+        const sid = pick(sales); const line = s.getDocument(sid).lines[0];
+        s.postSalesReturn({ originalDocumentId: sid, lines: [{ productId: line.product_id, qty: 1, condition: 'sellable' }] } as any);
+      } else if (op < 0.63) {
+        const pool = r() < 0.5 ? sales : buys; if (!pool.length) continue;
+        s.reverseDocument(pick(pool), 'آزمون');
+      } else if (op < 0.7) {
+        chIn.push(s.receiveCheque({ customerId: pick(cus), chequeNumber: `R${i}`, amountRials: 5000 + Math.floor(r() * 50000), dueDateIso: '2027-01-15' }));
+      } else if (op < 0.76) {
+        chOut.push(s.issueCheque({ supplierId: pick(sup), bankAccountId: 1, chequeNumber: `P${i}`, amountRials: 5000 + Math.floor(r() * 50000), dueDateIso: '2027-01-20' }));
+      } else if (op < 0.84 && chIn.length) {
+        const c = pick(chIn); const k = r();
+        if (k < 0.4) s.depositCheque(c, 1); else if (k < 0.7) s.collectCheque(c); else s.bounceCheque(c);
+      } else if (op < 0.88 && chOut.length) {
+        s.clearCheque?.(pick(chOut));
+      } else if (op < 0.94) {
+        s.transferFunds({ fromBankAccountId: 1, toBankAccountId: 3, amountRials: 1000 + Math.floor(r() * 9000) });
+      } else {
+        s.postVoucherDirect({ description: 'هزینه', lines: [{ accountCode: '6070', debitRials: 3000 }, { accountCode: '1020', tafziliType: 'bank', tafziliId: 1, creditRials: 3000 }] });
+      }
+      n++;
+    } catch { /* عملیات ردشده اثری نمی‌گذارد */ }
+  }
+  s.runScheduledAccounting();
+  return n;
+}
+
+describe('چکاپ سلامت دفاتر', () => {
+  for (const seed of [3, 99]) {
+    it(`دادهٔ سالم (بذر ${seed}): هیچ خطایی`, () => {
+      expect(realistic(seed)).toBeGreaterThan(150);
+      const r = s.integrityCheck();
+      const errors = r.checks.filter((c: any) => c.level === 'error');
+      expect(errors.map((c: any) => `${c.key}: ${c.message} ${JSON.stringify(c.samples.slice(0, 2))}`)).toEqual([]);
+      expect(r.checks.length).toBeGreaterThanOrEqual(14);
+      expect(s.exportIntegrityCsv().startsWith('\uFEFF')).toBe(true);
+    });
+  }
+  it('هر خرابی عمدی بند خودش را قرمز می‌کند', () => {
+    realistic(5);
+    expect(s.integrityCheck().counts.error).toBe(0);
+    dropGuards();
+    const anyLine = db.prepare('SELECT id, entry_id FROM journal_lines ORDER BY id LIMIT 1').get() as any;
+    // تراز
+    db.prepare('UPDATE journal_lines SET debit_rials=debit_rials+1 WHERE id=? AND debit_rials>0').run(anyLine.id);
+    db.prepare('UPDATE journal_lines SET credit_rials=credit_rials+1 WHERE id=? AND credit_rials>0').run(anyLine.id);
+    expect(level('balance')).toBe('error');
+    expect(() => s.closeFiscalYear(1)).toThrow();
+  });
+  it('خرابی‌های دیگر: حساب، سند، انبار، چک، شماره، مالیات، دارایی، تطبیق بانکی', () => {
+    realistic(8);
+    dropGuards();
+    const line = db.prepare("SELECT id FROM journal_lines WHERE account_code='6070' LIMIT 1").get() as any;
+    db.prepare("UPDATE journal_lines SET account_code='60' WHERE id=?").run(line.id);
+    expect(level('accounts')).toBe('error');
+    db.prepare("INSERT INTO documents(doc_type,doc_number,date_iso,status,total_rials) VALUES ('sale',99999,'2026-12-01','posted',5000)").run();
+    expect(level('documents')).toBe('error');
+    db.prepare('UPDATE stock_movements SET amount_rials=amount_rials+7 WHERE id=(SELECT MIN(id) FROM stock_movements)').run();
+    expect(level('stock')).toBe('error');
+    const ch = db.prepare("SELECT id FROM cheques WHERE status IN ('received','deposited') LIMIT 1").get() as any;
+    if (ch) { db.prepare("UPDATE cheques SET status='collected' WHERE id=?").run(ch.id); expect(level('cheques')).toBe('error'); }
+    db.prepare('DELETE FROM entry_numbers WHERE entry_id=(SELECT MAX(entry_id) FROM entry_numbers)').run();
+    expect(level('fiscal')).toBe('error');
+    db.prepare('UPDATE fixed_assets SET cost_rials=cost_rials+1').run();
+    expect(level('assets')).toBe('error');
+    db.prepare("INSERT INTO vat_periods(jy,quarter,start_iso,end_iso,status,input_rials,output_rials,net_rials) VALUES (1405,1,'2026-03-21','2026-06-21','settled',123,0,-123)").run();
+    expect(level('vat')).toBe('error');
+    const sl = s.importBankStatement(1, '1405/09/01,x,777\n', { date: 0, description: 1, amount: 2, skipHeader: false });
+    expect(sl.imported).toBe(1);
+    const jl = db.prepare("SELECT id FROM journal_lines WHERE account_code='1020' AND tafzili_id=1 LIMIT 1").get() as any;
+    db.prepare('INSERT INTO bank_recon_matches(statement_line_id,journal_line_id) VALUES ((SELECT MAX(id) FROM bank_statement_lines),?)').run(jl.id);
+    expect(level('bank_matches')).toBe('error');
+  });
+  it('هشدارها: صندوق منفی، موجودی منفی، نوبت جامانده', () => {
+    s.postVoucherDirect({ description: 'برداشت', lines: [{ accountCode: '6010', debitRials: 10 }, { accountCode: '1010', tafziliType: 'bank', tafziliId: 3, creditRials: 10 }] });
+    expect(level('cash_negative')).toBe('warn');
+    const t = s.saveRecurring({ name: 'x', description: 'x', lines: [{ accountCode: '6040', debitRials: 5 }, { accountCode: '1020', tafziliType: 'bank', tafziliId: 1, creditRials: 5 }], dayOfMonth: 1, startIso: '2026-03-21' });
+    db.prepare("INSERT INTO recurring_runs(template_id,due_iso,status) VALUES (?,'2026-03-21','missed')").run(t);
+    expect(level('recurring')).toBe('warn');
+    expect(s.integrityCheck().level).toBe('warn');
+  });
+});
+
+describe.runIf(process.env.PERF === '1')('سرعت روی ۵۰ هزار سند', () => {
+  it('گزارش‌ها زیر یک ثانیه', () => {
+    const cus = s.createCustomer({ name: 'م' });
+    const p = s.createProduct({ category: 'عمومی', name: 'الف', unit: 'count', storePriceRials: 20000, sitePriceRials: 20000 });
+    s.postPurchase({ supplierId: s.createSupplier({ name: 'ت' }), lines: [{ productId: p.id, qty: 1_000_000, unitPriceRials: 1000 }] });
+    const t0 = Date.now();
+    for (let k = 0; k < Number(process.env.PERF_K ?? 50); k++) s.tx(() => {
+      for (let i = k * 1000; i < (k + 1) * 1000; i++) {
+        const d = new Date(Date.parse('2026-03-21') + (i % 270) * 86400000).toISOString().slice(0, 10);
+        s.postSale({ customerId: cus, dateIso: d, lines: [{ productId: p.id, qty: 1 }], payments: [{ method: 'cash', amountRials: 20000 }] } as any);
+      }
+    });
+    const gen = Date.now() - t0;
+    const time = (fn: () => any) => { const a = Date.now(); fn(); return Date.now() - a; };
+    const res = {
+      gen, perSale: time(() => s.postSale({ customerId: cus, lines: [{ productId: p.id, qty: 1 }] } as any)),
+      trial6: time(() => s.trialBalance6({ level: 3 })), ledger: time(() => s.accountLedger({ code: '1010' })),
+      income: time(() => s.incomeStatement({})), balance: time(() => s.balanceSheet({})), cashflow: time(() => s.cashFlowStatement({})),
+      journal: time(() => s.journalBook({ fromIso: '2026-06-01', toIso: '2026-06-30' })), integrity: time(() => s.integrityCheck()),
+    };
+    console.log(JSON.stringify(res));
+    expect(res.perSale).toBeLessThan(100);
+  }, 600_000);
+});

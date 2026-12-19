@@ -448,6 +448,12 @@ function seedChart(db: Db): void {
   for (const a of db.prepare('SELECT code FROM accounts WHERE statement_line IS NULL').all() as any[])
     db.prepare('UPDATE accounts SET statement_line=? WHERE code=?').run(statementLineFor(String(a.code)), a.code);
   db.exec('CREATE INDEX IF NOT EXISTS idx_je_date ON journal_entries(date_iso, id)');
+  // سرعت روی دادهٔ زیاد (چکاپ سلامت، دفاتر، برگشت سند)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_jl_entry ON journal_lines(entry_id);
+    CREATE INDEX IF NOT EXISTS idx_je_doc ON journal_entries(document_id);
+    CREATE INDEX IF NOT EXISTS idx_docs_type_date ON documents(doc_type, date_iso);
+    CREATE INDEX IF NOT EXISTS idx_docs_date ON documents(date_iso, status);
+    CREATE INDEX IF NOT EXISTS idx_cheques_doc ON cheques(document_id);`);
   const insDef = db.prepare('INSERT OR IGNORE INTO account_defaults(role,account_code,locked) VALUES (?,?,?)');
   for (const r of ACCOUNT_ROLES) insDef.run(r.role, r.code, r.locked ? 1 : 0);
   const insCat = db.prepare('INSERT OR IGNORE INTO expense_categories(name,account_code,sort_order) VALUES (?,?,?)');
