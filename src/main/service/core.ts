@@ -126,10 +126,22 @@ export class ServiceCore {
     return docType.startsWith('purchase') ? 'purchases' : docType.startsWith('sale') || docType.startsWith('sales') ? 'sales' : 'journal_docs';
   }
 
+  txDepth = 0;
+  /** تراکنش؛ صدا زدن تو در تو با SAVEPOINT انجام می‌شود تا عملیات مرکب (مثل افتتاحیه که چک هم ثبت می‌کند) همه یا هیچ باشد. */
   tx<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      const sp = `sp_${this.txDepth}`;
+      this.db.exec(`SAVEPOINT ${sp}`);
+      this.txDepth++;
+      try { const r = fn(); this.db.exec(`RELEASE ${sp}`); return r; }
+      catch (e) { this.db.exec(`ROLLBACK TO ${sp}`); this.db.exec(`RELEASE ${sp}`); throw e; }
+      finally { this.txDepth--; }
+    }
     this.db.exec('BEGIN');
+    this.txDepth = 1;
     try { const r = fn(); this.db.exec('COMMIT'); return r; }
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    finally { this.txDepth = 0; }
   }
   one<T = any>(sql: string, ...p: any[]): T { return this.db.prepare(sql).get(...p) as T; }
   all<T = any>(sql: string, ...p: any[]): T[] { return this.db.prepare(sql).all(...p) as T[]; }

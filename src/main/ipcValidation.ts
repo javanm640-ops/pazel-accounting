@@ -58,6 +58,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   setBankStatementOpening: ['id', 'number'], importBankStatement: ['id', 'string', 'object'], unmatchedLedgerLines: ['id', 'string'],
   unmatchedStatementLines: ['id', 'string'], autoMatchBank: ['id', 'number'], matchBankLine: ['id', 'id'], unmatchBankLine: ['id'], matchedBankLines: ['id', 'string'],
   recordFromStatement: ['id', 'object'], bankReconciliation: ['id', 'string'], cashFlowStatement: ['object'],
+  setOpeningDate: ['string'], saveOpeningLine: ['object'], removeOpeningLine: ['id'], reverseOpening: ['string'],
 };
 
 function isPlainData(value: unknown, depth: number): boolean {
