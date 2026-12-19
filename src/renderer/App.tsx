@@ -20,6 +20,7 @@ import { normalizeStoreData } from '../shared/reportRows';
 import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 import { NotesShortcut } from './pages/Notes';
+import { CalculatorWindow } from './Calculator';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -140,6 +141,7 @@ export default function App() {
   const [detailDocId, setDetailDocId] = useState(0);
   const [searchData, setSearchData] = useState<any>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [auth, setAuth] = useState<any>(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
   const [scanSound, setScanSound] = useState(() => localStorage.getItem('pazel.purchaseSound') !== 'off');
@@ -264,7 +266,8 @@ export default function App() {
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
         else document.querySelector<HTMLButtonElement>('.btn.primary.big')?.click();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setGlobalSearch(true); }
+      } else if (e.key === 'F11') { e.preventDefault(); setCalcOpen(o => !o); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setGlobalSearch(true); }
       else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); }
     };
     window.addEventListener('keydown', onKey);
@@ -364,6 +367,9 @@ export default function App() {
             title={pendingSiteOrders > 0 ? `${faNum(pendingSiteOrders)} سفارش سایت در انتظار تأیید` : 'سفارش‌های سایت'}>
             <Icon name="globe" size={16} />سفارش‌های سایت
             {pendingSiteOrders > 0 && <span className="count-badge">{faNum(pendingSiteOrders)}</span>}
+          </button>
+          <button className={`shortcut-btn ${calcOpen ? 'active' : ''}`} onClick={() => setCalcOpen(o => !o)} title="ماشین‌حساب (F11)">
+            <Icon name="calc" size={16} />ماشین‌حساب<span className="kbd">F11</span>
           </button>
           <NotesShortcut toast={toast} />
         </nav>
@@ -505,6 +511,7 @@ export default function App() {
                 <li><span className="kbd">F8</span> چک‌ها</li>
                 <li><span className="kbd">F9</span> ثبت فروش</li>
                 <li><span className="kbd">F10</span> گزارش‌ها</li>
+                <li><span className="kbd">F11</span> ماشین‌حساب</li>
                 <li><span className="kbd">Ctrl+K</span> جست‌وجوی سراسری</li>
                 <li><span className="kbd">Esc</span> بستن پنجره</li>
               </ul>
@@ -528,6 +535,7 @@ export default function App() {
             </div>
           </div>
         </Modal>)}
+      {calcOpen && <CalculatorWindow onClose={() => setCalcOpen(false)} />}
       <div className="toasts">
         {toasts.map(t => (
           <div key={t.id} className={`toast ${t.kind}`}>

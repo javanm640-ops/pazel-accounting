@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, CategorySelect, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { applyOp, discountFinal, percentOf, roundCalc, type CalcOp } from '../../shared/calc';
 
 interface Line { productId: number; qty: number; }
 const PAY = [
@@ -25,7 +24,6 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [combined, setCombined] = useState(false);
   const [parts, setParts] = useState<Record<string, number>>({ cash: 0, card_reader: 0, card_to_card: 0 });
   const [confirm, setConfirm] = useState(false);
-  const [calcOpen, setCalcOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { searchRef.current?.focus(); }, []);
 
@@ -171,103 +169,12 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <Icon name="check" size={20} />ثبت و پرداخت <span className="kbd">F9</span>
           </button>
           <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
-            میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور، <span className="kbd">Ctrl+K</span> جست‌وجوی سراسری
+            میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور، <span className="kbd">F11</span> ماشین‌حساب، <span className="kbd">Ctrl+K</span> جست‌وجوی سراسری
           </p>
-          <button className="btn ghost" style={{ width: '100%', marginTop: 6 }} onClick={() => setCalcOpen(o => !o)}>
-            🧮 ماشین‌حساب فروش و درصد {calcOpen ? '▴' : '▾'}
-          </button>
-          {calcOpen && <SaleCalc totalToman={total / 10}
-            onDiscountAmount={toman => setDiscAmt(Math.round(toman * 10))}
-            onDiscountPercent={pct => setDiscPct(pct)}
-            onPaid={toman => { setCombined(false); if (method === 'credit') setMethod('cash'); setPaid(Math.round(toman * 10)); }} />}
         </Card>
       </div>
       {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} ثبت شود؟ سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
         onClose={() => setConfirm(false)} onYes={() => void submit()} />}
-    </div>
-  );
-}
-
-/** ماشین‌حساب سادهٔ فروش: چهار عمل اصلی، درصد، و تخفیف درصدی → قیمت نهایی. */
-function SaleCalc({ totalToman, onDiscountAmount, onDiscountPercent, onPaid }: {
-  totalToman: number;
-  onDiscountAmount: (toman: number) => void;
-  onDiscountPercent: (pct: number) => void;
-  onPaid: (toman: number) => void;
-}) {
-  const [display, setDisplay] = useState('0');
-  const [acc, setAcc] = useState<number | null>(null);
-  const [op, setOp] = useState<CalcOp | null>(null);
-  const [fresh, setFresh] = useState(true);
-  const [pctAmount, setPctAmount] = useState('');
-  const [pct, setPct] = useState('');
-  const value = parseNum(display);
-  const amount = pctAmount === '' ? totalToman : parseNum(pctAmount);
-  const pctVal = parseNum(pct);
-  const { discount, final } = discountFinal(amount, pctVal);
-  const fa = (v: number) => roundCalc(v).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
-
-  const digit = (d: string) => {
-    setDisplay(fresh || display === '0' ? (d === '.' ? '0.' : d) : display + d);
-    setFresh(false);
-  };
-  const pressOp = (next: CalcOp) => {
-    const cur = acc !== null && op && !fresh ? applyOp(acc, op, value) : value;
-    setAcc(cur); setOp(next); setDisplay(String(roundCalc(cur))); setFresh(true);
-  };
-  const equals = () => {
-    if (acc === null || !op) return;
-    setDisplay(String(roundCalc(applyOp(acc, op, value))));
-    setAcc(null); setOp(null); setFresh(true);
-  };
-  const percentKey = () => { // درصد از عدد قبلی، مثل ماشین‌حساب ساده: ۵۰۰۰۰۰ + ۱۰٪
-    const base = acc ?? value;
-    setDisplay(String(roundCalc(percentOf(base, value)))); setFresh(true);
-  };
-  const clear = () => { setDisplay('0'); setAcc(null); setOp(null); setFresh(true); };
-  const onKey = (e: React.KeyboardEvent) => {
-    if (/^[0-9.]$/.test(e.key)) digit(e.key);
-    else if (['+', '-', '*', '/'].includes(e.key)) pressOp(e.key as CalcOp);
-    else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); }
-    else if (e.key === '%') percentKey();
-    else if (e.key === 'Escape') clear();
-    else if (e.key === 'Backspace') setDisplay(display.length > 1 ? display.slice(0, -1) : '0');
-    else return;
-    e.preventDefault();
-  };
-  const keys: [string, () => void, string?][] = [
-    ['C', clear, 'calc-clear'], ['٪', percentKey], ['÷', () => pressOp('/')], ['×', () => pressOp('*')],
-    ['۷', () => digit('7')], ['۸', () => digit('8')], ['۹', () => digit('9')], ['−', () => pressOp('-')],
-    ['۴', () => digit('4')], ['۵', () => digit('5')], ['۶', () => digit('6')], ['+', () => pressOp('+')],
-    ['۱', () => digit('1')], ['۲', () => digit('2')], ['۳', () => digit('3')], ['=', equals, 'calc-eq'],
-    ['۰', () => digit('0')], ['.', () => digit('.')], ['⌫', () => setDisplay(display.length > 1 ? display.slice(0, -1) : '0')],
-  ];
-  return (
-    <div className="sale-calc" tabIndex={0} onKeyDown={onKey} aria-label="ماشین‌حساب فروش">
-      <div className="calc-display" dir="ltr">{fa(value)}{op ? ` ${op === '*' ? '×' : op === '/' ? '÷' : op}` : ''}</div>
-      <div className="calc-keys">
-        {keys.map(([label, fn, cls]) => (
-          <button key={label} type="button" className={`calc-key ${cls ?? ''}`} onClick={fn}>{label}</button>))}
-      </div>
-      <div className="calc-insert">
-        <button type="button" className="btn ghost" onClick={() => onDiscountAmount(value)}>درج در تخفیف مبلغی</button>
-        <button type="button" className="btn ghost" onClick={() => onPaid(value)}>درج در مبلغ دریافتی</button>
-      </div>
-      <div className="calc-pct">
-        <Field label="مبلغ (تومان)">
-          <input className="input num" inputMode="decimal" placeholder={fa(totalToman)} value={pctAmount}
-            onChange={e => setPctAmount(e.target.value)} /></Field>
-        <Field label="درصد تخفیف ٪">
-          <input className="input num" inputMode="decimal" placeholder="۰" value={pct}
-            onChange={e => setPct(e.target.value)} /></Field>
-      </div>
-      <div className="summary-line"><span>مبلغ تخفیف</span><strong>{fa(discount)} تومان</strong></div>
-      <div className="summary-line"><span>قیمت نهایی</span><strong>{fa(final)} تومان</strong></div>
-      <div className="calc-insert">
-        <button type="button" className="btn ghost" onClick={() => onDiscountPercent(pctVal)}>درج درصد تخفیف</button>
-        <button type="button" className="btn ghost" onClick={() => onDiscountAmount(discount)}>درج مبلغ تخفیف</button>
-        <button type="button" className="btn ghost" onClick={() => onPaid(final)}>قیمت نهایی = دریافتی</button>
-      </div>
     </div>
   );
 }
