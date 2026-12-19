@@ -209,11 +209,18 @@ export function normalizeSiteDiscounts(data: any): SiteDiscounts {
       selected: bool(c.selected ?? c.isSelected) ?? selectedIds.has(id),
     };
   }).filter((c: SitePuzzleCategory) => c.id);
-  // دستهٔ انتخاب‌شده‌ای که در فهرست دسته‌ها نیست هم گم نمی‌شود.
+  // سایت فهرست همهٔ دسته‌ها را نمی‌فرستد؛ از کالاها ساخته می‌شود.
+  const nameById = new Map<string,string>();
+  extractArray(pt, ['categoryNames']).forEach((n:any,i:number)=>{ const id=[...selectedIds][i]; if(id) nameById.set(id,String(n)); });
+  for (const p of extractArray(root, ['products','items'])) {
+    const id = String(p?.siteCategoryId ?? p?.categoryId ?? ''); const name = str(p?.categoryName ?? p?.category?.name);
+    if (id && name && !categories.some(c=>c.id===id)) categories.push({id,name,selected:selectedIds.has(id)});
+  }
   for (const id of selectedIds)
-    if (!categories.some(c => c.id === id)) categories.push({ id, name: id, selected: true });
+    if (!categories.some(c => c.id === id)) categories.push({ id, name: nameById.get(id) ?? id, selected: true });
+  for (const c of categories) if (nameById.has(c.id) && c.name===c.id) c.name = nameById.get(c.id)!;
   return {
     products, coupons,
-    puzzleTime: { mode: str(pt.mode) ?? 'selected-categories', categories },
+    puzzleTime: { mode: (str(pt.mode) === 'selected' ? 'selected-categories' : str(pt.mode)) ?? 'selected-categories', categories },
   };
 }

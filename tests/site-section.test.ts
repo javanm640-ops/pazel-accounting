@@ -171,7 +171,7 @@ describe('site section: discounts', () => {
       { siteProductId: '101', compareAtPrice: 550000, isPuzzleTime: true }, { fetchFn: fetchFn as any });
     expect(pathOf(calls.at(-1)!.url)).toBe('/api/accounting-sync/discounts/product');
     expect(calls.at(-1)!.body).toEqual(
-      { productId: '101', siteProductId: '101', compareAtPrice: 550000, isPuzzleTime: true });
+      { productId: '101', siteProductId: '101', compareAtPrice: 550000, compareAtPriceToman: 550000, isPuzzleTime: true });
     expect(s.listProducts()[0].siteCompareAtPriceRials).toBe(5500000);
     // خالی یعنی حذف تخفیف خط‌خورده.
     await s.updateSiteDiscountProduct(
@@ -188,8 +188,8 @@ describe('site section: discounts', () => {
       minOrderAmount: 500000, maxDiscount: 100000, usageLimit: 50,
       expiresAt: '2027-01-01', isActive: true }, { fetchFn: fetchFn as any });
     expect(pathOf(calls.at(-1)!.url)).toBe('/api/accounting-sync/discounts/coupon');
-    expect(calls.at(-1)!.body).toEqual({ code: 'PAZEL10', type: 'percent', value: 10,
-      minOrderAmount: 500000, maxDiscount: 100000, usageLimit: 50,
+    expect(calls.at(-1)!.body).toEqual({ code: 'PAZEL10', type: 'percent', discountType: 'PERCENT', value: 10,
+      minOrderAmount: 500000, maxDiscount: 100000, maxDiscountAmount: 100000, usageLimit: 50,
       expiresAt: '2027-01-01', isActive: true });
     await s.saveSiteCoupon({ id: '5', code: 'PAZEL10', type: 'percent', value: 15 },
       { fetchFn: fetchFn as any });
@@ -208,7 +208,7 @@ describe('site section: discounts', () => {
       { mode: 'selected-categories', categoryIds: [10, '10', 11, ''] }, { fetchFn: fetchFn as any });
     expect(pathOf(calls.at(-1)!.url)).toBe('/api/accounting-sync/discounts/puzzle-time');
     expect(calls.at(-1)!.body).toEqual(
-      { mode: 'selected-categories', categoryIds: ['10', '11'], categories: ['10', '11'] });
+      { mode: 'selected', categoryIds: ['10', '11'], categories: ['10', '11'] });
     expect(r.categoryIds).toEqual(['10', '11']);
   });
 });

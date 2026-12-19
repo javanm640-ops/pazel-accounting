@@ -1143,7 +1143,7 @@ export class AccountingService {
       if (compareAtPrice === 0) compareAtPrice = null;
     }
     const body: Record<string, unknown> = {
-      productId: siteProductId, siteProductId, compareAtPrice,
+      productId: siteProductId, siteProductId, compareAtPrice, compareAtPriceToman: compareAtPrice,
     };
     if (input.isPuzzleTime !== undefined) body.isPuzzleTime = !!input.isPuzzleTime;
     const data = await this.siteApi('/api/accounting-sync/discounts/product',
@@ -1175,9 +1175,10 @@ export class AccountingService {
       return v === null || v === undefined || v === '' || !Number.isFinite(n) || n <= 0 ? null : Math.round(n);
     };
     const body: Record<string, unknown> = {
-      code, type, value: Math.round(value),
+      code, type, discountType: type === 'percent' ? 'PERCENT' : 'FIXED', value: Math.round(value),
       minOrderAmount: optNum(input.minOrderAmount),
       maxDiscount: type === 'percent' ? optNum(input.maxDiscount) : null,
+      maxDiscountAmount: type === 'percent' ? optNum(input.maxDiscount) : null,
       usageLimit: optNum(input.usageLimit),
       expiresAt: String(input.expiresAt ?? '').trim() || null,
       isActive: input.isActive === undefined ? true : !!input.isActive,
@@ -1197,7 +1198,8 @@ export class AccountingService {
     if (!mode) throw new Error('حالت پازل تایم مشخص نیست');
     const categoryIds = [...new Set((input.categoryIds ?? [])
       .map(x => String(x).trim()).filter(Boolean))];
-    const body = { mode, categoryIds, categories: categoryIds };
+    const siteMode = mode === 'selected-categories' ? 'selected' : mode;
+    const body = { mode: siteMode, categoryIds, categories: categoryIds };
     const data = await this.siteApi('/api/accounting-sync/discounts/puzzle-time',
       'ثبت تنظیم پازل تایم روی سایت', { method: 'POST', body }, opts);
     this.audit(this.actor(), 'update', 'site_puzzle_time', null, 'mode', null,
