@@ -103,6 +103,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'دفاتر و صورت‌های مالی', page: 'ledger-std', intent: 'ledger:books', tone: 'info' },
       { label: 'خزانه و مالیات', page: 'ledger-std', intent: 'ledger:treasury', tone: 'info' },
       { label: 'ماندهٔ افتتاحیه', page: 'ledger-std', intent: 'ledger:opening', tone: 'warn' },
+      { label: 'سند دوره‌ای و دارایی ثابت', page: 'ledger-std', intent: 'ledger:schedule', tone: 'info' },
       { label: 'اسناد ابطال‌شده', page: 'reports', intent: 'report:voided', tone: 'return' },
       { label: 'لاگ تغییرات', page: 'reports', intent: 'report:audit', tone: 'info' },
     ] },
