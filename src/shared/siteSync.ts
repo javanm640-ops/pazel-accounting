@@ -33,3 +33,50 @@ export function normalizeBaseUrl(raw: string): string {
 }
 export const SYNC_API_KEY_SETTING = 'sync_api_key';
 export const isSecretSetting = (key: string): boolean => key === SYNC_API_KEY_SETTING;
+export const DEFAULT_SYNC_BASE_URL = 'https://pazelsalamati.ir';
+
+// ---------- کاتالوگ سایت (دریافت دسته‌بندی و کالا) ----------
+export interface SiteCatalogCategory {
+  siteCategoryId: string | number; name: string; slug?: string | null;
+  sortOrder?: number | null; isActive?: boolean | null; imageUrl?: string | null;
+}
+export interface SiteCatalogProduct {
+  siteProductId: string | number; name: string; slug?: string | null;
+  sitePriceToman?: number | null; compareAtPriceToman?: number | null;
+  stockQuantity?: number | null; unit?: string | null; weightGrams?: number | null;
+  siteCategoryId?: string | number | null; categoryName?: string | null;
+  barcode?: string | null; imageUrl?: string | null;
+  isActive?: boolean | null; isPuzzleTime?: boolean | null; updatedAt?: string | null;
+}
+export interface CatalogStockDiff { name: string; siteStock: number; localStock: number; }
+export interface CatalogImportResult {
+  ok: true; syncedAt: string; serverTime: string | null; version: string | null;
+  categoriesCreated: number; categoriesUpdated: number; categoriesUnchanged: number;
+  productsCreated: number; productsUpdated: number; productsLinked: number; linked: number;
+  productsUnchanged: number; inactive: number; productsInactive: number;
+  stockDiffCount: number; stockDiffExamples: CatalogStockDiff[]; warnings: string[];
+}
+/**
+ * نرمال‌سازی نام برای وصل کردن کالای موجودِ بدون شناسهٔ سایت:
+ * ي/ك عربی ← ی/ک فارسی، ارقام فارسی/عربی ← لاتین، نیم‌فاصله و فاصله‌های اضافه یکی می‌شوند.
+ */
+export function normalizeCatalogName(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/ي/g, 'ی').replace(/ى/g, 'ی').replace(/ك/g, 'ک').replace(/ة/g, 'ه')
+    .replace(/[ً-ٰٟ]/g, '').replace(/ـ/g, '')
+    .replace(/[\u200c\u00a0]/g, ' ')
+    .trim().replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+/** واحد سایت: فقط «کیلوگرم» وزنی است؛ بقیه (عدد، بسته، …) عددی حساب می‌شوند. */
+export const catalogUnitKind = (unitLabel: unknown): 'count' | 'weight' =>
+  normalizeCatalogName(unitLabel) === 'کیلوگرم' ? 'weight' : 'count';
+/** تومان سایت ← ریال صحیح برنامه (×۱۰). مقدار نامعتبر/منفی یعنی null تا قیمت قبلی پاک نشود. */
+export function tomanToRials(toman: unknown): number | null {
+  if (toman === null || toman === undefined || toman === '') return null;
+  const n = Number(toman);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 10);
+}

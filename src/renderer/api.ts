@@ -18,7 +18,7 @@ export const api = () => {
   return wrapApi(window.api, LIST_METHODS);
 };
 
-export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; }
+export interface Product { id: number; name: string; barcode: string | null; unit: 'count' | 'weight'; storePriceRials: number; sitePriceRials: number; minStock: number; taxId: string | null; vatRateBp: number; category: string | null; purchasePriceRials: number; preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null; barcodes?: string[]; active: number; stockQty: number; stockValueRials: number; avgCostScaled: number; siteProductId?: string | null; siteCategoryId?: string | null; siteSlug?: string | null; siteStockQty?: number | null; siteImageUrl?: string | null; siteUnitLabel?: string | null; siteCompareAtPriceRials?: number | null; siteSyncedAt?: string | null; }
 export interface Party {
   id: number; name: string; party_type: 'individual' | 'company'; phone: string | null; mobile: string | null;
   email: string | null; contact_name: string | null; address: string | null; city: string | null;

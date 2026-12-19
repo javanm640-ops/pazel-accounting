@@ -204,6 +204,23 @@ function migrate(db: Db): void {
     unit_price_rials INTEGER NOT NULL DEFAULT 0, total_rials INTEGER NOT NULL DEFAULT 0,
     UNIQUE(site_order_id, site_line_id));
   `);
+  // ---- دریافت کاتالوگ سایت: دسته‌بندی‌ها و شناسه/مشخصات سایت روی کالا (افزایشی؛ دادهٔ قبلی حفظ می‌شود) ----
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY, site_category_id TEXT UNIQUE, name TEXT NOT NULL,
+    slug TEXT, sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, image_url TEXT);
+  CREATE INDEX IF NOT EXISTS idx_categories_sort ON categories(active, sort_order, name);
+  `);
+  addMissingColumns(db, 'products', {
+    site_product_id: 'TEXT', site_category_id: 'TEXT', site_slug: 'TEXT',
+    site_stock_qty: 'INTEGER', site_image_url: 'TEXT', site_unit_label: 'TEXT',
+    site_compare_at_price_rials: 'INTEGER', site_synced_at: 'TEXT',
+  });
+  db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_products_site_product_id ON products(site_product_id)
+    WHERE site_product_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_products_site_category ON products(site_category_id);
+  `);
   addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
   addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)
@@ -291,6 +308,7 @@ function seedReference(db: Db): void {
     // همگام‌سازی سایت: پیش‌فرض غیرفعال؛ کلید API فقط وقتی کاربر وارد کند ساخته می‌شود.
     ['sync_enabled', '0'], ['sync_base_url', ''], ['sync_cursor', '0'],
     ['sync_last_at', ''], ['sync_last_status', ''], ['sync_last_error', ''], ['sync_last_error_kind', ''],
+    ['sync_catalog_last_at', ''], ['sync_catalog_last_result', ''],
   ];
   const insS = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)');
   for (const [k, v] of settings) insS.run(k, v);

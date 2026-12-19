@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './backupCrypto';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../shared/auth';
-import { backoffMs, isSecretSetting, maskApiKey, normalizeBaseUrl, sellableQty, SYNC_STATE_FA, type SyncState } from '../shared/siteSync';
+import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../shared/siteSync';
 
 export interface SyncFetchResponse { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; }
 export type SyncFetch = (url: string, init?: any) => Promise<SyncFetchResponse>;
@@ -190,7 +190,7 @@ export class AccountingService {
       const sellable = sellableQty(prod.stockQty, safety);
       // قیمت سایت عمداً در رویداد موجودی نیست؛ فقط رویداد price_changedِ تأییدشده قیمت می‌فرستد.
       this.queueSyncEvent('stock_changed', 'product', pid, {
-        productId: pid, barcode: prod.barcode, unit: prod.unit, documentId,
+        productId: pid, siteProductId: prod.siteProductId ?? null, barcode: prod.barcode, unit: prod.unit, documentId,
         stockQty: prod.stockQty, safetyStock: safety,
         sellableQty: sellable, siteAvailableQty: sellable, siteInStock: sellable > 0,
       });
@@ -212,10 +212,10 @@ export class AccountingService {
     }
   }
   /** خطای همگام‌سازی بدون کلید API ذخیره/نمایش داده می‌شود، حتی اگر سرور آن را برگرداند. */
-  private sanitizeSyncError(msg: string): string {
-    const key = this.rawSetting('sync_api_key');
+  private sanitizeSyncError(msg: string, extraKey?: string): string {
     let out = String(msg ?? '');
-    if (key) out = out.split(key).join('•••');
+    for (const key of [this.rawSetting('sync_api_key'), extraKey ?? ''])
+      if (key) out = out.split(key).join('•••');
     return out.slice(0, 500);
   }
   /** خروجی موجودی قابل فروش سایت با موجودی اطمینان (برای بررسی دستی؛ ارسال واقعی با صف رویداد است). */
@@ -247,6 +247,8 @@ export class AccountingService {
   getSyncSettings() {
     const state = this.syncState();
     const key = this.rawSetting('sync_api_key');
+    let lastCatalogSyncResult: CatalogImportResult | null = null;
+    try { lastCatalogSyncResult = JSON.parse(this.rawSetting('sync_catalog_last_result') || 'null'); } catch { lastCatalogSyncResult = null; }
     return {
       enabled: this.rawSetting('sync_enabled', '0') === '1',
       baseUrl: this.rawSetting('sync_base_url'),
@@ -261,6 +263,8 @@ export class AccountingService {
       cursor: this.rawSetting('sync_cursor', '0'),
       cutoffSiteSeq: this.cutoffSiteSeq(),
       pendingOrdersCount: Number(this.one("SELECT COUNT(*) n FROM site_orders WHERE status IN ('pending','needs_decision')").n),
+      lastCatalogSyncAt: this.rawSetting('sync_catalog_last_at') || null,
+      lastCatalogSyncResult,
     };
   }
   getSyncStatus() { return this.getSyncSettings(); }
@@ -287,8 +291,8 @@ export class AccountingService {
   private syncConfig(override?: { baseUrl?: string; apiKey?: string }): { baseUrl: string; apiKey: string } {
     const baseUrl = override?.baseUrl?.trim() ? normalizeBaseUrl(override.baseUrl) : this.rawSetting('sync_base_url');
     const apiKey = override?.apiKey?.trim() ? override.apiKey.trim() : this.rawSetting('sync_api_key');
-    if (!baseUrl) throw new Error('نشانی API سایت تنظیم نشده است');
-    if (!apiKey) throw new Error('کلید API سایت تنظیم نشده است');
+    if (!baseUrl) throw new Error('نشانی API سایت تنظیم نشده است؛ اول آن را در تنظیمات همگام‌سازی وارد کنید');
+    if (!apiKey) throw new Error('کلید API سایت تنظیم نشده است؛ اول آن را در تنظیمات همگام‌سازی وارد کنید');
     return { baseUrl, apiKey };
   }
   private async syncRequest(cfg: { baseUrl: string; apiKey: string }, path: string,
@@ -313,7 +317,7 @@ export class AccountingService {
     let data: any = null;
     try { data = await res.json(); } catch { try { data = { message: await res.text() }; } catch { data = null; } }
     if (!res.ok) {
-      const msg = this.sanitizeSyncError(data?.message ?? data?.error ?? `پاسخ سایت: ${res.status}`);
+      const msg = this.sanitizeSyncError(data?.message ?? data?.error ?? `پاسخ سایت: ${res.status}`, cfg.apiKey);
       throw Object.assign(new Error(msg), { kind: res.status === 401 || res.status === 403 ? 'auth' : 'http', status: res.status });
     }
     return data ?? {};
@@ -323,6 +327,226 @@ export class AccountingService {
     const cfg = this.syncConfig(input);
     const data = await this.syncRequest(cfg, '/api/accounting-sync/ping', {}, opts.fetchFn);
     return { ok: true, message: 'اتصال به سایت برقرار است', serverTime: data.serverTime ?? null, version: data.version ?? null };
+  }
+  /**
+   * دریافت کاتالوگ سایت (دسته‌بندی + کالا) و اعمال در یک تراکنش.
+   * نشانی/کلید از تنظیمات ذخیره‌شده می‌آید (رابط قبل از صدا زدن ذخیره می‌کند)؛
+   * مقدار در حال ویرایش هم مثل تست اتصال پذیرفته می‌شود. فعال بودن همگام‌سازی
+   * خودکار شرط نیست تا دریافت اول با یک کلیک بعد از وارد کردن کلید انجام شود.
+   * قیمت خرید، قیمت فروشگاه، حداقل/اطمینان موجودی و موجودی برنامه دست نمی‌خورد؛
+   * موجودی سایت فقط در site_stock_qty برای اطلاع‌رسانی می‌نشیند و حرکت انبار نمی‌سازد.
+   */
+  async importCatalogFromSite(
+    input?: { baseUrl?: string; apiKey?: string } & SyncRunOptions,
+    opts: SyncRunOptions = {},
+  ): Promise<CatalogImportResult> {
+    this.requirePerm('settings', 'edit');
+    const cfg = this.syncConfig(input);
+    let data: any;
+    try {
+      data = await this.syncRequest(cfg, '/api/accounting-sync/catalog', {}, opts.fetchFn ?? input?.fetchFn);
+    } catch (e: any) {
+      if (e?.status === 401 || e?.status === 403)
+        throw new Error('کلید API سایت اشتباه یا باطل است؛ کلید درست را وارد کنید');
+      if (e?.kind === 'network')
+        throw new Error('اتصال به سایت برقرار نشد؛ اینترنت و نشانی سایت را بررسی کنید');
+      throw new Error(this.sanitizeSyncError(
+        e?.status ? `دریافت محصولات از سایت ناموفق بود (پاسخ سایت: ${e.status})` : 'دریافت محصولات از سایت ناموفق بود',
+        cfg.apiKey));
+    }
+    if (!data || data.ok === false || !Array.isArray(data.categories) || !Array.isArray(data.products))
+      throw new Error('پاسخ سایت قالب کاتالوگ معتبر ندارد؛ دسته‌بندی و کالا دریافت نشد');
+    return this.applySiteCatalog(data);
+  }
+  /** اعمال کاتالوگ دریافتی؛ همه‌چیز یا با هم ثبت می‌شود یا هیچ‌کدام (یک تراکنش). */
+  private applySiteCatalog(data: any): CatalogImportResult {
+    const syncedAt = new Date().toISOString();
+    return this.tx(() => {
+      const warnings: string[] = [];
+      let suppressedWarnings = 0;
+      const warn = (msg: string) => { if (warnings.length < 50) warnings.push(msg); else suppressedWarnings++; };
+
+      // ---- دسته‌بندی‌ها: تطبیق با شناسهٔ سایت ----
+      let categoriesCreated = 0, categoriesUpdated = 0, categoriesUnchanged = 0;
+      const categoryNameBySiteId = new Map<string, string>();
+      const seenCategoryIds = new Set<string>();
+      for (const c of data.categories) {
+        const siteCategoryId = String(c?.siteCategoryId ?? '').trim();
+        const name = String(c?.name ?? '').trim();
+        if (!siteCategoryId || !name) { warn('یک دسته‌بندی سایت بدون شناسه یا نام رد شد'); continue; }
+        if (seenCategoryIds.has(siteCategoryId)) { warn(`دسته‌بندی «${name}» در پاسخ سایت تکراری بود و فقط یک بار اعمال شد`); continue; }
+        seenCategoryIds.add(siteCategoryId);
+        categoryNameBySiteId.set(siteCategoryId, name);
+        const slug = String(c.slug ?? '').trim() || null;
+        const sortOrder = Math.trunc(Number(c.sortOrder ?? 0)) || 0;
+        const active = c.isActive === false || c.isActive === 0 ? 0 : 1;
+        const imageUrl = String(c.imageUrl ?? '').trim() || null;
+        const existing = this.one('SELECT * FROM categories WHERE site_category_id=?', siteCategoryId);
+        if (!existing) {
+          this.run('INSERT INTO categories(site_category_id,name,slug,sort_order,active,image_url) VALUES (?,?,?,?,?,?)',
+            siteCategoryId, name, slug, sortOrder, active, imageUrl);
+          categoriesCreated++;
+        } else if (existing.name !== name || (existing.slug ?? null) !== slug || existing.sort_order !== sortOrder
+          || existing.active !== active || (existing.image_url ?? null) !== imageUrl) {
+          this.db.prepare('UPDATE categories SET name=?,slug=?,sort_order=?,active=?,image_url=? WHERE id=?')
+            .run(name, slug, sortOrder, active, imageUrl, existing.id);
+          categoriesUpdated++;
+        } else categoriesUnchanged++;
+      }
+
+      // ---- کالاها ----
+      const allProducts = this.all('SELECT * FROM products');
+      const bySiteId = new Map<string, any>();
+      const unlinkedByName = new Map<string, any[]>();
+      for (const p of allProducts) {
+        if (p.site_product_id) bySiteId.set(String(p.site_product_id), p);
+        else {
+          const key = normalizeCatalogName(p.name);
+          unlinkedByName.set(key, [...(unlinkedByName.get(key) ?? []), p]);
+        }
+      }
+      const barcodeOwner = new Map<string, number>();
+      for (const r of this.all('SELECT id, barcode FROM products WHERE barcode IS NOT NULL AND barcode<>\'\''))
+        barcodeOwner.set(String(r.barcode), r.id);
+      for (const r of this.all('SELECT product_id, barcode FROM product_barcodes'))
+        if (!barcodeOwner.has(String(r.barcode))) barcodeOwner.set(String(r.barcode), r.product_id);
+      const localStock = new Map<number, number>(
+        this.all('SELECT product_id, COALESCE(SUM(qty),0) q FROM stock_movements GROUP BY product_id')
+          .map((r: any) => [Number(r.product_id), Number(r.q)]));
+
+      let productsCreated = 0, productsUpdated = 0, productsLinked = 0, productsUnchanged = 0, inactive = 0;
+      let stockDiffCount = 0;
+      const stockDiffExamples: CatalogImportResult['stockDiffExamples'] = [];
+      const seenProductIds = new Set<string>();
+      const claimedLocalIds = new Set<number>();
+
+      for (const sp of data.products) {
+        const siteProductId = String(sp?.siteProductId ?? '').trim();
+        const name = String(sp?.name ?? '').trim();
+        if (!siteProductId || !name) { warn('یک کالای سایت بدون شناسه یا نام رد شد'); continue; }
+        if (seenProductIds.has(siteProductId)) { warn(`کالای «${name}» در پاسخ سایت تکراری بود و فقط یک بار اعمال شد`); continue; }
+        seenProductIds.add(siteProductId);
+
+        const active = sp.isActive === false || sp.isActive === 0 ? 0 : 1;
+        if (!active) inactive++;
+        const siteCategoryId = String(sp.siteCategoryId ?? '').trim() || null;
+        const categoryName = String(sp.categoryName ?? '').trim()
+          || (siteCategoryId ? categoryNameBySiteId.get(siteCategoryId) ?? '' : '');
+        if (siteCategoryId && !categoryNameBySiteId.has(siteCategoryId) && !String(sp.categoryName ?? '').trim())
+          warn(`دسته‌بندی کالای «${name}» در فهرست دسته‌بندی‌های سایت نبود`);
+        const unitLabel = String(sp.unit ?? '').trim() || null;
+        const siteUnit = catalogUnitKind(unitLabel);
+        const sitePriceRials = tomanToRials(sp.sitePriceToman);
+        if (sitePriceRials === null) warn(`قیمت سایت کالای «${name}» معتبر نبود`);
+        const compareAtRials = 'compareAtPriceToman' in sp ? tomanToRials(sp.compareAtPriceToman) : undefined;
+        const stockRaw = Number(sp.stockQuantity);
+        const siteStock = sp.stockQuantity === null || sp.stockQuantity === undefined || !Number.isFinite(stockRaw)
+          ? null : Math.trunc(stockRaw);
+        const slug = String(sp.slug ?? '').trim() || null;
+        const imageUrl = String(sp.imageUrl ?? '').trim() || null;
+        const barcode = String(sp.barcode ?? '').trim() || null;
+
+        let existing = bySiteId.get(siteProductId) ?? null;
+        let linkedNow = false;
+        if (!existing) {
+          const candidates = (unlinkedByName.get(normalizeCatalogName(name)) ?? [])
+            .filter((p: any) => !claimedLocalIds.has(p.id));
+          if (candidates.length === 1) { existing = candidates[0]; linkedNow = true; }
+          else if (candidates.length > 1)
+            warn(`برای «${name}» چند کالای هم‌نامِ وصل‌نشده در برنامه هست؛ کالای تازه ساخته شد تا اشتباه وصل نشود`);
+        }
+
+        let productId: number;
+        if (!existing) {
+          const price = sitePriceRials ?? 0;
+          let useBarcode: string | null = null;
+          if (barcode) {
+            if (barcodeOwner.has(barcode)) warn(`بارکد کالای «${name}» قبلاً روی کالای دیگری است و ثبت نشد`);
+            else useBarcode = barcode;
+          }
+          productId = this.run(`INSERT INTO products(name,barcode,unit,store_price_rials,site_price_rials,min_stock,
+            category,purchase_price_rials,safety_stock,active,site_product_id,site_category_id,site_slug,
+            site_stock_qty,site_image_url,site_unit_label,site_compare_at_price_rials,site_synced_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            name, useBarcode, siteUnit, price, price, 2,
+            categoryName || null, 0, 0, active, siteProductId, siteCategoryId, slug,
+            siteStock, imageUrl, unitLabel, compareAtRials ?? null, syncedAt);
+          if (useBarcode) {
+            this.run('INSERT OR IGNORE INTO product_barcodes(product_id,barcode) VALUES (?,?)', productId, useBarcode);
+            barcodeOwner.set(useBarcode, productId);
+          }
+          productsCreated++;
+        } else {
+          productId = existing.id;
+          if (existing.unit !== siteUnit)
+            warn(`واحد «${name}» در سایت ${unitLabel ?? '—'} است ولی در برنامه ${existing.unit === 'weight' ? 'وزنی' : 'عددی'} مانده و خودکار عوض نشد`);
+          // بارکد موجود دست نمی‌خورد؛ فقط اگر خالی و آزاد باشد از سایت پر می‌شود.
+          let fillBarcode: string | null = null;
+          if (barcode && !existing.barcode) {
+            const owner = barcodeOwner.get(barcode);
+            if (owner === undefined || owner === productId) fillBarcode = barcode;
+            else warn(`بارکد کالای «${name}» قبلاً روی کالای دیگری است و ثبت نشد`);
+          }
+          const next = {
+            name,
+            category: categoryName || (siteCategoryId ? existing.category ?? null : null),
+            site_product_id: siteProductId,
+            site_category_id: siteCategoryId,
+            site_slug: slug,
+            site_price_rials: sitePriceRials ?? existing.site_price_rials,
+            site_compare_at_price_rials: compareAtRials === undefined
+              ? existing.site_compare_at_price_rials ?? null : compareAtRials,
+            site_stock_qty: siteStock ?? existing.site_stock_qty ?? null,
+            site_image_url: imageUrl,
+            site_unit_label: unitLabel,
+            active,
+            barcode: fillBarcode ?? existing.barcode ?? null,
+          };
+          const changed = Object.entries(next).some(([k, v]) => (existing[k] ?? null) !== v);
+          // فقط مشخصات سایت به‌روز می‌شود؛ قیمت فروشگاه/خرید، حداقل و اطمینان موجودی و واحد حفظ می‌شود.
+          this.db.prepare(`UPDATE products SET name=?,category=?,site_product_id=?,site_category_id=?,site_slug=?,
+            site_price_rials=?,site_compare_at_price_rials=?,site_stock_qty=?,site_image_url=?,site_unit_label=?,
+            active=?,barcode=?,site_synced_at=? WHERE id=?`)
+            .run(next.name, next.category, next.site_product_id, next.site_category_id, next.site_slug,
+              next.site_price_rials, next.site_compare_at_price_rials, next.site_stock_qty, next.site_image_url,
+              next.site_unit_label, next.active, next.barcode, syncedAt, productId);
+          if (fillBarcode) {
+            this.run('INSERT OR IGNORE INTO product_barcodes(product_id,barcode) VALUES (?,?)', productId, fillBarcode);
+            barcodeOwner.set(fillBarcode, productId);
+          }
+          if (linkedNow) productsLinked++;
+          else if (changed) productsUpdated++;
+          else productsUnchanged++;
+        }
+        claimedLocalIds.add(productId);
+        bySiteId.set(siteProductId, { id: productId });
+
+        const local = localStock.get(productId) ?? 0;
+        if (siteStock !== null && siteStock !== local) {
+          stockDiffCount++;
+          if (stockDiffExamples.length < 10)
+            stockDiffExamples.push({ name, siteStock, localStock: local });
+        }
+      }
+      if (suppressedWarnings > 0) warnings.push(`و ${suppressedWarnings} هشدار دیگر`);
+
+      const result: CatalogImportResult = {
+        ok: true, syncedAt,
+        serverTime: data.serverTime ? String(data.serverTime) : null,
+        version: data.version === undefined || data.version === null ? null : String(data.version),
+        categoriesCreated, categoriesUpdated, categoriesUnchanged,
+        productsCreated, productsUpdated, productsLinked, linked: productsLinked,
+        productsUnchanged, inactive, productsInactive: inactive,
+        stockDiffCount, stockDiffExamples, warnings,
+      };
+      this.writeSetting('sync_catalog_last_at', syncedAt);
+      this.writeSetting('sync_catalog_last_result', JSON.stringify(result));
+      this.audit(this.actor(), 'catalog_import', 'site_catalog', null, 'catalog', null, JSON.stringify({
+        categoriesCreated, categoriesUpdated, productsCreated, productsUpdated,
+        productsLinked, inactive, stockDiffCount,
+      }));
+      return result;
+    });
   }
   /**
    * نقطهٔ برش (watermark): آخرین شمارهٔ رویداد سایت که اثرش در موجودی برنامه هست.
@@ -370,6 +594,11 @@ export class AccountingService {
   private resolveSiteProduct(item: any): number | null {
     const pid = Number(item.accountingProductId ?? item.productId ?? 0);
     if (pid && this.one('SELECT id FROM products WHERE id=? AND active=1', pid)) return pid;
+    const siteProductId = String(item.siteProductId ?? '').trim();
+    if (siteProductId) {
+      const bySite = this.one('SELECT id FROM products WHERE site_product_id=? AND active=1', siteProductId);
+      if (bySite) return Number(bySite.id);
+    }
     const barcode = String(item.barcode ?? '').trim();
     if (barcode) {
       const byBarcode = this.one('SELECT product_id FROM product_barcodes WHERE barcode=?', barcode)
@@ -637,7 +866,10 @@ export class AccountingService {
     const r = this.one('SELECT * FROM products WHERE id=?', id);
     if (!r) throw new Error('product not found');
     const s = this.stockOf(id);
-    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled };
+    return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled,
+      siteProductId: r.site_product_id ?? null, siteCategoryId: r.site_category_id ?? null, siteSlug: r.site_slug ?? null,
+      siteStockQty: r.site_stock_qty ?? null, siteImageUrl: r.site_image_url ?? null, siteUnitLabel: r.site_unit_label ?? null,
+      siteCompareAtPriceRials: r.site_compare_at_price_rials ?? null, siteSyncedAt: r.site_synced_at ?? null };
   }
   /** نمای عمومی کالا؛ قیمت خرید و بهای تمام‌شده بدون مجوز حساس ماسک می‌شوند. */
   getProduct(id: number): Product {
@@ -983,7 +1215,7 @@ export class AccountingService {
         this.audit(userId, 'update', 'product', s.product_id, 'store_price_rials', s.old_store_price_rials, s.new_store_price_rials);
         this.audit(userId, 'update', 'product', s.product_id, 'site_price_rials', s.old_site_price_rials, s.new_site_price_rials);
         const prod = this.getProduct(s.product_id);
-        this.queueSyncEvent('price_changed', 'product', s.product_id, { productId: s.product_id, barcode: prod.barcode, unit: prod.unit, sitePriceRials: s.new_site_price_rials, previousSitePriceRials: s.old_site_price_rials, approved: true });
+        this.queueSyncEvent('price_changed', 'product', s.product_id, { productId: s.product_id, siteProductId: prod.siteProductId ?? null, barcode: prod.barcode, unit: prod.unit, sitePriceRials: s.new_site_price_rials, previousSitePriceRials: s.old_site_price_rials, approved: true });
       }
       this.db.prepare('UPDATE price_suggestions SET status=?, decided_by=?, decided_at=? WHERE id=?')
         .run(approve ? 'approved' : 'rejected', userId, new Date().toISOString(), id);
@@ -1701,7 +1933,7 @@ export class AccountingService {
           'category', 'purchase_price_rials', 'preferred_supplier_id', 'safety_stock', 'price_alert_threshold_bp']);
       // تغییر دستی قیمت سایت توسط مدیر = تغییر تأییدشده؛ فقط همین رویداد قیمت به سایت می‌فرستد.
       if (before.sitePriceRials !== input.sitePriceRials)
-        this.queueSyncEvent('price_changed', 'product', id, { productId: id, barcode: input.barcode ?? before.barcode,
+        this.queueSyncEvent('price_changed', 'product', id, { productId: id, siteProductId: before.siteProductId ?? null, barcode: input.barcode ?? before.barcode,
           unit: input.unit, sitePriceRials: input.sitePriceRials, previousSitePriceRials: before.sitePriceRials, approved: true });
       if ((before.safetyStock ?? 0) !== (input.safetyStock ?? 0)) this.queueStockSync([id], null);
     });

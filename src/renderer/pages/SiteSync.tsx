@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, asArray, faMoney, faNum, type Store } from '../api';
 import { Badge, Card, DataTable, Field, Icon } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
+import { DEFAULT_SYNC_BASE_URL } from '../../shared/siteSync';
 
 const STATE_BADGE: Record<string, string> = {
   disabled: '', offline: 'warn', syncing: 'info', uptodate: 'ok', error: 'bad',
@@ -15,13 +16,14 @@ const fmtAt = (iso?: string | null) => iso ? `${toShamsi(iso.slice(0, 10))} — 
 /** تنظیمات همگام‌سازی سایت: نشانی API، کلید (ماسک‌شده)، تست اتصال و همگام‌سازی دستی. */
 export function SiteSyncSettings({ s }: { s: Store }) {
   const [st, setSt] = useState<any>(null);
-  const [baseUrl, setBaseUrl] = useState('');
+  const [baseUrl, setBaseUrl] = useState(DEFAULT_SYNC_BASE_URL);
   const [apiKey, setApiKey] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState('');
+  const [catalogResult, setCatalogResult] = useState<any>(null);
   const isManager = !s.currentUser || (s.auth?.permissions ?? []).includes('settings.edit');
   const reload = () => { void api().getSyncSettings().then((d: any) => {
-    setSt(d); setBaseUrl(d.baseUrl ?? ''); setEnabled(!!d.enabled);
+    setSt(d); setBaseUrl(d.baseUrl || DEFAULT_SYNC_BASE_URL); setEnabled(!!d.enabled);
   }).catch(() => {}); };
   useEffect(reload, [s.documents]);
   const run = async (kind: string, fn: () => Promise<any>, ok: string) => {
@@ -35,6 +37,22 @@ export function SiteSyncSettings({ s }: { s: Store }) {
     } catch (e: any) { s.toast(e.message, 'err'); reload(); }
     finally { setBusy(''); }
   };
+  // یک کلیک: نشانی/کلید واردشده اول ذخیره می‌شود، بعد کاتالوگ با همان تنظیمات دریافت می‌شود.
+  const importCatalog = async () => {
+    if (!baseUrl.trim()) { s.toast('نشانی API سایت را وارد کنید', 'err'); return; }
+    if (!apiKey.trim() && !st?.hasApiKey) { s.toast('کلید API سایت را وارد کنید', 'err'); return; }
+    setBusy('catalog');
+    try {
+      await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
+      setApiKey('');
+      const r = await api().importCatalogFromSite();
+      setCatalogResult(r);
+      s.toast(`محصولات سایت دریافت شد: ${faNum(r.productsCreated)} کالای تازه، ${faNum(r.productsUpdated)} به‌روز، ${faNum(r.productsLinked)} وصل‌شده`);
+      reload(); await s.refresh();
+    } catch (e: any) { s.toast(e.message, 'err'); reload(); }
+    finally { setBusy(''); }
+  };
+  const shownCatalog = catalogResult ?? st?.lastCatalogSyncResult ?? null;
   return (
     <Card title="همگام‌سازی با سایت پازل سلامتی" icon="swap">
       <div className="row" style={{ alignItems: 'center' }}>
@@ -61,6 +79,9 @@ export function SiteSyncSettings({ s }: { s: Store }) {
       </label>
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn primary" disabled={!isManager || !!busy}
+          onClick={() => void importCatalog()}>
+          <Icon name="download" size={16} />{busy === 'catalog' ? 'در حال دریافت…' : 'دریافت محصولات از سایت'}</button>
+        <button className="btn" disabled={!isManager || !!busy}
           onClick={() => void run('save', async () => {
             const r = await api().saveSyncSettings({ enabled, baseUrl, apiKey: apiKey || undefined });
             setApiKey(''); return r;
@@ -78,12 +99,36 @@ export function SiteSyncSettings({ s }: { s: Store }) {
             onClick={() => void run('clear', () => api().saveSyncSettings({ enabled: false, baseUrl, clearApiKey: true }),
               'کلید API حذف و همگام‌سازی غیرفعال شد')}>حذف کلید API</button>}
       </div>
+      {shownCatalog && (
+        <div className="glass" style={{ padding: 12, borderRadius: 14, marginTop: 12 }}>
+          <strong>نتیجهٔ دریافت محصولات از سایت</strong>
+          <span className="muted"> — {fmtAt(shownCatalog.syncedAt ?? st?.lastCatalogSyncAt)}</span>
+          <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+            <span className="chip">دسته‌بندی تازه: {faNum(shownCatalog.categoriesCreated ?? 0)}</span>
+            <span className="chip">دسته‌بندی به‌روز: {faNum(shownCatalog.categoriesUpdated ?? 0)}</span>
+            <span className="chip">کالای تازه: {faNum(shownCatalog.productsCreated ?? 0)}</span>
+            <span className="chip">کالای به‌روز: {faNum(shownCatalog.productsUpdated ?? 0)}</span>
+            <span className="chip">وصل‌شده به کالای موجود: {faNum(shownCatalog.productsLinked ?? shownCatalog.linked ?? 0)}</span>
+            {(shownCatalog.inactive ?? 0) > 0 && <span className="chip warn">غیرفعال در سایت: {faNum(shownCatalog.inactive)}</span>}
+            <span className="chip">اختلاف موجودی با سایت: {faNum(shownCatalog.stockDiffCount ?? 0)} کالا</span>
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            موجودی سایت فقط اطلاع‌رسانی است و موجودی برنامه تغییر نکرد؛ قیمت فروشگاه و قیمت خرید هم دست نخورد.
+            فقط نام، دسته‌بندی و قیمت سایت کالا به‌روز شد.</p>
+          {(shownCatalog.stockDiffExamples ?? []).length > 0 && (
+            <p className="muted">
+              نمونهٔ اختلاف موجودی: {(shownCatalog.stockDiffExamples as any[])
+                .map(x => `${x.name} (سایت ${faNum(x.siteStock)}، برنامه ${faNum(x.localStock)})`).join('، ')}</p>)}
+          {(shownCatalog.warnings ?? []).length > 0 && (
+            <p className="muted" style={{ color: 'var(--danger, #c0392b)' }}>
+              هشدار: {(shownCatalog.warnings as string[]).slice(0, 5).join('؛ ')}</p>)}
+        </div>)}
       <p className="muted" style={{ marginTop: 10 }}>
         کلید API فقط روی همین کامپیوتر و داخل دیتابیس برنامه نگه داشته می‌شود؛ در صفحه ماسک‌شده دیده می‌شود و
         در لاگ تغییرات نوشته نمی‌شود. پشتیبان برنامه رمزشده است و تنظیمات را هم دربر می‌گیرد.
-        تا وقتی سمت سایت آماده نشده، همگام‌سازی را غیرفعال نگه دارید؛ رویدادها در صف می‌مانند و گم نمی‌شوند.
-        سفارش پرداخت‌شدهٔ سایت اول اینجا در «سفارش‌های سایت» می‌نشیند و فقط با تأیید شما سند فروش می‌شود
-        تا موجودی دقیقاً یک بار کم شود.</p>
+        «دریافت محصولات از سایت» با کلید واردشده با یک کلیک انجام می‌شود و نیازی به فعال بودن
+        همگام‌سازی خودکار ندارد. سفارش پرداخت‌شدهٔ سایت اول اینجا در «سفارش‌های سایت» می‌نشیند و
+        فقط با تأیید شما سند فروش می‌شود تا موجودی دقیقاً یک بار کم شود.</p>
       {!isManager && <p className="muted">تغییر تنظیمات همگام‌سازی نیازمند مجوز ویرایش تنظیمات است.</p>}
     </Card>
   );
