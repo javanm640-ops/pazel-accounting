@@ -507,25 +507,34 @@ export default function App() {
   );
 }
 
-function AuthLogin({ onDone, toast }: any) {
+function AuthLogin({ onDone }: any) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [shake, setShake] = useState(0);
+  const pwRef = useRef<HTMLInputElement>(null);
   const submit = async () => {
-    setBusy(true);
+    setBusy(true); setError('');
     try { onDone(await api().login(username.trim(), password)); }
-    catch (e: any) { toast('نام کاربری یا رمز اشتباه است', 'err'); setPassword(''); } finally { setBusy(false); }
+    catch (e: any) {
+      // خطا همین‌جا داخل کارت ورود دیده می‌شود (توست بیرون این صفحه رندر نمی‌شد).
+      setError('نام کاربری یا کلمه عبور اشتباه است');
+      setPassword(''); setShake(n => n + 1);
+      requestAnimationFrame(() => pwRef.current?.focus());
+    } finally { setBusy(false); }
   };
   return (
     <div className="auth-wrap">
-      <div className="glass auth-card auth-card-simple">
+      <div key={shake} className={`glass auth-card auth-card-simple ${error ? 'shake' : ''}`}>
         <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
-        <input className="input" dir="ltr" placeholder="نام کاربری" value={username} autoFocus
-          autoComplete="username" onChange={e => setUsername(e.target.value)}
+        <input className={`input ${error ? 'input-error' : ''}`} dir="ltr" placeholder="نام کاربری" value={username} autoFocus
+          autoComplete="username" onChange={e => { setUsername(e.target.value); setError(''); }}
           onKeyDown={e => { if (e.key === 'Enter' && username.trim() && password) void submit(); }} />
-        <input className="input" type="password" placeholder="کلمه عبور" value={password}
-          autoComplete="current-password" onChange={e => setPassword(e.target.value)}
+        <input ref={pwRef} className={`input ${error ? 'input-error' : ''}`} type="password" placeholder="کلمه عبور" value={password}
+          autoComplete="current-password" onChange={e => { setPassword(e.target.value); setError(''); }}
           onKeyDown={e => { if (e.key === 'Enter' && username.trim() && password) void submit(); }} />
+        {error && <div className="auth-error" role="alert"><Icon name="alert" size={17} />{error}</div>}
         <button className="btn primary big" disabled={!username.trim() || !password || busy}
           onClick={() => void submit()}>ورود</button>
       </div>
