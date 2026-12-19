@@ -205,8 +205,9 @@ export class AccountingService {
     }
   }
   listSyncEvents(status?: string, limit = 300) {
-    return status ? this.all('SELECT * FROM sync_events WHERE status=? ORDER BY id LIMIT ?', status, limit)
+    const rows = status ? this.all('SELECT * FROM sync_events WHERE status=? ORDER BY id LIMIT ?', status, limit)
       : this.all('SELECT * FROM sync_events ORDER BY id DESC LIMIT ?', limit);
+    return rows.map((r: any) => ({ ...r, last_error: r.last_error ? this.sanitizeSyncError(r.last_error) : r.last_error }));
   }
   markSyncEvent(id: number, outcome: 'sent' | 'acked' | 'failed', error?: string): void {
     const now = new Date().toISOString();
@@ -221,9 +222,14 @@ export class AccountingService {
   }
   /** خطای همگام‌سازی بدون کلید API ذخیره/نمایش داده می‌شود، حتی اگر سرور آن را برگرداند. */
   private sanitizeSyncError(msg: string, extraKey?: string): string {
-    let out = String(msg ?? '');
+    let out = String(msg ?? '').trim();
     for (const key of [this.rawSetting('sync_api_key'), extraKey ?? ''])
       if (key) out = out.split(key).join('•••');
+    if (/internal server error/i.test(out)) return 'خطای داخلی سایت؛ رویداد در صف می‌ماند و دوباره ارسال می‌شود';
+    if (/^cannot (get|post|put|delete|patch) /i.test(out)) return 'این بخش همگام‌سازی هنوز روی سایت فعال نشده است؛ بقیهٔ کارها سالم‌اند';
+    if (/unauthorized|forbidden|invalid api key/i.test(out)) return 'کلید اتصال سایت اشتباه یا باطل است؛ کلید درست را وارد کنید';
+    if (/bad request|validation/i.test(out)) return 'سایت دادهٔ ارسالی را نپذیرفت؛ رویداد در صف می‌ماند';
+    if (out && !/[؀-ۿ]/.test(out)) return 'همگام‌سازی با سایت ناموفق بود؛ رویداد در صف می‌ماند و دوباره ارسال می‌شود';
     return out.slice(0, 500);
   }
   /** خروجی موجودی قابل فروش سایت با موجودی اطمینان (برای بررسی دستی؛ ارسال واقعی با صف رویداد است). */
@@ -264,7 +270,7 @@ export class AccountingService {
       state, stateFa: SYNC_STATE_FA[state],
       lastSyncAt: this.rawSetting('sync_last_at') || null,
       lastSyncStatus: this.rawSetting('sync_last_status') || null,
-      lastError: this.rawSetting('sync_last_error') || null,
+      lastError: this.rawSetting('sync_last_error') ? this.sanitizeSyncError(this.rawSetting('sync_last_error')) : null,
       pendingCount: this.syncPendingCount(),
       failedCount: Number(this.one("SELECT COUNT(*) n FROM sync_events WHERE status='failed'").n),
       ackedCount: Number(this.one("SELECT COUNT(*) n FROM sync_events WHERE status='acked'").n),

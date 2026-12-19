@@ -36,7 +36,7 @@ function startMock(): Promise<string> {
       req.on('end', () => {
         const body = JSON.parse(raw || '{}');
         received.push(body);
-        if (failEventsTimes > 0) { failEventsTimes--; return send(500, { message: 'خطای موقت سرور' }); }
+        if (failEventsTimes > 0) { failEventsTimes--; return send(500, { message: 'Internal server error' }); }
         const accepted: string[] = [], duplicates: string[] = [];
         for (const e of body.events ?? []) {
           if (appliedUuids.has(e.eventUuid)) duplicates.push(e.eventUuid);
@@ -141,6 +141,13 @@ describe('phase3 push', () => {
     expect(received[0].events[0].eventUuid).toBe(received[1].events[0].eventUuid);
     expect(appliedUuids.size).toBe(received[0].events.length);
     expect(s.getSyncSettings().pendingCount).toBe(0);
+  });
+  it('shows Persian message instead of Internal server error', async () => {
+    await startMock(); seedStock(5, 1); enable(); failEventsTimes = 1;
+    const r: any = await s.syncNow({ sleepFn: noSleep, maxAttempts: 1 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('خطای داخلی سایت');
+    expect(JSON.stringify(s.listSyncEvents())).not.toContain('Internal server error');
   });
   it('offline keeps the queue; later sync drains it', async () => {
     await startMock(); seedStock(5, 1);
