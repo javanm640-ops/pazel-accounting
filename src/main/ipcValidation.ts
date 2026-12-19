@@ -54,6 +54,10 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   journalBook: ['object'], legalJournal: ['object'], trialBalance6: ['object'], accountLedger: ['object'], tafziliLedger: ['object'],
   incomeStatement: ['object'], balanceSheet: ['object'], profitReconciliation: ['object'], vatReconciliation: ['object'],
   exportBookCsv: ['string', 'object'],
+  transferFunds: ['object'], vatQuarters: ['number'], settleVatQuarter: ['number', 'number', 'string'], payVat: ['number', 'number', 'object'],
+  setBankStatementOpening: ['id', 'number'], importBankStatement: ['id', 'string', 'object'], unmatchedLedgerLines: ['id', 'string'],
+  unmatchedStatementLines: ['id', 'string'], autoMatchBank: ['id', 'number'], matchBankLine: ['id', 'id'], unmatchBankLine: ['id'],
+  recordFromStatement: ['id', 'object'], bankReconciliation: ['id', 'string'], cashFlowStatement: ['object'],
 };
 
 function isPlainData(value: unknown, depth: number): boolean {

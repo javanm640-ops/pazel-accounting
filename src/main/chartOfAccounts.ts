@@ -52,6 +52,7 @@ export const STANDARD_CHART: ChartNode[] = [
   M('2030', 'پیش‌دریافت مشتریان', 'credit', 'balance', 'liability', 'customer'),
   // اعتبار مالیات خرید ماهیت بدهکار دارد ولی کنار مالیات فروش می‌ماند تا تسویهٔ دوره‌ای ساده باشد (روش رایج).
   M('2040', 'اعتبار مالیات بر ارزش افزودهٔ خرید', 'debit', 'balance', 'asset'),
+  M('2045', 'حساب تسویهٔ مالیات بر ارزش افزوده', 'both', 'balance', 'liability'),
   M('2050', 'مالیات بر ارزش افزودهٔ فروش پرداختنی', 'credit', 'balance', 'liability'),
   M('2060', 'حقوق و دستمزد پرداختنی', 'credit', 'balance', 'liability', 'person'),
   M('2070', 'بیمهٔ پرداختنی', 'credit', 'balance', 'liability'),
@@ -129,6 +130,7 @@ export const ACCOUNT_ROLES: { role: string; name: string; code: string; locked: 
   { role: 'customer_prepayment', name: 'پیش‌دریافت مشتریان', code: '2030', locked: true },
   { role: 'vat_input', name: 'اعتبار مالیات خرید', code: '2040', locked: true },
   { role: 'vat_output', name: 'مالیات فروش پرداختنی', code: '2050', locked: true },
+  { role: 'vat_settlement', name: 'تسویهٔ مالیات بر ارزش افزوده', code: '2045', locked: true },
   { role: 'capital', name: 'سرمایه / افتتاحیه', code: '3010', locked: true },
   { role: 'retained_earnings', name: 'سود (زیان) انباشته', code: '3030', locked: true },
   { role: 'pnl_summary', name: 'خلاصهٔ سود و زیان', code: '3040', locked: true },
@@ -141,6 +143,8 @@ export const ACCOUNT_ROLES: { role: string; name: string; code: string; locked: 
   { role: 'cogs', name: 'بهای تمام‌شده', code: '5010', locked: false },
   { role: 'expense_other', name: 'هزینه‌های بدون دسته', code: '6010', locked: false },
   { role: 'gateway_fee', name: 'کارمزد درگاه', code: '6020', locked: false },
+  { role: 'bank_fee', name: 'کارمزد بانکی', code: '6140', locked: false },
+  { role: 'bank_interest', name: 'سود سپردهٔ بانکی', code: '4110', locked: false },
   { role: 'settlement_offset', name: 'تهاتر و تخفیف تسویه', code: '7020', locked: false },
 ];
 

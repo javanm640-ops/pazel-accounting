@@ -5,10 +5,11 @@ import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth
 import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
 import { installLedgerGuards, LEDGER_GUARD_PREFIX } from './ledgerGuards';
 import { seedFiscal } from './fiscal';
+import { seedTreasury } from './treasuryDb';
 import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf, statementLineFor } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-19-books-statements';
+export const SCHEMA_REVISION = '2026-12-19-treasury';
 
 export type Db = DatabaseSync;
 
@@ -31,6 +32,7 @@ export function openDb(path: string): Db {
   seedReference(db);
   seedChart(db);
   seedFiscal(db);
+  seedTreasury(db);
   grantFiscalPermissionsOnce(db);
   // قفل دفتر در سطح دیتابیس: سند نهایی و ردیف‌های حسابداری/انبار/پرداخت قابل ویرایش یا حذف نیستند.
   installLedgerGuards(db);

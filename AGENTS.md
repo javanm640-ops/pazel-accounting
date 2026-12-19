@@ -98,3 +98,10 @@
 - هر حساب `statement_line` دارد (STATEMENT_LINES در chartOfAccounts)؛ حساب تازه از والد ارث می‌برد. incomeStatement و balanceSheet از روی همین خط‌ها ساخته می‌شوند و مجوز view_profit_loss می‌خواهند.
 - شمارهٔ سند حسابداری به ترتیب ثبت است؛ دفاتر به ترتیب تاریخ مرتب می‌شوند.
 - exportBookCsv خروجی CSV با BOM برای اکسل.
+
+## خزانه و مالیات (مرحلهٔ ۴، ۲۸ آذر ۱۴۰۵)
+- `src/main/service/treasury.ts` و جدول‌ها در `src/main/treasuryDb.ts`.
+- ارزش افزوده فصلی: settleVatQuarter فقط وقتی هر سه ماه فصل قفل است، فصل‌ها به ترتیب، تاریخ سند بعد از پایان فصل. سند: بد ۲۰۵۰ / بس ۲۰۴۰ / مانده به ۲۰۴۵. payVat فقط وقتی مانده پرداختنی است. فروش هنوز مالیات فروش نمی‌زند (رفتار قبلی حفظ شد).
+- transferFunds: انتقال بین صندوق و بانک با کارمزد اختیاری (۶۱۴۰).
+- مغایرت بانکی: importBankStatement (CSV، تاریخ شمسی یا میلادی، رقم فارسی، ردیف تکراری رد)، autoMatchBank (فقط جفت یکتا؛ اول تاریخ دقیق بعد با فاصلهٔ مجاز)، matchBankLine/unmatchBankLine، recordFromStatement (کارمزد ۶۱۴۰ یا سود ۴۱۱۰ و تطبیق خودکار)، bankReconciliation.
+- cashFlowStatement روش مستقیم: اثر نقدی = قرینهٔ ردیف‌های غیرنقد همان سند؛ دسته‌بندی با نقش حساب و statement_line. اختتامیه و افتتاحیه حساب نمی‌شوند.

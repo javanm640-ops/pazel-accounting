@@ -19,6 +19,7 @@ function registerIpc(): void {
     'listExpenseCategories','createExpenseCategory','updateExpenseCategory','listTafziliPersons','createTafziliPerson','updateTafziliPerson',
     'createVoucherDraft','updateVoucherDraft','deleteVoucherDraft','postVoucher','postVoucherDirect','makeVoucherPermanent',
     'makeVouchersPermanentUntil','reverseVoucher','getVoucher','listVouchers','trialBalanceByLevel',
+    'transferFunds','vatQuarters','settleVatQuarter','payVat','setBankStatementOpening','importBankStatement','unmatchedLedgerLines','unmatchedStatementLines','autoMatchBank','matchBankLine','unmatchBankLine','recordFromStatement','bankReconciliation','cashFlowStatement',
     'journalBook','legalJournal','trialBalance6','accountLedger','tafziliLedger','incomeStatement','balanceSheet','profitReconciliation','vatReconciliation','exportBookCsv',
     'listFiscalYears','openNextFiscalYear','lockPeriod','unlockPeriod','fiscalCloseCheck','closeFiscalYear','trialBalanceForYear','journalEntryNumber',
     'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
