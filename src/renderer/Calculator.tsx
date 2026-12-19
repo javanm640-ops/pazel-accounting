@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { parseNum } from './api';
 import { Icon } from './ui';
-import { applyOp, percentOf, roundCalc, type CalcOp } from '../shared/calc';
+import { applyOp, percentOf, persianAmountWords, roundCalc, type CalcOp } from '../shared/calc';
 
 type HistoryItem = { expr: string; result: number; at: number };
 const HISTORY_KEY = 'pazel.calcHistory';
@@ -36,6 +36,16 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
   const value = parseNum(display);
   const fa = (v: number) => roundCalc(v).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
   const opLabel = (o: CalcOp) => o === '*' ? '×' : o === '/' ? '÷' : o === '-' ? '−' : '+';
+  const faDigits = (t: string) => t.replace(/[0-9]/g, c => '۰۱۲۳۴۵۶۷۸۹'[Number(c)]);
+  const [intPartRaw, decPart] = display.split('.');
+  const intDigits = intPartRaw.replace('-', '');
+  const grouped = intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬');
+  const displayText = faDigits((display.startsWith('-') ? '−' : '') + grouped + (decPart !== undefined ? '٫' + decPart : ''))
+    + (op ? ` ${opLabel(op)}` : '');
+  const displayFont = displayText.length <= 13 ? 24 : displayText.length <= 17 ? 20
+    : displayText.length <= 22 ? 17 : displayText.length <= 28 ? 14 : 12;
+  const amountWords = (display.startsWith('-') ? 'منفی ' : '') + persianAmountWords(intDigits)
+    + (decPart && Number(decPart) ? ` و ${faDigits(decPart)} صدم` : '');
 
   useEffect(() => { rootRef.current?.focus(); }, []);
   useEffect(() => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch { /* حافظهٔ مرورگر پر است */ } }, [history]);
@@ -47,6 +57,7 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
   };
 
   const digit = (d: string) => {
+    if (!fresh && d !== '.' && display.replace(/[^0-9]/g, '').length >= 20) return;
     setShowHistory(false);
     setDisplay(fresh || display === '0' ? (d === '.' ? '0.' : d) : display + d);
     setFresh(false);
@@ -125,7 +136,8 @@ export function CalculatorWindow({ onClose }: { onClose: () => void }) {
         <button type="button" className="icon-btn" aria-label="بستن ماشین‌حساب" title="بستن (F11)"
           onPointerDown={e => e.stopPropagation()} onClick={onClose}><Icon name="x" size={16} /></button>
       </div>
-      <div className="calc-display" dir="ltr">{fa(value)}{op ? ` ${opLabel(op)}` : ''}</div>
+      <div className="calc-display" dir="ltr" style={{ fontSize: displayFont }}>{displayText}</div>
+      <div className="calc-words">{amountWords} تومان</div>
       <div className="calc-memory" dir="ltr">
         {memKeys.map(([label, fn, title]) => (
           <button key={label} type="button" className="calc-mem-key" title={title} disabled={(label === 'MC' || label === 'MR') && memory === 0}

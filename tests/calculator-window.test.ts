@@ -40,3 +40,12 @@ describe('calculator floating window', () => {
     expect(calc).toContain('setShowHistory(false)');
   });
 });
+
+import { persianAmountWords } from '../src/shared/calc';
+describe('persian amount words', () => {
+  it('converts up to 20 digits', () => {
+    expect(persianAmountWords('0')).toBe('صفر');
+    expect(persianAmountWords('990000')).toBe('نهصد و نود هزار');
+    expect(persianAmountWords('12345678901234567890')).toContain('کوینتیلیون');
+  });
+});
