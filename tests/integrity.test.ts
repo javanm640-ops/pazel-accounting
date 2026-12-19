@@ -4,7 +4,7 @@ import { AccountingService } from '../src/main/service';
 
 let db: ReturnType<typeof openDb>;
 let s: AccountingService;
-beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 function rng(seed: number) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 0x100000000; }; }
 const level = (key: string) => s.integrityCheck().checks.find((c: any) => c.key === key)?.level;
 const dropGuards = () => { for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as any[]) db.exec(`DROP TRIGGER "${t.name}"`); };
