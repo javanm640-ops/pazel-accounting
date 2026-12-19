@@ -9,7 +9,7 @@ import { LEGACY_ACCOUNT_CODES, STANDARD_CHART } from '../src/main/chartOfAccount
 
 let db: ReturnType<typeof openDb>;
 let s: AccountingService;
-beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 
 function base() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده' });

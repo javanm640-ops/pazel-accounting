@@ -4,7 +4,7 @@ import { AccountingService } from '../src/main/service';
 import { jalaliToIso, jalaliParts, parseShamsi, rangeOf } from '../src/shared/jalali';
 
 let s: AccountingService;
-beforeEach(() => { s = new AccountingService(openDb(':memory:')); });
+beforeEach(() => { s = new AccountingService(openDb(':memory:')); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 
 function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده الف', paymentTerms: 'credit', paymentTermDays: 30 });

@@ -4,7 +4,7 @@ import { AccountingService } from '../src/main/service';
 
 let db: ReturnType<typeof openDb>;
 let s: AccountingService;
-beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 const bal = (code: string) => Number((db.prepare('SELECT COALESCE(SUM(debit_rials-credit_rials),0) b FROM journal_lines WHERE account_code=?').get(code) as any).b);
 const yearId = (jy: number) => (db.prepare('SELECT id FROM fiscal_years WHERE jy=?').get(jy) as any)?.id;
 const balanced = () => { const t = s.journalTotals(); expect(t.debit).toBe(t.credit); };

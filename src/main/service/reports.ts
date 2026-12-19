@@ -518,7 +518,7 @@ export function ReportsMixin(Base: typeof ServiceCore): any {
     const supplier = this.createSupplier({ name: 'تأمین‌کننده نمونه' });
     const customer = this.createCustomer({ name: 'مشتری نمونه' });
     this.postPurchase({ supplierId: supplier, lines: [{ productId: honey.id, qty: 20, unitPriceRials: 3000000 }, { productId: butter.id, qty: 10000, unitPriceRials: 6000000 }] });
-    this.postSale({ customerId: customer, lines: [{ productId: butter.id, qty: 450 }], payments: [{ method: 'card_reader', amountRials: 4455000, bankAccountId: 1 }] });
+    this.postSale({ customerId: customer, lines: [{ productId: butter.id, qty: 450 }], payments: [{ method: 'card_reader', amountRials: 4455000, bankAccountId: this.createBankAccount({ name: 'حساب بانکی نمونه' }) }] });
   }
   };
 }

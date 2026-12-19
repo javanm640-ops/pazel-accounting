@@ -7,7 +7,7 @@ import { parseStatementDate } from '../src/main/service/treasury';
 
 let db: ReturnType<typeof openDb>;
 let s: AccountingService;
-beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 
 const Y4 = fiscalYearRange(1404), Y5 = fiscalYearRange(1405);
 const bal = (code: string, tf?: number) => Number((db.prepare(`SELECT COALESCE(SUM(debit_rials-credit_rials),0) b FROM journal_lines

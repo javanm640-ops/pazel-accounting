@@ -11,7 +11,7 @@ import { chequeCalendarMonth, filterCheques } from '../src/shared/chequeFilters'
 import { jalaliParts, jalaliToIso } from '../src/shared/jalali';
 
 let s: AccountingService;
-beforeEach(() => { s = new AccountingService(openDb(':memory:')); });
+beforeEach(() => { s = new AccountingService(openDb(':memory:')); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 
 describe('auth: hash, setup, login, roles', () => {
   it('scrypt hash verifies only the right password and never stores plain', () => {

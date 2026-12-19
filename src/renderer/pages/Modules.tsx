@@ -53,14 +53,16 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
   const [books, setBooks] = useState<any[]>([]);
   const [leaves, setLeaves] = useState<any[]>([]);
   const [banks, setBanks] = useState<any[]>([]);
+  const [ownAccounts, setOwnAccounts] = useState<any[]>([]);
   const [form, setForm] = useState<null | 'payable' | 'receivable' | 'book' | 'bank' | 'account'>(null);
   const [events, setEvents] = useState<{ cheque: any; rows: any[] } | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; fn: () => Promise<any>; ok: string } | null>(null);
-  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '', kind: 'private', active: true });
+  const [f, setF] = useState<any>({ bankId: 1, number: '', amount: 0, due: '', partyId: 0, sayad: '', purpose: '', beneficiary: '', attachment: '', leafId: 0, series: '', first: '', last: '', name: '', branch: '', accountNumber: '', iban: '', holder: '', reason: '', kind: 'private', active: true, opening: 0 });
   const [flt, setFlt] = useState<any>({ bankKey: '', partyId: 0, from: '', to: '', min: 0, max: 0 });
   const [calMonth, setCalMonth] = useState(() => { const p = jalaliParts(todayIso()); return { jy: p.jy, jm: p.jm }; });
   const [calDay, setCalDay] = useState('');
   const [editBank, setEditBank] = useState<any>(null);
+  const [editAccount, setEditAccount] = useState<any>(null);
   const [editCheque, setEditCheque] = useState<any>(null);
   const [reminderDays, setReminderDays] = useState(3);
   useEffect(() => { api().getSetting('cheque_reminder_days', '3').then((v: string) => setReminderDays(Number(v) || 3)).catch(() => {}); }, []);
@@ -70,6 +72,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
     api().listChequeBooks().then(setBooks).catch(() => {});
     api().listChequeLeaves().then(setLeaves).catch(() => {});
     api().listBanks(true).then(setBanks).catch(() => {});
+    api().listBankAccounts(true).then(setOwnAccounts).catch(() => {});
   };
   useEffect(reload, [s.cheques]);
   useEffect(() => {
@@ -243,13 +246,15 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             <button className="btn" onClick={() => setForm('account')}><Icon name="plus" size={16} />حساب بانکی ما</button>
             <button className="btn" onClick={() => setForm('bank')}><Icon name="plus" size={16} />بانک جدید</button>
           </div>
-          <DataTable rows={s.banks} emptyText="حسابی نیست" cols={[
+          <DataTable rows={ownAccounts.length ? ownAccounts : s.banks} emptyText="حسابی نیست؛ با دکمهٔ «حساب بانکی ما» بسازید" cols={[
             { key: 'name', title: 'حساب ما', render: (b: any) => b.name },
             { key: 'branch', title: 'شعبه', render: (b: any) => b.branch_name ?? '—' },
             { key: 'acc', title: 'شماره حساب', render: (b: any) => b.account_number ?? '—' },
             { key: 'iban', title: 'شبا', render: (b: any) => b.iban ?? '—' },
             { key: 'holder', title: 'صاحب حساب', render: (b: any) => b.account_holder ?? '—' },
+            { key: 'ops', title: '', render: (b: any) => <button className="btn ghost" onClick={() => setEditAccount({ ...b })}>ویرایش</button> },
           ]} />
+          <p className="muted">حساب بانکی را خودتان می‌سازید؛ حساب پیش‌فرض نداریم. اگر حساب قدیمی «بانک اول/دوم» با سند مانده و غیرفعال شده، از ویرایش نام واقعی‌اش را بگذارید و فعالش کنید.</p>
           <h4 style={{ margin: '16px 0 8px' }}>بانک‌های مرجع (ادغام‌شده‌ها غیرفعال‌اند)</h4>
           <DataTable rows={banks} emptyText="بانکی نیست" cols={[
             { key: 'name', title: 'بانک', render: (b: any) => b.name },
@@ -351,11 +356,13 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             <div className="row">
               <Field label="شبا"><input className="input num" value={f.iban} onChange={e => setF({ ...f, iban: e.target.value })} /></Field>
               <Field label="صاحب حساب"><input className="input" value={f.holder} onChange={e => setF({ ...f, holder: e.target.value })} /></Field>
-            </div></>}
+            </div>
+            <Field label="موجودی افتتاحیه (تومان)"><MoneyInput value={f.opening} onChange={v => setF({ ...f, opening: v })} /></Field>
+            <p className="muted">موجودی افتتاحیه در پیش‌نویس ماندهٔ افتتاحیه می‌نشیند و با ثبت آن سند می‌خورد.</p></>}
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
             <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
               await s.act(() => form === 'bank' ? api().createBank({ name: f.name, kind: f.kind })
-                : api().createBankAccount({ name: f.name, bankId: f.bankId, branchName: f.branch || undefined, accountNumber: f.accountNumber || undefined, iban: f.iban || undefined, accountHolder: f.holder || undefined }), 'ثبت شد');
+                : api().createBankAccount({ name: f.name, bankId: f.bankId, branchName: f.branch || undefined, accountNumber: f.accountNumber || undefined, iban: f.iban || undefined, accountHolder: f.holder || undefined, openingBalanceRials: f.opening || undefined }), 'ثبت شد');
               setForm(null); reload();
             }}>ثبت</button></div>
         </div>
@@ -369,6 +376,31 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
         ]} />
         <div className="row end" style={{ marginTop: 12 }}>
           <button className="btn" onClick={() => void exportPdf('pazel-cheque-history').then(p => p && s.toast('PDF گردش چک ذخیره شد')).catch((e: any) => s.toast(e.message, 'err'))}><Icon name="print" size={16} />خروجی PDF گردش چک</button>
+        </div>
+      </Modal>}
+      {editAccount && <Modal title="ویرایش حساب بانکی ما" onClose={() => setEditAccount(null)}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Field label="نام حساب"><input className="input" value={editAccount.name} onChange={e => setEditAccount({ ...editAccount, name: e.target.value })} /></Field>
+          <Field label="بانک"><select className="input" value={editAccount.bank_id ?? ''} onChange={e => setEditAccount({ ...editAccount, bank_id: +e.target.value || null })}>
+            <option value="">انتخاب کنید</option>
+            {banks.filter(b => b.active).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
+          <div className="row">
+            <Field label="شعبه"><input className="input" value={editAccount.branch_name ?? ''} onChange={e => setEditAccount({ ...editAccount, branch_name: e.target.value })} /></Field>
+            <Field label="شماره حساب"><input className="input num" value={editAccount.account_number ?? ''} onChange={e => setEditAccount({ ...editAccount, account_number: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Field label="شبا"><input className="input num" value={editAccount.iban ?? ''} onChange={e => setEditAccount({ ...editAccount, iban: e.target.value })} /></Field>
+            <Field label="صاحب حساب"><input className="input" value={editAccount.account_holder ?? ''} onChange={e => setEditAccount({ ...editAccount, account_holder: e.target.value })} /></Field>
+          </div>
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={!!editAccount.active} onChange={e => setEditAccount({ ...editAccount, active: e.target.checked ? 1 : 0 })} /> حساب فعال است</label>
+          <div className="row end"><button className="btn ghost" onClick={() => setEditAccount(null)}>انصراف</button>
+            <button className="btn primary" disabled={!String(editAccount.name).trim()} onClick={async () => {
+              await s.act(() => api().updateBankAccount(editAccount.id, { name: editAccount.name, bankId: editAccount.bank_id ?? undefined,
+                branchName: editAccount.branch_name || undefined, accountNumber: editAccount.account_number || undefined,
+                iban: editAccount.iban || undefined, accountHolder: editAccount.account_holder || undefined, active: !!editAccount.active }), 'حساب ویرایش شد');
+              setEditAccount(null); reload();
+            }}>ذخیره</button></div>
         </div>
       </Modal>}
       {editBank && <Modal title="ویرایش بانک مرجع" onClose={() => setEditBank(null)}>

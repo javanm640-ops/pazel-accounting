@@ -6,7 +6,7 @@ import {
 } from '../src/shared/purchasePayments';
 
 let s: AccountingService;
-beforeEach(() => { s = new AccountingService(openDb(':memory:')); });
+beforeEach(() => { s = new AccountingService(openDb(':memory:')); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 function setup() {
   const supplier = s.createSupplier({ name: 'تأمین‌کننده', paymentTerms: 'credit', paymentTermDays: 30 });
   const product = s.createProduct({ category: 'عمومی', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 20000, sitePriceRials: 22000, purchasePriceRials: 10000 });

@@ -326,7 +326,18 @@ function seedReference(db: Db): void {
   const ins = db.prepare('INSERT OR IGNORE INTO accounts(code,name,kind,tafzili_type) VALUES (?,?,?,?)');
   for (const a of accounts) ins.run(...a);
   db.prepare("INSERT OR IGNORE INTO users(id,name,role) VALUES (1,'کاربر ۱ (صاحب کار)','owner'),(2,'کاربر ۲ (صاحب کار)','owner')").run();
-  db.prepare("INSERT OR IGNORE INTO bank_accounts(id,name,kind) VALUES (1,'بانک اول','bank'),(2,'بانک دوم','bank'),(3,'صندوق نقدی','cash')").run();
+  // فقط صندوق نقدی پیش‌فرض است؛ حساب بانکی را خود کاربر می‌سازد (بانک اول/دوم حذف شدند).
+  db.prepare("INSERT OR IGNORE INTO bank_accounts(id,name,kind) VALUES (3,'صندوق نقدی','cash')").run();
+  // حذف امن حساب‌های جای‌نگهدار قدیمی: بی‌استفاده حذف، استفاده‌شده فقط غیرفعال (سندها دست نمی‌خورند).
+  for (const ph of db.prepare("SELECT id FROM bank_accounts WHERE kind='bank' AND name IN ('بانک اول','بانک دوم')").all() as any[]) {
+    const used = (db.prepare(`SELECT
+      (SELECT COUNT(*) FROM payments WHERE bank_account_id=?) +
+      (SELECT COUNT(*) FROM cheques WHERE bank_account_id=?) +
+      (SELECT COUNT(*) FROM cheque_books WHERE bank_account_id=?) +
+      (SELECT COUNT(*) FROM journal_lines WHERE tafzili_type='bank' AND tafzili_id=?) AS n`).get(ph.id, ph.id, ph.id, ph.id) as any).n;
+    if (Number(used) === 0) db.prepare('DELETE FROM bank_accounts WHERE id=?').run(ph.id);
+    else db.prepare('UPDATE bank_accounts SET active=0 WHERE id=?').run(ph.id);
+  }
   // نقش‌های پیش‌فرض + مجوزها؛ فقط وقتی نقش تازه ساخته می‌شود مجوز کاشته می‌شود تا ویرایش مدیر برگردد.
   const insRole = db.prepare('INSERT OR IGNORE INTO roles(key,name,description,is_system) VALUES (?,?,?,1)');
   const insPerm = db.prepare('INSERT OR IGNORE INTO role_permissions(role_id,module,action) VALUES (?,?,?)');

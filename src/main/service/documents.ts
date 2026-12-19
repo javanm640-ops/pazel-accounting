@@ -46,17 +46,25 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
     for (const l of clean) this.run('INSERT INTO journal_lines(entry_id,account_code,tafzili_type,tafzili_id,debit_rials,credit_rials,description) VALUES (?,?,?,?,?,?,?)', entryId, l.account, l.tafziliType ?? null, l.tafziliId ?? null, l.debit ?? 0, l.credit ?? 0, l.description ?? null);
     return entryId;
   }
+  /** حساب پیش‌فرض پرداخت: اولین حساب فعال خود کاربر؛ حساب جای‌نگهدار نداریم. */
+  defaultMoneyAccountId(kind: 'bank' | 'cash'): number {
+    const row = this.one("SELECT id FROM bank_accounts WHERE kind=? AND active=1 ORDER BY id LIMIT 1", kind);
+    if (!row) throw new Error(kind === 'bank'
+      ? 'اول حساب بانکی خودتان را بسازید: چک‌ها ← بانک‌ها ← حساب بانکی ما'
+      : 'اول صندوق نقدی را بسازید: چک‌ها ← بانک‌ها ← حساب بانکی ما');
+    return Number(row.id);
+  }
   paymentAccount(p: PaymentInput): JLine {
     if (p.method === 'offset') return { account: this.acc('settlement_offset') }; // تهاتر/تخفیف تسویه (از v0.27 حساب جدای ۷۰۲۰)
-    if (p.method === 'cash') return { account: this.acc('cash'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? 3 };
-    return { account: this.acc('bank'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? 1 };
+    if (p.method === 'cash') return { account: this.acc('cash'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? this.defaultMoneyAccountId('cash') };
+    return { account: this.acc('bank'), tafziliType: 'bank', tafziliId: p.bankAccountId ?? this.defaultMoneyAccountId('bank') };
   }
   recordPayments(documentId: number, partyType: string | null, partyId: number | null, dateIso: string, payments: PaymentInput[]): number {
     let sum = 0;
     for (const p of payments) {
       assertInt(p.amountRials, 'payment amount'); if (p.amountRials <= 0) throw new Error('payment must be positive');
       const pid = this.run('INSERT INTO payments(document_id,party_type,party_id,method,amount_rials,bank_account_id,date_iso,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'cash' ? 3 : 1), p.dateIso ?? dateIso, this.actor(), new Date().toISOString());
+        documentId, partyType, partyId, p.method, p.amountRials, p.bankAccountId ?? (p.method === 'offset' ? null : this.defaultMoneyAccountId(p.method === 'cash' ? 'cash' : 'bank')), p.dateIso ?? dateIso, this.actor(), new Date().toISOString());
       const doc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
       if (doc && ['purchase', 'sale'].includes(doc.doc_type))
         this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, documentId, p.amountRials);

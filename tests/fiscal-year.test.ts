@@ -9,7 +9,7 @@ import { fiscalYearRange } from '../src/main/fiscal';
 
 let db: ReturnType<typeof openDb>;
 let s: AccountingService;
-beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); });
+beforeEach(() => { db = openDb(':memory:'); s = new AccountingService(db); (s as any).db.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run(); });
 
 const Y1404 = fiscalYearRange(1404), Y1405 = fiscalYearRange(1405);
 const yearId = (jy: number) => (db.prepare('SELECT id FROM fiscal_years WHERE jy=?').get(jy) as any)?.id;
@@ -125,7 +125,7 @@ describe('مهاجرت', () => {
   it('دیتابیس قدیمی بدون سال مالی: شمارهٔ سند به ترتیب تاریخ داده می‌شود و دفتر دست نمی‌خورد', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pazel-fy-'));
     const file = path.join(dir, 'old.sqlite');
-    const d1 = openDb(file); s = new AccountingService(d1); db = d1;
+    const d1 = openDb(file); s = new AccountingService(d1); db = d1; d1.prepare("INSERT INTO bank_accounts(id,name,kind) VALUES (1,'بانک تست','bank')").run();
     activity1404();
     for (const t of d1.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as any[]) d1.exec(`DROP TRIGGER ${t.name}`);
     d1.exec("DROP TABLE entry_numbers; DROP TABLE fiscal_periods; DROP TABLE fiscal_years; UPDATE settings SET value='old' WHERE key='schema_revision';");

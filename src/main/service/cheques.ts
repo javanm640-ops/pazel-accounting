@@ -55,13 +55,24 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     return id;
   }
   createBankAccount(input: { name: string; kind?: 'bank' | 'cash'; bankId?: number; branchName?: string; branchCode?: string;
-    accountNumber?: string; iban?: string; accountHolder?: string }): number {
+    accountNumber?: string; iban?: string; accountHolder?: string; openingBalanceRials?: number }): number {
     this.requirePerm('bank', 'create');
-    const id = this.run(`INSERT INTO bank_accounts(name,kind,bank_id,branch_name,branch_code,account_number,iban,account_holder)
-      VALUES (?,?,?,?,?,?,?,?)`, input.name, input.kind ?? 'bank', input.bankId ?? null, input.branchName ?? null,
-      input.branchCode ?? null, input.accountNumber ?? null, input.iban ?? null, input.accountHolder ?? null);
-    this.audit(this.actor(), 'create', 'bank_account', id, 'name', null, input.name);
-    return id;
+    const name = (input.name ?? '').trim();
+    if (!name) throw new Error('نام حساب الزامی است');
+    const opening = Number(input.openingBalanceRials ?? 0);
+    if (!Number.isSafeInteger(opening) || opening < 0) throw new Error('موجودی افتتاحیه باید عدد صحیح نامنفی باشد');
+    if (opening > 0 && this.one("SELECT 1 FROM opening_runs WHERE status='posted'"))
+      throw new Error('ماندهٔ افتتاحیه ثبت شده است؛ موجودی این حساب را با سند دستی ثبت کنید');
+    return this.tx(() => {
+      const id = this.run(`INSERT INTO bank_accounts(name,kind,bank_id,branch_name,branch_code,account_number,iban,account_holder)
+        VALUES (?,?,?,?,?,?,?,?)`, name, input.kind ?? 'bank', input.bankId ?? null, input.branchName?.trim() || null,
+        input.branchCode?.trim() || null, input.accountNumber?.trim() || null, input.iban?.trim() || null, input.accountHolder?.trim() || null);
+      // موجودی افتتاحیه در پیش‌نویس ماندهٔ افتتاحیه می‌نشیند تا با سند تراز ثبت شود.
+      if (opening > 0) this.run("INSERT INTO opening_draft_lines(section,ref_id,amount_rials,note) VALUES ('money',?,?,?)",
+        id, opening, 'موجودی افتتاحیهٔ حساب بانکی');
+      this.audit(this.actor(), 'create', 'bank_account', id, 'name', null, name);
+      return id;
+    });
   }
   updateBankAccount(id: number, input: { name: string; bankId?: number; branchName?: string; branchCode?: string;
     accountNumber?: string; iban?: string; accountHolder?: string; active?: boolean }): number {
