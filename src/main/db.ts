@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth';
 import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
+import { installLedgerGuards } from './ledgerGuards';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
 export const SCHEMA_REVISION = '2026-12-19-site-section';
@@ -26,6 +27,8 @@ export function openDb(path: string): Db {
   }
   migrate(db);
   seedReference(db);
+  // قفل دفتر در سطح دیتابیس: سند نهایی و ردیف‌های حسابداری/انبار/پرداخت قابل ویرایش یا حذف نیستند.
+  installLedgerGuards(db);
   db.prepare("INSERT INTO settings(key,value) VALUES ('schema_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
     .run(SCHEMA_REVISION);
   if (existing) ensureDailyBackup(db, path);
