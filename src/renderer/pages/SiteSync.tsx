@@ -47,7 +47,7 @@ export function SiteSyncSettings({ s }: { s: Store }) {
       setApiKey('');
       const r = await api().importCatalogFromSite();
       setCatalogResult(r);
-      s.toast(`محصولات سایت دریافت شد: ${faNum(r.productsCreated)} کالای تازه، ${faNum(r.productsUpdated)} به‌روز، ${faNum(r.productsLinked)} وصل‌شده`);
+      s.toast(`محصولات سایت دریافت شد: موجودی ${faNum(r.stockUpdated ?? 0)} کالا تنظیم شد، عکس ${faNum(r.imagesDownloaded ?? 0)} کالا دانلود شد`);
       reload(); await s.refresh();
     } catch (e: any) { s.toast(e.message, 'err'); reload(); }
     finally { setBusy(''); }
@@ -110,15 +110,19 @@ export function SiteSyncSettings({ s }: { s: Store }) {
             <span className="chip">کالای به‌روز: {faNum(shownCatalog.productsUpdated ?? 0)}</span>
             <span className="chip">وصل‌شده به کالای موجود: {faNum(shownCatalog.productsLinked ?? shownCatalog.linked ?? 0)}</span>
             {(shownCatalog.inactive ?? 0) > 0 && <span className="chip warn">غیرفعال در سایت: {faNum(shownCatalog.inactive)}</span>}
-            <span className="chip">اختلاف موجودی با سایت: {faNum(shownCatalog.stockDiffCount ?? 0)} کالا</span>
+            <span className="chip">موجودی تنظیم‌شده با سایت: {faNum(shownCatalog.stockUpdated ?? shownCatalog.stockDiffCount ?? 0)} کالا</span>
+            <span className="chip">عکس دانلودشده: {faNum(shownCatalog.imagesDownloaded ?? 0)}</span>
+            {(shownCatalog.imagesSkipped ?? 0) > 0 && <span className="chip">عکس از قبل موجود: {faNum(shownCatalog.imagesSkipped)}</span>}
+            {(shownCatalog.imagesFailed ?? 0) > 0 && <span className="chip warn">عکس دانلودنشده: {faNum(shownCatalog.imagesFailed)}</span>}
           </div>
           <p className="muted" style={{ marginTop: 8 }}>
-            موجودی سایت فقط اطلاع‌رسانی است و موجودی برنامه تغییر نکرد؛ قیمت فروشگاه و قیمت خرید هم دست نخورد.
-            فقط نام، دسته‌بندی و قیمت سایت کالا به‌روز شد.</p>
+            موجودی هر کالا با سند تعدیل انبار (علت «همگام‌سازی موجودی سایت») دقیقاً به موجودی سایت رسید
+            و عکس‌ها روی همین کامپیوتر دانلود شد تا آفلاین هم دیده شوند.
+            قیمت فروشگاه و قیمت خرید دست نخورد.</p>
           {(shownCatalog.stockDiffExamples ?? []).length > 0 && (
             <p className="muted">
-              نمونهٔ اختلاف موجودی: {(shownCatalog.stockDiffExamples as any[])
-                .map(x => `${x.name} (سایت ${faNum(x.siteStock)}، برنامه ${faNum(x.localStock)})`).join('، ')}</p>)}
+              نمونهٔ تغییر موجودی: {(shownCatalog.stockDiffExamples as any[])
+                .map(x => `${x.name} (از ${faNum(x.localStock)} به ${faNum(x.siteStock)})`).join('، ')}</p>)}
           {(shownCatalog.warnings ?? []).length > 0 && (
             <p className="muted" style={{ color: 'var(--danger, #c0392b)' }}>
               هشدار: {(shownCatalog.warnings as string[]).slice(0, 5).join('؛ ')}</p>)}

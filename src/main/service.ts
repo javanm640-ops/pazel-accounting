@@ -1,15 +1,21 @@
 import type { Db } from './db';
 import { COST_SCALE, assertInt, lineAmountRials, scaledCostPerQty } from '../shared/format';
 import type { ChequeInput, DocLineInput, PartyInput, PaymentInput, Product, ProductInput, PurchaseInput, ReturnInput, SaleInput } from '../shared/types';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { decryptBackup, encryptBackup, hashPassword, verifyPassword } from './backupCrypto';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../shared/auth';
-import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../shared/siteSync';
+import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../shared/siteSync';
 
-export interface SyncFetchResponse { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; }
+export interface SyncFetchResponse {
+  ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>;
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+  headers?: { get(name: string): string | null };
+}
 export type SyncFetch = (url: string, init?: any) => Promise<SyncFetchResponse>;
-export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) => Promise<void>; baseDelayMs?: number; maxAttempts?: number; auto?: boolean; }
+export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) => Promise<void>; baseDelayMs?: number; maxAttempts?: number; auto?: boolean; imageDir?: string; imageFetchFn?: SyncFetch; }
 
 interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; }
 const today = () => new Date().toISOString().slice(0, 10);
@@ -333,8 +339,11 @@ export class AccountingService {
    * نشانی/کلید از تنظیمات ذخیره‌شده می‌آید (رابط قبل از صدا زدن ذخیره می‌کند)؛
    * مقدار در حال ویرایش هم مثل تست اتصال پذیرفته می‌شود. فعال بودن همگام‌سازی
    * خودکار شرط نیست تا دریافت اول با یک کلیک بعد از وارد کردن کلید انجام شود.
-   * قیمت خرید، قیمت فروشگاه، حداقل/اطمینان موجودی و موجودی برنامه دست نمی‌خورد؛
-   * موجودی سایت فقط در site_stock_qty برای اطلاع‌رسانی می‌نشیند و حرکت انبار نمی‌سازد.
+   * قیمت خرید، قیمت فروشگاه و حداقل/اطمینان موجودی دست نمی‌خورد.
+   * موجودی سایت کامل وارد برنامه می‌شود: بار اول موجودی افتتاحیه و بارهای بعد
+   * با یک سند تعدیل انبار (علت «همگام‌سازی موجودی سایت») موجودی هر کالا دقیقاً
+   * به عدد سایت می‌رسد و هرگز منفی نمی‌شود. عکس هر کالا هم روی همین کامپیوتر
+   * دانلود می‌شود تا آفلاین دیده شود؛ خطای عکس یک کالا بقیه را متوقف نمی‌کند.
    */
   async importCatalogFromSite(
     input?: { baseUrl?: string; apiKey?: string } & SyncRunOptions,
@@ -356,10 +365,106 @@ export class AccountingService {
     }
     if (!data || data.ok === false || !Array.isArray(data.categories) || !Array.isArray(data.products))
       throw new Error('پاسخ سایت قالب کاتالوگ معتبر ندارد؛ دسته‌بندی و کالا دریافت نشد');
-    return this.applySiteCatalog(data);
+    const { result, imageJobs } = this.applySiteCatalog(data);
+    const img = await this.downloadCatalogImages(cfg, imageJobs,
+      opts.imageFetchFn ?? input?.imageFetchFn ?? opts.fetchFn ?? input?.fetchFn,
+      opts.imageDir ?? input?.imageDir);
+    result.imagesDownloaded = img.downloaded;
+    result.imagesSkipped = img.skipped;
+    result.imagesFailed = img.failed;
+    result.imageFailExamples = img.failExamples;
+    if (img.failed > 0)
+      result.warnings.push(`عکس ${img.failed} کالا دانلود نشد (مثلاً ${img.failExamples.slice(0, 3).join('، ')})؛ دریافت بعدی دوباره تلاش می‌کند`);
+    this.writeSetting('sync_catalog_last_at', result.syncedAt);
+    this.writeSetting('sync_catalog_last_result', JSON.stringify(result));
+    this.audit(this.actor(), 'catalog_import', 'site_catalog', null, 'catalog', null, JSON.stringify({
+      categoriesCreated: result.categoriesCreated, categoriesUpdated: result.categoriesUpdated,
+      productsCreated: result.productsCreated, productsUpdated: result.productsUpdated,
+      productsLinked: result.productsLinked, inactive: result.inactive,
+      stockUpdated: result.stockUpdated, stockAdjustmentDocId: result.stockAdjustmentDocId,
+      imagesDownloaded: result.imagesDownloaded, imagesSkipped: result.imagesSkipped,
+      imagesFailed: result.imagesFailed,
+    }));
+    return result;
   }
-  /** اعمال کاتالوگ دریافتی؛ همه‌چیز یا با هم ثبت می‌شود یا هیچ‌کدام (یک تراکنش). */
-  private applySiteCatalog(data: any): CatalogImportResult {
+  /** پوشهٔ عکس کالاها کنار دیتابیس (داخل دادهٔ برنامه) تا با بکاپ/جابه‌جایی گم نشود. */
+  private productImageDir(override?: string): string {
+    if (override) return override;
+    if (this.dbPath && this.dbPath !== ':memory:')
+      return path.join(path.dirname(path.resolve(this.dbPath)), 'product-images');
+    return path.join(os.tmpdir(), 'pazel-product-images');
+  }
+  /**
+   * دانلود عکس کالاهای سایت روی همین کامپیوتر؛ هر کالا جدا و خطایش فقط خودش را
+   * رد می‌کند. عکسِ قبلاً دانلودشده با همان نشانی دوباره دانلود نمی‌شود.
+   */
+  private async downloadCatalogImages(
+    cfg: { baseUrl: string; apiKey: string },
+    jobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
+      localPath: string | null; sourceUrl: string | null }[],
+    fetchFn?: SyncFetch, imageDirOverride?: string,
+  ): Promise<{ downloaded: number; skipped: number; failed: number; failExamples: string[] }> {
+    const doFetch: SyncFetch | undefined = fetchFn ?? ((globalThis as any).fetch as SyncFetch);
+    const dir = this.productImageDir(imageDirOverride);
+    let downloaded = 0, skipped = 0, failed = 0;
+    const failExamples: string[] = [];
+    const queue = [...jobs];
+    const worker = async () => {
+      for (;;) {
+        const job = queue.shift();
+        if (!job) return;
+        try {
+          const url = new URL(job.imageUrl, cfg.baseUrl + '/');
+          const localHost = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+          if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localHost))
+            throw new Error('نشانی عکس امن نیست');
+          if (job.sourceUrl === url.href && job.localPath && fs.existsSync(job.localPath)) { skipped++; continue; }
+          if (!doFetch) throw new Error('امکان اتصال شبکه نیست');
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : null;
+          let res: SyncFetchResponse;
+          try {
+            res = await doFetch(url.href, { method: 'GET', headers: { Accept: 'image/*' }, signal: ctrl?.signal });
+          } finally { if (timer) clearTimeout(timer); }
+          if (!res.ok || !res.arrayBuffer) throw new Error(`پاسخ عکس: ${res.status}`);
+          const ctype = String(res.headers?.get?.('content-type') ?? '').toLowerCase();
+          const extByType: Record<string, string> = {
+            'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+          };
+          const urlExt = path.extname(url.pathname).toLowerCase();
+          const ext = extByType[ctype.split(';')[0].trim()]
+            ?? (['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(urlExt) ? (urlExt === '.jpeg' ? '.jpg' : urlExt) : null);
+          if (!ext) throw new Error('قالب عکس پشتیبانی نمی‌شود');
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (!buf.length || buf.length > 10 * 1024 * 1024) throw new Error('حجم عکس معتبر نیست');
+          fs.mkdirSync(dir, { recursive: true });
+          const safeId = job.siteProductId.replace(/[^\w-]/g, '_').slice(0, 60) || String(job.productId);
+          const hash = createHash('sha1').update(url.href).digest('hex').slice(0, 10);
+          const target = path.join(dir, `site-${safeId}-${hash}${ext}`);
+          const tmp = target + '.tmp-' + randomUUID().slice(0, 8);
+          fs.writeFileSync(tmp, buf);
+          fs.renameSync(tmp, target);
+          this.db.prepare('UPDATE products SET local_image_path=?, image_source_url=? WHERE id=?')
+            .run(target, url.href, job.productId);
+          downloaded++;
+        } catch {
+          failed++;
+          if (failExamples.length < 10) failExamples.push(job.name);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, Math.max(1, jobs.length)) }, () => worker()));
+    return { downloaded, skipped, failed, failExamples };
+  }
+  /**
+   * اعمال کاتالوگ دریافتی؛ کالا و دسته و تعدیل موجودی در یک تراکنش ثبت می‌شود.
+   * دانلود عکس بیرون تراکنش و بعد از آن انجام می‌شود (کار شبکه داخل تراکنش نمی‌رود).
+   */
+  private applySiteCatalog(data: any): {
+    result: CatalogImportResult;
+    imageJobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
+      localPath: string | null; sourceUrl: string | null }[];
+  } {
     const syncedAt = new Date().toISOString();
     return this.tx(() => {
       const warnings: string[] = [];
@@ -410,9 +515,19 @@ export class AccountingService {
         barcodeOwner.set(String(r.barcode), r.id);
       for (const r of this.all('SELECT product_id, barcode FROM product_barcodes'))
         if (!barcodeOwner.has(String(r.barcode))) barcodeOwner.set(String(r.barcode), r.product_id);
-      const localStock = new Map<number, number>(
-        this.all('SELECT product_id, COALESCE(SUM(qty),0) q FROM stock_movements GROUP BY product_id')
-          .map((r: any) => [Number(r.product_id), Number(r.q)]));
+      const localStock = new Map<number, number>();
+      const localStockValue = new Map<number, number>();
+      for (const r of this.all(
+        'SELECT product_id, COALESCE(SUM(qty),0) q, COALESCE(SUM(amount_rials),0) v FROM stock_movements GROUP BY product_id')) {
+        localStock.set(Number(r.product_id), Number(r.q));
+        localStockValue.set(Number(r.product_id), Number(r.v));
+      }
+      // تعدیل‌های موجودی این دریافت؛ آخر کار در یک سند تعدیل انبار ثبت می‌شوند.
+      const stockAdjustments: { productId: number; name: string; local: number; target: number;
+        delta: number; avgCostScaled: number; valueRials: number }[] = [];
+      let stockUnchangedCount = 0;
+      const imageJobs: { productId: number; name: string; siteProductId: string; imageUrl: string;
+        localPath: string | null; sourceUrl: string | null }[] = [];
 
       let productsCreated = 0, productsUpdated = 0, productsLinked = 0, productsUnchanged = 0, inactive = 0;
       let stockDiffCount = 0;
@@ -521,12 +636,60 @@ export class AccountingService {
         claimedLocalIds.add(productId);
         bySiteId.set(siteProductId, { id: productId });
 
+        if (imageUrl) imageJobs.push({
+          productId, name, siteProductId, imageUrl,
+          localPath: existing?.local_image_path ?? null,
+          sourceUrl: existing?.image_source_url ?? null,
+        });
+
+        // موجودی سایت کامل وارد برنامه می‌شود (وزنی: کیلوگرم سایت ← گرم برنامه).
         const local = localStock.get(productId) ?? 0;
-        if (siteStock !== null && siteStock !== local) {
-          stockDiffCount++;
-          if (stockDiffExamples.length < 10)
-            stockDiffExamples.push({ name, siteStock, localStock: local });
+        if (siteStock !== null) {
+          const localUnit = existing?.unit ?? siteUnit;
+          const target = siteStockToLocalQty(siteStock, unitLabel, localUnit);
+          if (target !== local) {
+            stockDiffCount++;
+            if (stockDiffExamples.length < 10)
+              stockDiffExamples.push({ name, siteStock: target, localStock: local });
+            const valueRials = localStockValue.get(productId) ?? 0;
+            stockAdjustments.push({
+              productId, name, local, target, delta: target - local, valueRials,
+              avgCostScaled: local > 0 ? Math.round((valueRials * COST_SCALE) / local) : 0,
+            });
+          } else stockUnchangedCount++;
         }
+      }
+
+      // یک سند تعدیل انبار برای همهٔ اختلاف‌ها؛ علت ثابت و قابل گزارش‌گیری.
+      let stockAdjustmentDocId: number | null = null;
+      if (stockAdjustments.length) {
+        const reason = 'همگام‌سازی موجودی سایت';
+        const amounts = stockAdjustments.map(a => {
+          if (a.delta > 0) return Math.round((a.delta * a.avgCostScaled) / COST_SCALE);
+          if (a.target === 0) return Math.max(0, a.valueRials); // صفر شدن: کل ارزش باقی‌مانده خارج شود
+          const amt = Math.round((Math.abs(a.delta) * a.avgCostScaled) / COST_SCALE);
+          return a.valueRials > 0 ? Math.min(amt, a.valueRials) : amt;
+        });
+        const incTotal = amounts.reduce((s, v, i) => s + (stockAdjustments[i].delta > 0 ? v : 0), 0);
+        const decTotal = amounts.reduce((s, v, i) => s + (stockAdjustments[i].delta < 0 ? v : 0), 0);
+        stockAdjustmentDocId = this.insertDocument('stock_adjustment', today(), null, null,
+          { total: incTotal + decTotal }, null, reason);
+        stockAdjustments.forEach((a, i) => {
+          const amount = amounts[i];
+          const lineId = this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,qty_base)
+            VALUES (?,?,?,?,?,0,?,?,?)`,
+            stockAdjustmentDocId, a.productId, Math.abs(a.delta), 0, amount, amount, amount, Math.abs(a.delta));
+          this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
+            a.productId, stockAdjustmentDocId, lineId, a.delta, a.avgCostScaled,
+            a.delta > 0 ? amount : -amount, 'stock_adjustment');
+        });
+        const jLines: JLine[] = [];
+        if (incTotal > 0) jLines.push({ account: '1040', debit: incTotal }, { account: '7010', credit: incTotal });
+        if (decTotal > 0) jLines.push({ account: '6030', debit: decTotal }, { account: '1040', credit: decTotal });
+        if (jLines.length) this.journal(stockAdjustmentDocId, today(), 'تعدیل موجودی: ' + reason, jLines);
+        this.audit(this.actor(), 'create', 'document', stockAdjustmentDocId, 'stock_adjustments', null,
+          String(stockAdjustments.length));
+        // رویداد ارسال موجودی به سایت ساخته نمی‌شود: منبع این موجودی خود سایت است.
       }
       if (suppressedWarnings > 0) warnings.push(`و ${suppressedWarnings} هشدار دیگر`);
 
@@ -538,14 +701,10 @@ export class AccountingService {
         productsCreated, productsUpdated, productsLinked, linked: productsLinked,
         productsUnchanged, inactive, productsInactive: inactive,
         stockDiffCount, stockDiffExamples, warnings,
+        stockUpdated: stockAdjustments.length, stockUnchangedCount, stockAdjustmentDocId,
+        imagesDownloaded: 0, imagesSkipped: 0, imagesFailed: 0, imageFailExamples: [],
       };
-      this.writeSetting('sync_catalog_last_at', syncedAt);
-      this.writeSetting('sync_catalog_last_result', JSON.stringify(result));
-      this.audit(this.actor(), 'catalog_import', 'site_catalog', null, 'catalog', null, JSON.stringify({
-        categoriesCreated, categoriesUpdated, productsCreated, productsUpdated,
-        productsLinked, inactive, stockDiffCount,
-      }));
-      return result;
+      return { result, imageJobs };
     });
   }
   /**
@@ -869,7 +1028,8 @@ export class AccountingService {
     return { id: r.id, name: r.name, barcode: r.barcode, unit: r.unit, storePriceRials: r.store_price_rials, sitePriceRials: r.site_price_rials, minStock: r.min_stock, taxId: r.tax_id, vatRateBp: r.vat_rate_bp, category: r.category ?? null, purchasePriceRials: r.purchase_price_rials ?? 0, preferredSupplierId: r.preferred_supplier_id ?? null, safetyStock: r.safety_stock ?? 0, priceAlertThresholdBp: r.price_alert_threshold_bp ?? null, barcodes: this.all('SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY id', id).map((x: any) => x.barcode), active: r.active, stockQty: s.qty, stockValueRials: s.valueRials, avgCostScaled: s.avgCostScaled,
       siteProductId: r.site_product_id ?? null, siteCategoryId: r.site_category_id ?? null, siteSlug: r.site_slug ?? null,
       siteStockQty: r.site_stock_qty ?? null, siteImageUrl: r.site_image_url ?? null, siteUnitLabel: r.site_unit_label ?? null,
-      siteCompareAtPriceRials: r.site_compare_at_price_rials ?? null, siteSyncedAt: r.site_synced_at ?? null };
+      siteCompareAtPriceRials: r.site_compare_at_price_rials ?? null, siteSyncedAt: r.site_synced_at ?? null,
+      localImagePath: r.local_image_path ?? null, imageSourceUrl: r.image_source_url ?? null };
   }
   /** نمای عمومی کالا؛ قیمت خرید و بهای تمام‌شده بدون مجوز حساس ماسک می‌شوند. */
   getProduct(id: number): Product {

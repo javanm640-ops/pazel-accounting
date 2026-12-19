@@ -10,10 +10,12 @@ export interface Product extends Required<Omit<ProductInput, 'barcode' | 'taxId'
   id: number; barcode: string | null; taxId: string | null; preferredSupplierId: number | null;
   priceAlertThresholdBp: number | null; barcodes: string[];
   active: number; stockQty: number; stockValueRials: number; avgCostScaled: number;
-  /** مشخصات سایت از دریافت کاتالوگ؛ siteStockQty فقط اطلاع‌رسانی است، موجودی برنامه نیست. */
+  /** مشخصات سایت از دریافت کاتالوگ؛ موجودی سایت هنگام دریافت، موجودی برنامه را هم تنظیم می‌کند. */
   siteProductId?: string | null; siteCategoryId?: string | null; siteSlug?: string | null;
   siteStockQty?: number | null; siteImageUrl?: string | null; siteUnitLabel?: string | null;
   siteCompareAtPriceRials?: number | null; siteSyncedAt?: string | null;
+  /** عکس دانلودشده از سایت روی همین کامپیوتر؛ آفلاین هم دیده می‌شود. */
+  localImagePath?: string | null; imageSourceUrl?: string | null;
 }
 export type PartyKind = 'individual' | 'company';
 export type PaymentTerms = 'cash' | 'credit' | 'cheque';

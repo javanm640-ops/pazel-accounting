@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, asArray, exportPdf, faMoney, faNum, fmtInput, parseTomanToRials, readAttachment, saveAttachmentFile, todayIso, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput } from '../ui';
+import { Badge, Card, Confirm, Field, Icon, Modal, MoneyInput, ProductThumb } from '../ui';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import {
   derivedTerms, initialPayRows, newPayRow, paymentsSummary, supplierBalanceAfter,
@@ -870,17 +870,19 @@ export function PurchasePage({ s }: { s: Store }) {
                       if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') { e.preventDefault(); deleteRow(l.key); return; }
                       onSearchKey(l, e);
                     }} />
-                  {p && <div className="muted line-subinfo">موجودی: {formatQty(p.stockQty, p.unit)}
+                  {p && <div className="muted line-subinfo product-cell" style={{ gap: 6 }}>
+                    <ProductThumb product={p} size={30} /><span>موجودی: {formatQty(p.stockQty, p.unit)}
                     {(allCodes[p.id] ?? []).length ? ` — کد تأمین‌کننده: ${allCodes[p.id].join('، ')}` : ''}
                     {l.priceRials > 0 && <span className="narrow-only"> — حاشیه {faPct(margin)}
-                      {chg.direction === 'up' ? `، گران‌تر ${faPct(chg.pct)}` : chg.direction === 'down' ? `، ارزان‌تر ${faPct(Math.abs(chg.pct))}` : ''}</span>}
+                      {chg.direction === 'up' ? `، گران‌تر ${faPct(chg.pct)}` : chg.direction === 'down' ? `، ارزان‌تر ${faPct(Math.abs(chg.pct))}` : ''}</span>}</span>
                   </div>}
                   {activeRow === l.key && !l.productId && l.query.trim() && matches.length > 0 && (
                     <div className="suggest-box">
                       {matches.map((m, mi) => (
                         <button key={m.id} className={`suggest-item ${mi === highlight ? 'hl' : ''}`}
                           onMouseDown={e => { e.preventDefault(); pickProduct(l.key, m, false); }}>
-                          <span>{m.name} <span className="muted">({formatQty(m.stockQty, m.unit)})</span></span>
+                          <span className="product-cell"><ProductThumb product={m} size={38} />
+                          <span>{m.name} <span className="muted">({formatQty(m.stockQty, m.unit)})</span></span></span>
                           <strong>{defaultFor(m).priceRials ? faMoney(defaultFor(m).priceRials) : 'بدون سابقه'}</strong>
                         </button>))}
                     </div>)}

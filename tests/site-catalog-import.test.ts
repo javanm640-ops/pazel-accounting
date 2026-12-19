@@ -70,14 +70,14 @@ describe('catalog helpers + migration', () => {
     expect(tables).toHaveLength(1);
     const cols = db().prepare('PRAGMA table_info(products)').all().map((r: any) => r.name);
     for (const c of ['site_product_id', 'site_category_id', 'site_slug', 'site_stock_qty',
-      'site_image_url', 'site_unit_label', 'site_compare_at_price_rials', 'site_synced_at'])
+      'site_image_url', 'site_unit_label', 'site_compare_at_price_rials', 'site_synced_at', 'local_image_path', 'image_source_url'])
       expect(cols).toContain(c);
     expect(s.getProduct(p.id)).toMatchObject({ name: 'عسل طبيعي 500 گرمي', stockQty: 10, siteProductId: null });
   });
 });
 
 describe('importCatalogFromSite', () => {
-  it('imports categories/products, links by normalized name, preserves local price/stock/unit', async () => {
+  it('imports categories/products, links by normalized name, preserves local prices/unit and sets stock from site', async () => {
     const existing = seedExisting();
     const movementsBefore = count('SELECT COUNT(*) n FROM stock_movements');
     saveKey();
@@ -93,14 +93,20 @@ describe('importCatalogFromSite', () => {
     });
     expect(count('SELECT COUNT(*) n FROM categories')).toBe(2);
     expect(count('SELECT COUNT(*) n FROM products')).toBe(3);
-    expect(count('SELECT COUNT(*) n FROM stock_movements')).toBe(movementsBefore); // حرکت انبار ساخته نشد
+    // موجودی سایت کامل وارد شد: عسل ۱۰←۷ و روغن ۰←۳ در یک سند تعدیل؛ ارده ۰ ماند.
+    expect(count('SELECT COUNT(*) n FROM stock_movements')).toBe(movementsBefore + 2);
+    expect(r.stockUpdated).toBe(2);
+    expect(r.stockAdjustmentDocId).toBeTruthy();
+    const adjDoc = db().prepare('SELECT * FROM documents WHERE id=?').get(r.stockAdjustmentDocId);
+    expect(adjDoc).toMatchObject({ doc_type: 'stock_adjustment', note: 'همگام‌سازی موجودی سایت' });
+    expect(r.imagesFailed).toBe(1); // عکس عسل در تست قابل دانلود نیست و بقیه متوقف نشدند
 
     const linked = s.getProduct(existing.id);
     expect(linked).toMatchObject({
       name: 'عسل طبیعی ۵۰۰ گرمی', category: 'عسل', unit: 'count', // واحد برنامه خودکار عوض نشد
       storePriceRials: 1110000, purchasePriceRials: 3330000, // قیمت فروشگاه/خرید حفظ شد
       sitePriceRials: 4800000, siteCompareAtPriceRials: 5500000, // تومان ×۱۰ = ریال
-      minStock: 5, safetyStock: 4, stockQty: 10, // موجودی برنامه دست نخورد
+      minStock: 5, safetyStock: 4, stockQty: 7, // موجودی برنامه به موجودی سایت رسید
       siteProductId: '101', siteCategoryId: '10', siteSlug: 'honey-500',
       siteStockQty: 7, siteUnitLabel: 'کیلوگرم', barcode: '6260001', active: 1,
     });
@@ -111,7 +117,7 @@ describe('importCatalogFromSite', () => {
     const created = s.listProducts().find(p => p.siteProductId === '102')!;
     expect(created).toMatchObject({
       name: 'روغن کنجد', unit: 'count', category: 'روغن',
-      storePriceRials: 3200000, sitePriceRials: 3200000, purchasePriceRials: 0, stockQty: 0,
+      storePriceRials: 3200000, sitePriceRials: 3200000, purchasePriceRials: 0, stockQty: 3,
     });
     const weight = db().prepare("SELECT * FROM products WHERE site_product_id='103'").get();
     expect(weight).toMatchObject({ unit: 'weight', active: 0, site_stock_qty: 0 }); // کیلوگرم ← وزنی، غیرفعال سایت
@@ -131,12 +137,13 @@ describe('importCatalogFromSite', () => {
     expect(r2).toMatchObject({
       categoriesCreated: 0, categoriesUpdated: 0,
       productsCreated: 0, productsUpdated: 0, productsLinked: 0, productsUnchanged: 3,
+      stockUpdated: 0, stockAdjustmentDocId: null, // موجودی از قبل با سایت یکی است؛ سند تازه ساخته نمی‌شود
     });
     expect(count('SELECT COUNT(*) n FROM products')).toBe(3);
     expect(count('SELECT COUNT(*) n FROM categories')).toBe(2);
   });
 
-  it('later site change updates site fields only, still preserving store/purchase price and local stock', async () => {
+  it('later site change updates site fields and stock, still preserving store/purchase price', async () => {
     const existing = seedExisting(); saveKey();
     await s.importCatalogFromSite({}, { fetchFn: fetchOk(catalog()) as any });
     const changed = catalog();
@@ -148,7 +155,8 @@ describe('importCatalogFromSite', () => {
       category: 'عسل طبیعی', sitePriceRials: 5000000,
       storePriceRials: 1110000, purchasePriceRials: 3330000, stockQty: 10,
     });
-    expect(r.stockDiffExamples.some(x => x.name.includes('عسل'))).toBe(false); // موجودی سایت با برنامه یکی شد
+    expect(r.stockUpdated).toBe(1); // عسل از ۷ به موجودی تازهٔ سایت (۱۰) رسید
+    expect(r.stockDiffExamples).toContainEqual({ name: 'عسل طبیعی ۵۰۰ گرمی', siteStock: 10, localStock: 7 });
   });
 
   it('ambiguous same-name unlinked products are not linked; a new product is created with warning', async () => {
@@ -194,17 +202,87 @@ describe('importCatalogFromSite', () => {
   });
 });
 
+describe('site stock + images full import', () => {
+  const imgFetch = (failUrls: string[] = []) => async (url: string) => {
+    if (failUrls.some(f => url.includes(f)))
+      return { ok: false, status: 404, json: async () => ({}), text: async () => 'nf' };
+    const bytes = new TextEncoder().encode('fake-jpeg-' + url);
+    return { ok: true, status: 200, json: async () => ({}), text: async () => '',
+      headers: { get: (n: string) => n.toLowerCase() === 'content-type' ? 'image/jpeg' : null },
+      arrayBuffer: async () => bytes.buffer };
+  };
+  it('weight stock kg->grams, negative clamped to zero, journal balanced', async () => {
+    saveKey();
+    const cat = catalog();
+    cat.products[2] = { ...cat.products[2], isActive: true, stockQuantity: 5 }; // ارده وزنی: ۵ کیلو
+    cat.products[1] = { ...cat.products[1], stockQuantity: -4 }; // منفی سایت هرگز وارد نمی‌شود
+    const r = await s.importCatalogFromSite({}, { fetchFn: fetchOk(cat) as any, imageFetchFn: imgFetch() as any });
+    const ardeh = s.listProducts().find(p => p.siteProductId === '103')!;
+    expect(ardeh.stockQty).toBe(5000); // ۵ کیلوگرم = ۵۰۰۰ گرم
+    const oil = s.listProducts().find(p => p.siteProductId === '102')!;
+    expect(oil.stockQty).toBe(0);
+    const tb = s.trialBalance() as any[];
+    const d = tb.reduce((a, x) => a + (x.debit ?? x.debit_rials ?? 0), 0);
+    const c = tb.reduce((a, x) => a + (x.credit ?? x.credit_rials ?? 0), 0);
+    expect(d).toBe(c);
+    expect(r.stockUpdated).toBeGreaterThan(0);
+  });
+  it('downloads images locally, skips same url on re-import, per-item failure counted', async () => {
+    const { mkdtempSync, existsSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join: pjoin } = await import('node:path');
+    const dir = mkdtempSync(pjoin(tmpdir(), 'pazel-img-'));
+    saveKey();
+    const cat = catalog();
+    cat.products[1] = { ...cat.products[1], imageUrl: 'https://x/oil.jpg' };
+    cat.products[2] = { ...cat.products[2], imageUrl: 'https://x/broken.jpg' };
+    const r = await s.importCatalogFromSite({}, {
+      fetchFn: fetchOk(cat) as any, imageDir: dir,
+      imageFetchFn: imgFetch(['broken']) as any });
+    expect(r.imagesDownloaded).toBe(2);
+    expect(r.imagesFailed).toBe(1);
+    expect(r.imageFailExamples).toContain('ارده فله');
+    const honey = s.listProducts().find(p => p.siteProductId === '101')!;
+    expect(honey.localImagePath).toBeTruthy();
+    expect(existsSync(honey.localImagePath!)).toBe(true);
+    expect(readFileSync(honey.localImagePath!, 'utf8')).toContain('fake-jpeg');
+    // دریافت دوم: عکس سالم دوباره دانلود نمی‌شود، خراب دوباره تلاش می‌شود
+    const r2 = await s.importCatalogFromSite({}, {
+      fetchFn: fetchOk(cat) as any, imageDir: dir,
+      imageFetchFn: imgFetch(['broken']) as any });
+    expect(r2.imagesDownloaded).toBe(0);
+    expect(r2.imagesSkipped).toBe(2);
+    expect(r2.imagesFailed).toBe(1);
+    expect(r2.stockUpdated).toBe(0);
+  });
+  it('re-import after local sale resets stock to site value with adjustment reason', async () => {
+    saveKey();
+    await s.importCatalogFromSite({}, { fetchFn: fetchOk(catalog()) as any, imageFetchFn: imgFetch() as any });
+    const oil = s.listProducts().find(p => p.siteProductId === '102')!;
+    expect(oil.stockQty).toBe(3);
+    s.postSale({ lines: [{ productId: oil.id, qty: 2 }], payments: [{ method: 'cash', amountRials: oil.storePriceRials * 2 }] });
+    expect(s.getProduct(oil.id).stockQty).toBe(1);
+    const r = await s.importCatalogFromSite({}, { fetchFn: fetchOk(catalog()) as any, imageFetchFn: imgFetch() as any });
+    expect(s.getProduct(oil.id).stockQty).toBe(3); // برگشت به عدد سایت
+    expect(r.stockUpdated).toBe(1);
+    const doc = db().prepare('SELECT note FROM documents WHERE id=?').get(r.stockAdjustmentDocId);
+    expect(doc.note).toBe('همگام‌سازی موجودی سایت');
+  });
+});
+
 describe('catalog UI + wiring guards', () => {
   const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
   it('prominent one-click button, busy text, stock note, default url; no stale note', () => {
     const page = read('src/renderer/pages/SiteSync.tsx');
     for (const t of ['دریافت محصولات از سایت', 'در حال دریافت…', 'importCatalogFromSite',
-      'موجودی سایت فقط اطلاع‌رسانی است و موجودی برنامه تغییر نکرد', 'DEFAULT_SYNC_BASE_URL'])
+      'همگام‌سازی موجودی سایت', 'عکس دانلودشده', 'DEFAULT_SYNC_BASE_URL'])
       expect(page).toContain(t);
     expect(page).not.toContain('تا وقتی سمت سایت آماده نشده');
     expect(read('src/shared/siteSync.ts')).toContain("DEFAULT_SYNC_BASE_URL = 'https://pazelsalamati.ir'");
     expect(read('src/main/main.ts')).toContain("'importCatalogFromSite'");
     expect(read('src/main/preload.ts')).toContain("'importCatalogFromSite'");
+    for (const f of ['src/renderer/pages/Products.tsx', 'src/renderer/pages/Sale.tsx', 'src/renderer/pages/Purchase.tsx'])
+      expect(read(f)).toContain('ProductThumb');
   });
   it('contract doc documents the catalog endpoint and preservation rules', () => {
     const doc = read('docs/site-sync-contract.md');

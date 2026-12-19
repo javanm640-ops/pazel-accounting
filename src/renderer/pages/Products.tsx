@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
 import { PartyForm } from './PartyForm';
@@ -19,6 +19,10 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
   return (
     <Modal title={initial ? 'ویرایش کالا' : 'افزودن کالا'} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
+        {initial && <div className="product-cell"><ProductThumb product={initial} size={72} />
+          <div><strong>{initial.name}</strong>
+          <div className="muted">{initial.localImagePath ? 'عکس سایت روی همین کامپیوتر ذخیره شده است'
+            : 'عکس کالا هنوز دانلود نشده؛ «دریافت محصولات از سایت» را بزنید'}</div></div></div>}
         <Field label="نام کالا"><input className="input" autoFocus value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <div className="row">
           <Field label="بارکد"><input className="input num" value={f.barcode} onChange={e => setF({ ...f, barcode: e.target.value })} /></Field>
@@ -94,8 +98,10 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         </div>
       </div>
       <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
-        { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div><strong>{p.name}</strong>
-          <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div> },
+        { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div className="product-cell">
+          <ProductThumb product={p} size={44} />
+          <div><strong>{p.name}</strong>
+          <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div></div> },
         { key: 'unit', title: 'واحد', render: p => p.unit === 'weight' ? 'وزنی' : 'عددی' },
         { key: 'stock', title: 'موجودی', sortVal: p => p.stockQty, render: p => isLow(p)
           ? <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)} — {p.stockQty <= 0 ? 'بحرانی' : 'کم‌موجودی'}</Badge> : formatQty(p.stockQty, p.unit) },
@@ -112,6 +118,8 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
       <p className="muted" style={{ marginTop: 12 }}>نمایش {faNum(rows.length)} کالا از {faNum(s.products.length)} کالا — موجودی از روی حرکت‌های انبار محاسبه می‌شود.</p>
       {form && <ProductForm s={s} initial={form.p} onClose={() => setForm(null)} />}
       {detail && <Modal title={detail.name} onClose={() => setDetail(null)}>
+        <div className="product-cell" style={{ marginBottom: 10 }}><ProductThumb product={detail} size={96} />
+          <div><strong>{detail.name}</strong><div className="muted">{detail.category ?? ''}</div></div></div>
         <div className="summary-line"><span>بارکد</span><strong>{detail.barcode ?? '—'}</strong></div>
         <div className="summary-line"><span>واحد</span><strong>{detail.unit === 'weight' ? 'وزنی' : 'عددی'}</strong></div>
         <div className="summary-line"><span>موجودی</span><strong>{formatQty(detail.stockQty, detail.unit)}</strong></div>

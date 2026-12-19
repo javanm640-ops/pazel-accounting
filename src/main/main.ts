@@ -79,7 +79,9 @@ function registerIpc(): void {
   ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
   ipcMain.handle('attachments:read', (_e, filePath: string) => {
     const resolved = path.resolve(String(filePath));
-    if (!resolved.startsWith(path.resolve(attachDir()))) throw new Error('مسیر پیوست معتبر نیست');
+    const allowed = [attachDir(), path.join(app.getPath('userData'), 'product-images')];
+    if (!allowed.some(d => resolved.startsWith(path.resolve(d) + path.sep)))
+      throw new Error('مسیر پیوست معتبر نیست');
     const ext = path.extname(resolved).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp'
       : ext === '.gif' ? 'image/gif' : ext === '.pdf' ? 'application/pdf' : 'image/jpeg';

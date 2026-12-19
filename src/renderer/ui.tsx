@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { fmtInput, parseTomanToRials } from './api';
+import { fmtInput, parseTomanToRials, readAttachment } from './api';
 
 const paths: Record<string, string> = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -128,3 +128,30 @@ export const SearchBox = ({ value, onChange, placeholder }: any) => (
   <div className="search-box"><Icon name="search" size={17} />
     <input className="input" value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} /></div>
 );
+
+/** بندانگشتی عکس کالا: اول فایل دانلودشده روی همین کامپیوتر (آفلاین)، بعد نشانی سایت. */
+const thumbCache = new Map<string, Promise<string>>();
+export function ProductThumb({ product, size = 40 }: {
+  product?: { name?: string; localImagePath?: string | null; siteImageUrl?: string | null } | null;
+  size?: number;
+}) {
+  const localPath = product?.localImagePath ?? null;
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSrc(null);
+    if (localPath) {
+      if (!thumbCache.has(localPath))
+        thumbCache.set(localPath, readAttachment(localPath).catch(() => ''));
+      void thumbCache.get(localPath)!.then(v => { if (alive && v) setSrc(v); });
+    }
+    return () => { alive = false; };
+  }, [localPath]);
+  const shown = src || product?.siteImageUrl || null;
+  return (
+    <span className="product-thumb" style={{ width: size, height: size }} aria-hidden>
+      {shown
+        ? <img src={shown} alt="" loading="lazy" onError={() => setSrc(null)} />
+        : <Icon name="image" size={Math.round(size * 0.55)} />}
+    </span>);
+}

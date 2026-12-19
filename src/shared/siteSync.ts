@@ -54,7 +54,11 @@ export interface CatalogImportResult {
   categoriesCreated: number; categoriesUpdated: number; categoriesUnchanged: number;
   productsCreated: number; productsUpdated: number; productsLinked: number; linked: number;
   productsUnchanged: number; inactive: number; productsInactive: number;
+  /** تعداد کالاهایی که موجودی برنامه‌شان با سند تعدیل به موجودی سایت رسید. */
   stockDiffCount: number; stockDiffExamples: CatalogStockDiff[]; warnings: string[];
+  stockUpdated: number; stockUnchangedCount: number; stockAdjustmentDocId: number | null;
+  imagesDownloaded: number; imagesSkipped: number; imagesFailed: number;
+  imageFailExamples: string[];
 }
 /**
  * نرمال‌سازی نام برای وصل کردن کالای موجودِ بدون شناسهٔ سایت:
@@ -79,4 +83,14 @@ export function tomanToRials(toman: unknown): number | null {
   const n = Number(toman);
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 10);
+}
+
+/**
+ * موجودی سایت ← موجودی برنامه (واحد پایه).
+ * کالای وزنی سایت با واحد کیلوگرم می‌آید و برنامه گرم نگه می‌دارد (×۱۰۰۰)؛
+ * بقیه همان عددند. موجودی منفی سایت هرگز وارد برنامه نمی‌شود (کف صفر).
+ */
+export function siteStockToLocalQty(siteStock: number, siteUnitLabel: unknown, localUnit: string): number {
+  const n = Math.max(0, Math.trunc(Number(siteStock) || 0));
+  return localUnit === 'weight' && catalogUnitKind(siteUnitLabel) === 'weight' ? n * 1000 : n;
 }

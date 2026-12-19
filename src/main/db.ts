@@ -215,6 +215,7 @@ function migrate(db: Db): void {
     site_product_id: 'TEXT', site_category_id: 'TEXT', site_slug: 'TEXT',
     site_stock_qty: 'INTEGER', site_image_url: 'TEXT', site_unit_label: 'TEXT',
     site_compare_at_price_rials: 'INTEGER', site_synced_at: 'TEXT',
+    local_image_path: 'TEXT', image_source_url: 'TEXT',
   });
   db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_products_site_product_id ON products(site_product_id)

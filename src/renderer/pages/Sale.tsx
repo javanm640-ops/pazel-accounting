@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
-import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
 import { applyOp, discountFinal, percentOf, roundCalc, type CalcOp } from '../../shared/calc';
 
@@ -85,7 +85,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <div style={{ marginBottom: 12, display: 'grid', gap: 6 }}>
               {matches.map(p => (
                 <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }} onClick={() => addProduct(p)}>
-                  <span>{p.name} <span className="muted">({formatQty(p.stockQty, p.unit)})</span></span>
+                  <span className="product-cell"><ProductThumb product={p} size={38} />
+                  <span>{p.name} <span className="muted">({formatQty(p.stockQty, p.unit)})</span></span></span>
                   <strong>{faMoney(p.storePriceRials)}{p.unit === 'weight' ? ' / کیلو' : ''}</strong>
                 </button>))}
             </div>)}
@@ -96,7 +97,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                 const p = byId(l.productId);
                 return <tr key={l.productId}>
                   <td>{faNum(i + 1)}</td>
-                  <td>{p.name}<div className="muted">موجودی: {formatQty(p.stockQty, p.unit)}</div></td>
+                  <td><div className="product-cell"><ProductThumb product={p} size={38} />
+                    <div>{p.name}<div className="muted">موجودی: {formatQty(p.stockQty, p.unit)}</div></div></div></td>
                   <td><div className="row" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
                     <input className="input num" style={{ width: 96 }} inputMode="decimal"
                       value={p.unit === 'weight' ? String(l.qty / 1000) : String(l.qty)}
