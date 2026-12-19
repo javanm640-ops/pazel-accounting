@@ -164,3 +164,35 @@ export function guessExpenseAccount(category: string): string {
   for (const s of EXPENSE_CATEGORY_SEED) if (s.keywords.some(k => c.includes(k))) return s.code;
   return '6010';
 }
+
+/** خط هر حساب در صورت‌های مالی (مرحلهٔ ۳). حساب تازه از والدش ارث می‌برد و مدیر می‌تواند عوضش کند. */
+export const STATEMENT_LINES: Record<string, { fa: string; statement: 'balance' | 'pnl' }> = {
+  current_assets: { fa: 'دارایی‌های جاری', statement: 'balance' },
+  noncurrent_assets: { fa: 'دارایی‌های غیرجاری', statement: 'balance' },
+  current_liabilities: { fa: 'بدهی‌های جاری', statement: 'balance' },
+  longterm_liabilities: { fa: 'بدهی‌های بلندمدت', statement: 'balance' },
+  equity: { fa: 'حقوق صاحبان سرمایه', statement: 'balance' },
+  sales: { fa: 'فروش ناخالص', statement: 'pnl' },
+  sales_returns: { fa: 'برگشت از فروش و تخفیفات', statement: 'pnl' },
+  service_revenue: { fa: 'درآمد خدمات و حمل', statement: 'pnl' },
+  cogs: { fa: 'بهای تمام‌شدهٔ کالای فروش‌رفته', statement: 'pnl' },
+  opex: { fa: 'هزینه‌های عملیاتی', statement: 'pnl' },
+  other_income: { fa: 'سایر درآمدها', statement: 'pnl' },
+  financial: { fa: 'هزینه‌های مالی', statement: 'pnl' },
+  adjustments: { fa: 'اصلاح موجودی و تهاتر', statement: 'pnl' },
+};
+export function statementLineFor(code: string): string {
+  const exact: Record<string, string> = { '4010': 'sales', '4020': 'sales_returns', '4030': 'service_revenue', '6140': 'financial', '6150': 'financial' };
+  if (exact[code]) return exact[code];
+  const k = code.slice(0, 2), g = code.slice(0, 1);
+  if (k === '10') return 'current_assets';
+  if (g === '1') return 'noncurrent_assets';
+  if (k === '20') return 'current_liabilities';
+  if (g === '2') return 'longterm_liabilities';
+  if (g === '3') return 'equity';
+  if (k === '40') return 'sales';
+  if (g === '4') return 'other_income';
+  if (g === '5') return 'cogs';
+  if (g === '6') return 'opex';
+  return 'adjustments';
+}

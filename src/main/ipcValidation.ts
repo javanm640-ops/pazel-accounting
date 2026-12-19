@@ -51,6 +51,9 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   trialBalanceByLevel: ['number', 'string', 'string', 'boolean', 'array'],
   lockPeriod: ['id', 'number'], unlockPeriod: ['id', 'number', 'string'], fiscalCloseCheck: ['id'], closeFiscalYear: ['id'],
   trialBalanceForYear: ['id', 'number', 'boolean'], journalEntryNumber: ['id'],
+  journalBook: ['object'], legalJournal: ['object'], trialBalance6: ['object'], accountLedger: ['object'], tafziliLedger: ['object'],
+  incomeStatement: ['object'], balanceSheet: ['object'], profitReconciliation: ['object'], vatReconciliation: ['object'],
+  exportBookCsv: ['string', 'object'],
 };
 
 function isPlainData(value: unknown, depth: number): boolean {

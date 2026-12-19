@@ -5,10 +5,10 @@ import { DEFAULT_ROLES, flattenPermissions, legacyRoleKey } from '../shared/auth
 import { ensureDailyBackup, eventBackup, integrityCheck } from './dataSafety';
 import { installLedgerGuards, LEDGER_GUARD_PREFIX } from './ledgerGuards';
 import { seedFiscal } from './fiscal';
-import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf } from './chartOfAccounts';
+import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf, statementLineFor } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-19-fiscal-years';
+export const SCHEMA_REVISION = '2026-12-19-books-statements';
 
 export type Db = DatabaseSync;
 
@@ -399,6 +399,7 @@ function seedChart(db: Db): void {
   addMissingColumns(db, 'accounts', {
     level: 'INTEGER', parent_code: 'TEXT', nature: "TEXT NOT NULL DEFAULT 'both'", statement: "TEXT NOT NULL DEFAULT 'balance'",
     active: 'INTEGER NOT NULL DEFAULT 1', is_system: 'INTEGER NOT NULL DEFAULT 0', sort_order: 'INTEGER NOT NULL DEFAULT 0',
+    statement_line: 'TEXT',
   });
   addMissingColumns(db, 'journal_lines', { description: 'TEXT' });
   addMissingColumns(db, 'expenses', { expense_category_id: 'INTEGER' });
@@ -430,6 +431,10 @@ function seedChart(db: Db): void {
     const lvl = levelOfCode(String(a.code));
     if (lvl) db.prepare('UPDATE accounts SET level=?, parent_code=? WHERE code=?').run(lvl, parentCodeOf(String(a.code)), a.code);
   }
+  // خط صورت مالی هر حساب؛ فقط جایی که خالی است (انتخاب مدیر حفظ می‌شود).
+  for (const a of db.prepare('SELECT code FROM accounts WHERE statement_line IS NULL').all() as any[])
+    db.prepare('UPDATE accounts SET statement_line=? WHERE code=?').run(statementLineFor(String(a.code)), a.code);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_je_date ON journal_entries(date_iso, id)');
   const insDef = db.prepare('INSERT OR IGNORE INTO account_defaults(role,account_code,locked) VALUES (?,?,?)');
   for (const r of ACCOUNT_ROLES) insDef.run(r.role, r.code, r.locked ? 1 : 0);
   const insCat = db.prepare('INSERT OR IGNORE INTO expense_categories(name,account_code,sort_order) VALUES (?,?,?)');

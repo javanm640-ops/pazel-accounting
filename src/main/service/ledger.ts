@@ -1,5 +1,5 @@
 import { today, ServiceCore, type JLine } from './core';
-import { guessExpenseAccount, levelOfCode, parentCodeOf, type AccountNature, type TafziliType } from '../chartOfAccounts';
+import { STATEMENT_LINES, guessExpenseAccount, levelOfCode, parentCodeOf, type AccountNature, type TafziliType } from '../chartOfAccounts';
 
 /* دفتر حسابداری استاندارد (مرحلهٔ ۱): سرفصل چهارسطحی، حساب‌های پیش‌فرض، دسته‌های هزینه،
  * تفصیلی اشخاص، سند حسابداری دستی (یادداشت ← موقت ← دائم) و تراز در هر سطح.
@@ -28,12 +28,12 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
     /** فهرست تخت همهٔ حساب‌ها با سطح و والد؛ رابط از روی parentCode درخت می‌سازد. */
     listAccounts(includeInactive = true) {
       this.requirePerm('accounting', 'view');
-      return this.all(`SELECT a.code, a.name, a.level, a.parent_code, a.nature, a.statement, a.kind, a.tafzili_type, a.active, a.is_system,
+      return this.all(`SELECT a.code, a.name, a.level, a.parent_code, a.nature, a.statement, a.statement_line, a.kind, a.tafzili_type, a.active, a.is_system,
           (SELECT COUNT(*) FROM journal_lines jl WHERE jl.account_code=a.code) postings,
           (SELECT COUNT(*) FROM accounts c WHERE c.parent_code=a.code) children
         FROM accounts a ${includeInactive ? '' : 'WHERE a.active=1'} ORDER BY a.code`)
         .map((r: any) => ({ code: r.code, name: r.name, level: Number(r.level), parentCode: r.parent_code, nature: r.nature,
-          statement: r.statement, kind: r.kind, tafziliType: r.tafzili_type ?? null, active: !!r.active, isSystem: !!r.is_system,
+          statement: r.statement, statementLine: r.statement_line ?? null, kind: r.kind, tafziliType: r.tafzili_type ?? null, active: !!r.active, isSystem: !!r.is_system,
           hasPostings: Number(r.postings) > 0, childCount: Number(r.children) }));
     }
     getAccount(code: string) {
@@ -70,13 +70,13 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
       const tafzili = level === 3 ? (input.tafziliType ?? null) : null;
       if (tafzili && !TAFZILI_TABLE[tafzili as TafziliType]) throw new Error('نوع تفصیلی نامعتبر است');
       this.tx(() => {
-        this.run(`INSERT INTO accounts(code,name,kind,tafzili_type,level,parent_code,nature,statement,active,is_system,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,1,0,1000)`, code, name, parent.kind, tafzili, level, parent.code, nature, parent.statement);
+        this.run(`INSERT INTO accounts(code,name,kind,tafzili_type,level,parent_code,nature,statement,active,is_system,sort_order,statement_line)
+          VALUES (?,?,?,?,?,?,?,?,1,0,1000,?)`, code, name, parent.kind, tafzili, level, parent.code, nature, parent.statement, parent.statement_line ?? null);
         this.audit(this.actor(), 'create', 'account', null, 'code', null, `${code} ${name}`);
       });
       return this.listAccounts().find((a: any) => a.code === code);
     }
-    updateAccount(code: string, input: { name?: string; nature?: AccountNature; tafziliType?: TafziliType | null; active?: boolean }) {
+    updateAccount(code: string, input: { name?: string; nature?: AccountNature; tafziliType?: TafziliType | null; active?: boolean; statementLine?: string }) {
       this.requirePerm('accounting', 'edit');
       const a = this.getAccount(code);
       const postings = Number(this.one('SELECT COUNT(*) n FROM journal_lines WHERE account_code=?', code).n);
@@ -97,6 +97,13 @@ export function LedgerMixin(Base: typeof ServiceCore): any {
           if (Number(a.level) !== 3) throw new Error('تفصیلی فقط برای حساب معین است');
           this.db.prepare('UPDATE accounts SET tafzili_type=? WHERE code=?').run(input.tafziliType ?? null, code);
           this.audit(this.actor(), 'update', 'account', null, `${code}.tafzili_type`, a.tafzili_type, input.tafziliType ?? null);
+        }
+        if (input.statementLine !== undefined && input.statementLine !== a.statement_line) {
+          const line = STATEMENT_LINES[input.statementLine];
+          if (!line) throw new Error('خط صورت مالی نامعتبر است');
+          if (line.statement !== a.statement) throw new Error('حساب ترازنامه‌ای فقط به خط ترازنامه و حساب سود و زیانی فقط به خط سود و زیان می‌رود');
+          this.db.prepare('UPDATE accounts SET statement_line=? WHERE code=?').run(input.statementLine, code);
+          this.audit(this.actor(), 'update', 'account', null, `${code}.statement_line`, a.statement_line, input.statementLine);
         }
         if (input.active !== undefined && !!input.active !== !!a.active) {
           if (!input.active) {
