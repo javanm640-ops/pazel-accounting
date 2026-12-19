@@ -370,12 +370,17 @@ export default function App() {
             <div className="avatar">{(auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'ک').slice(0, 1)}</div>
             <div><div style={{ fontWeight: 700, fontSize: 13 }}>{auth?.currentUser?.name ?? data?.users?.[0]?.name ?? 'کاربر'}</div>
               <div className="muted">{auth?.currentUser ? (auth.currentUser.role_name ?? ROLE_FA[auth.currentUser.role] ?? 'صاحب کار') : 'کاربر پیش‌فرض'}</div></div>
-            {!auth?.loginRequired && (auth?.users?.length ?? 0) > 1 &&
-              <select className="input user-switch" aria-label="کاربر جاری" value={auth?.currentUser?.id ?? 1}
+            {(() => {
+              // تعویض کاربر فقط وقتی واقعاً دست‌کم دو کاربر بدون رمز هست و کاربر جاری جزوشان است؛
+              // وگرنه کادر خالی بی‌مصرف کنار نام دیده می‌شود.
+              const switchable = ((auth?.users ?? []) as any[]).filter((u: any) => u.active && !u.has_password);
+              const currentId = auth?.currentUser?.id ?? 1;
+              if (auth?.loginRequired || switchable.length < 2 || !switchable.some((u: any) => u.id === currentId)) return null;
+              return <select className="input user-switch" aria-label="تعویض کاربر" title="تعویض کاربر" value={currentId}
                 onChange={async e => { try { setAuth(await api().selectUser(+e.target.value)); await refresh(); } catch (err: any) { toast(err.message, 'err'); } }}>
-                {(auth.users as any[]).filter((u: any) => u.active && !u.has_password).map((u: any) =>
-                  <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>}
+                {switchable.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>;
+            })()}
             {auth?.loginRequired && auth?.currentUser &&
               <button className="btn ghost" title="قفل و خروج" onClick={() => void doLogout()}>قفل / خروج</button>}
           </div>

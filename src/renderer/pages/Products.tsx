@@ -16,13 +16,44 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
     vatPercent: (initial.vatRateBp ?? 0) / 100, taxId: initial.taxId ?? '',
     preferredSupplierId: initial.preferredSupplierId ?? 0, safetyStock: initial.safetyStock ?? 0,
   } : emptyForm);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [publish, setPublish] = useState(true);
+  const [drag, setDrag] = useState(false);
+  function pickPhoto(file?: File | null) {
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { s.toast('فقط عکس JPG، PNG، WEBP یا GIF بگذارید', 'err'); return; }
+    if (file.size > 5 * 1024 * 1024) { s.toast('حجم عکس بیش از ۵ مگابایت است', 'err'); return; }
+    const r = new FileReader();
+    r.onload = () => setPhoto(String(r.result));
+    r.onerror = () => s.toast('خواندن عکس ناموفق بود', 'err');
+    r.readAsDataURL(file);
+  }
   return (
     <Modal title={initial ? 'ویرایش کالا' : 'افزودن کالا'} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
-        {initial && <div className="product-cell"><ProductThumb product={initial} size={72} />
-          <div><strong>{initial.name}</strong>
-          <div className="muted">{initial.localImagePath ? 'عکس سایت روی همین کامپیوتر ذخیره شده است'
-            : 'عکس کالا هنوز دانلود نشده؛ «دریافت محصولات از سایت» را بزنید'}</div></div></div>}
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          <label className="glass" style={{ width: 132, minHeight: 132, borderRadius: 16, display: 'grid', placeItems: 'center',
+              textAlign: 'center', padding: 10, cursor: 'pointer', outline: drag ? '2px dashed var(--accent, #10a982)' : 'none' }}
+            onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={e => { e.preventDefault(); setDrag(false); pickPhoto(e.dataTransfer.files?.[0]); }}>
+            {photo ? <img src={photo} alt="عکس کالا" style={{ maxWidth: '100%', maxHeight: 150, borderRadius: 12 }} />
+              : initial ? <ProductThumb product={initial} size={96} /> : <span><Icon name="image" size={40} /><br />عکس کالا</span>}
+            <span className="muted" style={{ marginTop: 8 }}>کلیک کنید یا عکس را اینجا بکشید</span>
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden
+              onChange={e => { pickPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {photo && <button className="btn ghost" onClick={() => setPhoto(null)}>حذف عکس انتخابی</button>}
+            <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+              <input type="checkbox" checked={publish} onChange={e => setPublish(e.target.checked)} />
+              <strong>انتشار در سایت</strong>
+            </label>
+            <span className="muted">{publish
+              ? 'با ثبت کالا، خودش و عکسش روی سایت هم می‌رود.'
+              : 'کالا فقط در برنامه می‌ماند و روی سایت نمی‌رود.'}</span>
+            {initial?.siteProductId && <span className="muted">این کالا روی سایت هست؛ انتشار، همان را به‌روز می‌کند.</span>}
+          </div>
+        </div>
         <Field label="نام کالا"><input className="input" autoFocus value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <div className="row">
           <Field label="بارکد"><input className="input num" value={f.barcode} onChange={e => setF({ ...f, barcode: e.target.value })} /></Field>
@@ -62,10 +93,16 @@ function ProductForm({ s, initial, onClose }: { s: Store; initial?: Product; onC
             const payload = { ...rest, barcode: f.barcode || null, categoryId: f.categoryId,
               barcodes: barcodes.split(/[،,]/).map(x => x.trim()).filter(Boolean),
               vatRateBp: Math.round(vatPercent * 100), taxId: f.taxId.trim() || null,
-              preferredSupplierId: preferredSupplierId || null };
-            const ok = await s.act(() => initial ? api().updateProduct(initial.id, payload) : api().createProduct(payload),
+              preferredSupplierId: preferredSupplierId || null, imageDataUrl: photo };
+            const saved = await s.act(() => initial ? api().updateProduct(initial.id, payload) : api().createProduct(payload),
               initial ? 'کالا ویرایش شد' : 'کالا ثبت شد');
-            if (ok !== undefined) onClose();
+            if (saved !== undefined) {
+              if (publish && saved?.id) {
+                const pub = await s.act(() => api().publishProductToSite(saved.id), 'کالا روی سایت منتشر شد');
+                if (pub === undefined) return; // خطای انتشار فارسی نشان داده شد؛ فرم باز می‌ماند تا دوباره تلاش شود
+              }
+              onClose();
+            }
           }}>{initial ? 'ذخیره ویرایش' : 'ثبت کالا'}</button>
         </div>
       </div>
@@ -148,12 +185,9 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
           <ProductThumb product={p} size={44} />
           <div><strong>{p.name}</strong>
           <div className="muted">{p.barcode ? `بارکد ${p.barcode}` : 'بدون بارکد'}</div></div></div> },
-        { key: 'category', title: 'دسته‌بندی', sortVal: p => p.category ?? '', render: p => {
-          const c = categories.find((x: any) => x.id === p.categoryId);
-          return <button className="btn ghost" style={{ padding: '4px 8px' }} title="فیلتر این دسته"
-            onClick={() => p.categoryId && setCatFilter(p.categoryId)}>
-            <span className="product-cell" style={{ gap: 6 }}>{c && <ProductThumb product={c} size={26} />}{p.category ?? 'بدون دسته'}</span>
-          </button>; } },
+        { key: 'category', title: 'دسته‌بندی', sortVal: p => p.category ?? '', render: p =>
+          <button className="btn ghost" style={{ padding: '4px 8px' }} title="فیلتر این دسته"
+            onClick={() => p.categoryId && setCatFilter(p.categoryId)}>{p.category ?? 'بدون دسته'}</button> },
         { key: 'unit', title: 'واحد', render: p => p.unit === 'weight' ? 'وزنی' : 'عددی' },
         { key: 'stock', title: 'موجودی', sortVal: p => p.stockQty, render: p => isLow(p)
           ? <Badge kind={p.stockQty <= 0 ? 'bad' : 'warn'}>{formatQty(p.stockQty, p.unit)} — {p.stockQty <= 0 ? 'بحرانی' : 'کم‌موجودی'}</Badge> : formatQty(p.stockQty, p.unit) },

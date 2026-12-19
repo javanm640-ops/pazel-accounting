@@ -1116,6 +1116,65 @@ export class AccountingService {
         salesRials: Number(s?.net ?? 0), profitRials: this.hasSensitive('view_product_profit') ? Number(s?.net ?? 0) - Number(s?.cost ?? 0) : 0 };
     });
   }
+  /** عکس انتخاب‌شده در فرم کالا را روی همین کامپیوتر ذخیره و مسیرش را برمی‌گرداند. */
+  private saveProductPhoto(productId: number, imageDataUrl?: string | null): string | null {
+    if (!imageDataUrl) return null;
+    const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(imageDataUrl.trim());
+    if (!m) throw new Error('عکس کالا معتبر نیست؛ فقط JPG، PNG، WEBP یا GIF بگذارید');
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length) throw new Error('عکس کالا خالی است');
+    if (buf.length > 5 * 1024 * 1024) throw new Error('حجم عکس کالا بیش از ۵ مگابایت است');
+    const ext = m[1] === 'image/jpeg' ? '.jpg' : '.' + m[1].split('/')[1];
+    const dir = this.productImageDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const hash = createHash('sha1').update(buf).digest('hex').slice(0, 10);
+    const target = path.join(dir, `local-${productId}-${hash}${ext}`);
+    const tmp = target + '.tmp-' + randomUUID().slice(0, 8);
+    fs.writeFileSync(tmp, buf); fs.renameSync(tmp, target);
+    this.db.prepare('UPDATE products SET local_image_path=? WHERE id=?').run(target, productId);
+    return target;
+  }
+  /**
+   * انتشار کالا روی سایت با یک کلیک: ساخت یا به‌روزرسانی کالا و عکسش روی
+   * pazelsalamati.ir از راه API همگام‌سازی (کلید اختصاصی). خطا فارسی برمی‌گردد
+   * و کالای محلی سر جایش می‌ماند تا دوباره تلاش شود.
+   */
+  async publishProductToSite(productId: number, opts: SyncRunOptions & { baseUrl?: string; apiKey?: string } = {}) {
+    this.requirePerm('products', 'edit');
+    const p = this.getProductRaw(productId);
+    const cat = p.categoryId ? this.one('SELECT name, site_category_id FROM categories WHERE id=?', p.categoryId) : null;
+    const cfg = this.syncConfig(opts);
+    let image: { fileName: string; mimeType: string; dataBase64: string } | null = null;
+    if (p.localImagePath && fs.existsSync(p.localImagePath)) {
+      const ext = path.extname(p.localImagePath).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+      const buf = fs.readFileSync(p.localImagePath);
+      if (buf.length > 5 * 1024 * 1024) throw new Error('حجم عکس کالا بیش از ۵ مگابایت است؛ عکس کوچک‌تری بگذارید');
+      image = { fileName: path.basename(p.localImagePath), mimeType: mime, dataBase64: buf.toString('base64') };
+    }
+    let data: any;
+    try {
+      data = await this.syncRequest(cfg, '/api/accounting-sync/products', { method: 'POST', body: {
+        localProductId: p.id, siteProductId: p.siteProductId ?? null, name: p.name,
+        sitePriceToman: Math.round(p.sitePriceRials / 10),
+        unitLabel: p.siteUnitLabel ?? (p.unit === 'weight' ? 'کیلوگرم' : 'عدد'),
+        stockQuantity: p.unit === 'weight' ? Math.floor(Math.max(0, p.stockQty) / 1000) : Math.max(0, p.stockQty),
+        siteCategoryId: cat?.site_category_id ?? null, categoryName: cat?.name ?? p.category ?? null,
+        isActive: true, image,
+      } }, opts.fetchFn);
+    } catch (e: any) {
+      if (e?.status === 401 || e?.status === 403) throw new Error('کلید API سایت اشتباه است؛ کالا روی سایت منتشر نشد');
+      if (e?.kind === 'network') throw new Error('اتصال به سایت برقرار نشد؛ کالا در برنامه ذخیره شد ولی روی سایت منتشر نشد');
+      throw new Error(this.sanitizeSyncError(e?.message || 'انتشار کالا روی سایت ناموفق بود', cfg.apiKey));
+    }
+    if (!data?.siteProductId) throw new Error('پاسخ سایت برای انتشار کالا کامل نبود');
+    this.db.prepare('UPDATE products SET site_product_id=?, site_slug=?, site_image_url=COALESCE(?,site_image_url), site_synced_at=? WHERE id=?')
+      .run(String(data.siteProductId), data.slug ?? null, data.imageUrl ?? null, new Date().toISOString(), productId);
+    this.audit(this.actor(), 'publish_to_site', 'product', productId, 'site_product_id', p.siteProductId ?? null, String(data.siteProductId));
+    return { ok: true, siteProductId: String(data.siteProductId), slug: data.slug ?? null,
+      imageUrl: data.imageUrl ?? null, created: !!data.created,
+      message: data.created ? 'کالا روی سایت ساخته شد' : 'کالا روی سایت به‌روز شد' };
+  }
   createProduct(input: ProductInput): Product {
     this.requirePerm('products', 'create');
     assertInt(input.storePriceRials, 'storePriceRials'); assertInt(input.sitePriceRials, 'sitePriceRials');
@@ -1129,6 +1188,7 @@ export class AccountingService {
       this.audit(this.actor(), 'create', 'product', pid, 'name', null, input.name);
       return pid;
     });
+    if (input.imageDataUrl) this.saveProductPhoto(id, input.imageDataUrl);
     return this.getProduct(id);
   }
   private getProductRaw(id: number): Product {
@@ -2209,6 +2269,7 @@ export class AccountingService {
           unit: input.unit, sitePriceRials: input.sitePriceRials, previousSitePriceRials: before.sitePriceRials, approved: true });
       if ((before.safetyStock ?? 0) !== (input.safetyStock ?? 0)) this.queueStockSync([id], null);
     });
+    if (input.imageDataUrl) this.saveProductPhoto(id, input.imageDataUrl);
     return this.getProduct(id);
   }
   private userRow(u: any) {

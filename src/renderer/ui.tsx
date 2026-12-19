@@ -156,7 +156,7 @@ export function ProductThumb({ product, size = 40 }: {
     </span>);
 }
 
-/** انتخاب دسته‌بندی: جست‌وجوپذیر، با عکس دسته و ساخت سریع دستهٔ تازه همان‌جا. */
+/** انتخاب دسته‌بندی: جست‌وجوپذیر، فقط نام دسته (بدون عکس) و ساخت سریع دستهٔ تازه همان‌جا. */
 export function CategorySelect({ categories, value, onChange, onCreated, allowAll, placeholder }: {
   categories: any[]; value: number; onChange: (id: number) => void;
   onCreated?: (c: any) => void; allowAll?: boolean; placeholder?: string;
@@ -179,7 +179,6 @@ export function CategorySelect({ categories, value, onChange, onCreated, allowAl
   return (
     <div style={{ position: 'relative' }}>
       <div className="product-cell" style={{ gap: 8 }}>
-        {selected && <ProductThumb product={selected} size={34} />}
         <input className="input" dir="auto" value={open ? q : (selected?.name ?? '')}
           placeholder={placeholder ?? (allowAll ? 'همهٔ دسته‌بندی‌ها' : 'دسته‌بندی را انتخاب کنید *')}
           onFocus={() => { setOpen(true); setQ(''); }}
@@ -196,8 +195,7 @@ export function CategorySelect({ categories, value, onChange, onCreated, allowAl
           {shown.map((c: any) => (
             <button key={c.id} type="button" className={`suggest-item ${c.id === value ? 'hl' : ''}`}
               onMouseDown={e => { e.preventDefault(); onChange(c.id); setQ(''); setOpen(false); }}>
-              <span className="product-cell"><ProductThumb product={c} size={34} />
-                <span>{c.name}</span></span>
+              <span>{c.name}</span>
               <span className="muted">{(c.productCount ?? 0).toLocaleString('fa-IR')} کالا</span>
             </button>))}
           {!shown.length && <div className="muted" style={{ padding: 10 }}>دسته‌ای پیدا نشد</div>}

@@ -7,7 +7,7 @@ const methods = [
   'trialBalance', 'salesReport', 'lowStock', 'getDocument', 'listDocuments', 'partyBalance',
     'updateProduct', 'updateCustomer', 'updateSupplier', 'listUsers', 'dashboardStats', 'salesSeries', 'bestSellers', 'journalList', 'partyStatement', 'listPayments', 'bounceCheque',
   'getSetting','setSetting','listSettings','listAuditLog','listSyncEvents','markSyncEvent','siteStockExport',
-    'getSyncSettings','getSyncStatus','saveSyncSettings','testSyncConnection','syncNow','importCatalogFromSite','listSiteOrders','convertSiteOrder','dismissSiteOrder',
+    'getSyncSettings','getSyncStatus','saveSyncSettings','testSyncConnection','syncNow','importCatalogFromSite','publishProductToSite','listSiteOrders','convertSiteOrder','dismissSiteOrder',
     'createDraft','updateDraft','deleteDraft','finalizeDraft','voidDocument','listDrafts',
     'addProductBarcode','removeProductBarcode','listProductBarcodes','setSupplierProduct','listSupplierProducts',
     'findProducts','listUnits','createUnit','setProductUnits','listProductUnits','supplierHistory','customerHistory',

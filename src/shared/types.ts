@@ -5,8 +5,10 @@ export interface ProductInput {
   minStock?: number; taxId?: string | null; vatRateBp?: number; category?: string | null; categoryId?: number | null; purchasePriceRials?: number;
   preferredSupplierId?: number | null; safetyStock?: number; priceAlertThresholdBp?: number | null;
   barcodes?: string[];
+  /** عکس تازهٔ کالا به‌صورت data URL از فرم؛ روی همین کامپیوتر ذخیره می‌شود. */
+  imageDataUrl?: string | null;
 }
-export interface Product extends Required<Omit<ProductInput, 'barcode' | 'taxId' | 'preferredSupplierId' | 'priceAlertThresholdBp' | 'barcodes'>> {
+export interface Product extends Required<Omit<ProductInput, 'barcode' | 'taxId' | 'preferredSupplierId' | 'priceAlertThresholdBp' | 'barcodes' | 'imageDataUrl'>> {
   id: number; barcode: string | null; taxId: string | null; preferredSupplierId: number | null;
   priceAlertThresholdBp: number | null; barcodes: string[];
   active: number; stockQty: number; stockValueRials: number; avgCostScaled: number;
