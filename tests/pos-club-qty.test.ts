@@ -62,7 +62,7 @@ describe('صفحهٔ فروش — بدون دسته‌بندی، با + و − �
     expect(src).toContain('کم کردن مقدار');
     expect(src).toContain('زیاد کردن مقدار');
     expect(src).toContain('باشگاه مشتریان');
-    expect(src).toContain('findOrCreateClubCustomer');
+    expect(src).toContain('clubLookup');
   });
   it('شماره موبایل در فاکتور نگه‌داشته می‌ماند', () => {
     const held = parseHeldSales(JSON.stringify([{

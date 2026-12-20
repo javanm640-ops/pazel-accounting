@@ -215,19 +215,28 @@ export function ProductsMixin(Base: typeof ServiceCore): any {
    * باشگاه مشتریان از صندوق: با شماره موبایل مشتری را پیدا می‌کند یا می‌سازد.
    * شماره تکراری مشتری تازه نمی‌سازد. فقط رکورد مشتری است؛ امتیاز و قانون تازه‌ای ساخته نمی‌شود.
    */
+  /** ساخت مشتری باشگاه بدون بررسی اجازه (فقط از داخل ثبت فروش صدا زده می‌شود). */
+  createCustomerRaw(input: { name: string; mobile: string; notes: string }): number {
+    const cid = this.run(`INSERT INTO customers(${PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`, ...this.partyValues(input));
+    this.audit(this.actor(), 'create', 'customer', cid, 'name', null, input.name);
+    return cid;
+  }
+  /** فقط می‌گوید این شماره عضو باشگاه هست یا نه؛ اسم کسی را به صندوقدار نشان نمی‌دهد. چیزی هم نمی‌سازد. */
+  clubLookup(mobileRaw: string): { mobile: string; member: boolean } {
+    this.requirePerm('sales', 'finalize');
+    const mobile = normalizeIranMobile(String(mobileRaw ?? ''));
+    if (!mobile) throw new Error('شماره موبایل درست نیست؛ باید ۱۱ رقم و با ۰۹ شروع شود');
+    return { mobile, member: !!this.one('SELECT id FROM customers WHERE mobile=? OR phone=? LIMIT 1', mobile, mobile) };
+  }
+  /** سازگاری با نسخه‌های قبل؛ صندوق دیگر از این استفاده نمی‌کند (مشتری همراه فاکتور ساخته می‌شود). */
   findOrCreateClubCustomer(mobileRaw: string): { id: number; name: string; mobile: string; created: boolean } {
     this.requirePerm('sales', 'finalize');
     const mobile = normalizeIranMobile(String(mobileRaw ?? ''));
     if (!mobile) throw new Error('شماره موبایل درست نیست؛ باید ۱۱ رقم و با ۰۹ شروع شود');
     const existing = this.one('SELECT * FROM customers WHERE mobile=? OR phone=? ORDER BY id LIMIT 1', mobile, mobile);
     if (existing) return { id: existing.id, name: existing.name, mobile, created: false };
-    const id = this.tx(() => {
-      const cid = this.run(`INSERT INTO customers(${PARTY_COLS}) VALUES (${'?,'.repeat(18)}?)`,
-        ...this.partyValues({ name: 'مشتری باشگاه', mobile, notes: 'باشگاه مشتریان — ثبت از صندوق فروش' }));
-      this.audit(this.actor(), 'create', 'customer', cid, 'name', null, 'مشتری باشگاه');
-      return cid;
-    });
-    return { id, name: 'مشتری باشگاه', mobile, created: true };
+    const id = this.tx(() => this.createCustomerRaw({ name: `باشگاه ${mobile}`, mobile, notes: 'باشگاه مشتریان — ثبت از صندوق فروش' }));
+    return { id, name: `باشگاه ${mobile}`, mobile, created: true };
   }
   listCustomers() { return this.all('SELECT * FROM customers ORDER BY name'); }
   listSuppliers() { return this.all('SELECT * FROM suppliers ORDER BY name'); }

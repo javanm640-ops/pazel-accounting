@@ -1,5 +1,6 @@
 import type { Db } from '../db';
 import { COST_SCALE, assertInt, lineAmountRials, scaledCostPerQty } from '../../shared/format';
+import { normalizeIranMobile } from '../../shared/posUx';
 import type { ChequeInput, DocLineInput, PartyInput, PaymentInput, Product, ProductInput, PurchaseInput, ReturnInput, SaleInput } from '../../shared/types';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -75,11 +76,35 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
   /** Allocate an integer total across weights exactly (largest remainder). */
 
   // ---------- sale ----------
-  postSale(input: SaleInput): number { this.requirePerm('sales', 'finalize'); return this.tx(() => this.postSaleInner(input)); }
+  postSale(input: SaleInput): number {
+    this.requirePerm('sales', 'finalize');
+    return this.tx(() => {
+      const reqId = input.clientRequestId ? String(input.clientRequestId).trim().slice(0, 100) : '';
+      if (reqId) {
+        const prev = this.one('SELECT document_id FROM sale_requests WHERE request_id=?', reqId);
+        if (prev) return Number(prev.document_id); // همان فاکتور قبلی؛ فاکتور دوم ساخته نمی‌شود
+      }
+      let customerId = input.customerId ?? null;
+      if (!customerId && input.clubMobile && String(input.clubMobile).trim())
+        customerId = this.clubCustomerForSale(String(input.clubMobile));
+      const docId = this.postSaleInner({ ...input, customerId });
+      if (reqId) this.run('INSERT INTO sale_requests(request_id,document_id) VALUES (?,?)', reqId, docId);
+      return docId;
+    });
+  }
+  /** مشتری باشگاه برای همین فاکتور: پیدا یا ساخته می‌شود؛ نام تازه «باشگاه ۰۹…» است تا از هم جدا باشند. */
+  clubCustomerForSale(mobileRaw: string): number {
+    const mobile = normalizeIranMobile(mobileRaw);
+    if (!mobile) throw new Error('شماره موبایل درست نیست؛ باید ۱۱ رقم و با ۰۹ شروع شود');
+    const existing = this.one('SELECT id FROM customers WHERE mobile=? OR phone=? ORDER BY id LIMIT 1', mobile, mobile);
+    if (existing) return Number(existing.id);
+    const cid = this.createCustomerRaw({ name: `باشگاه ${mobile}`, mobile, notes: 'باشگاه مشتریان — ثبت از صندوق فروش' });
+    return cid;
+  }
   /** ثبت فروش داخل تراکنش جاری؛ سفارش سایت با پرداخت درگاه و شناسهٔ سفارش می‌آید. */
   postSaleInner(input: SaleInput, internal: { siteOrderId?: string; gatewayPaidRials?: number } = {}): number {
       const date = input.dateIso ?? today();
-      if (!input.lines.length) throw new Error('sale needs at least one line');
+      if (!input.lines.length) throw new Error('فاکتور فروش باید دست‌کم یک کالا داشته باشد');
       const pctBp = input.discountPercentBp ?? 0;
       if (!Number.isInteger(pctBp) || pctBp < 0 || pctBp > 10000) throw new Error('درصد تخفیف باید بین ۰ تا ۱۰۰ باشد');
       const prepared = input.lines.map(l => {
@@ -100,13 +125,13 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       const shipping = input.shippingRials ?? 0; assertInt(shipping, 'shippingRials');
       if (shipping < 0) throw new Error('کرایهٔ حمل نمی‌تواند منفی باشد');
       const total = gross - discount + shipping;
-      if (total < 0) throw new Error('sale total cannot be negative');
+      if (total < 0) throw new Error('مبلغ فاکتور فروش نمی‌تواند منفی شود');
       const payments = input.payments ?? [];
       const gatewayPaid = internal.gatewayPaidRials ?? 0;
       const paid = payments.reduce((s, p) => s + p.amountRials, 0) + gatewayPaid;
       const credit = total - paid;
-      if (credit < 0) throw new Error('payments exceed sale total');
-      if (credit > 0 && !input.customerId) throw new Error('credit sale requires a customer');
+      if (credit < 0) throw new Error('پول دریافتی از مبلغ فاکتور بیشتر است');
+      if (credit > 0 && !input.customerId) throw new Error('بخشی از فاکتور پرداخت نشده (نسیه)؛ برای نسیه مشتری را انتخاب کنید یا شماره موبایل باشگاه را بزنید');
       if (!internal.siteOrderId) {
         this.checkDocDate(date);
         this.checkInvoiceCap(total);

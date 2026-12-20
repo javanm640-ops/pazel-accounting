@@ -1,0 +1,98 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import * as fs from 'node:fs';
+import { openDb } from '../src/main/db';
+import { AccountingService } from '../src/main/service';
+import { cleanMobileInput, cleanPct, mobileHint } from '../src/shared/posUx';
+
+// بررسی صندوق فروشگاهی (۲۹ آذر ۱۴۰۵)
+let s: any; let pid: number;
+beforeEach(() => {
+  s = new AccountingService(openDb(':memory:'));
+  const sup = s.createSupplier({ name: 'ت' });
+  pid = s.createProduct({ category: 'ع', name: 'عسل', barcode: '1', unit: 'count', storePriceRials: 2000, sitePriceRials: 2000 }).id;
+  s.postPurchase({ supplierId: sup, lines: [{ productId: pid, qty: 10, unitPriceRials: 1000 }] });
+});
+const sale = (extra: any = {}) => s.postSale({ lines: [{ productId: pid, qty: 1 }], payments: [{ method: 'cash', amountRials: 2000 }], ...extra });
+
+describe('۱. فاکتور دو بار ثبت نمی‌شود', () => {
+  it('same cart id twice returns the same invoice; stock and cash move once', () => {
+    const a = sale({ clientRequestId: 'cart-1' });
+    const b = sale({ clientRequestId: 'cart-1' });
+    expect(b).toBe(a);
+    expect(s.all("SELECT id FROM documents WHERE doc_type='sale'")).toHaveLength(1);
+    expect(s.stockOf(pid).qty).toBe(9);
+  });
+  it('a different cart is a new invoice; a failed save does not burn the id', () => {
+    expect(() => sale({ clientRequestId: 'cart-2', payments: [{ method: 'cash', amountRials: 9999 }] })).toThrow(/بیشتر است/);
+    const a = sale({ clientRequestId: 'cart-2' });
+    const b = sale({ clientRequestId: 'cart-3' });
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('۳. مشتری باشگاه فقط همراه فاکتور ساخته می‌شود', () => {
+  it('lookup creates nothing and shows no name', () => {
+    s.createCustomer({ name: 'خانم احمدی', mobile: '09120000000' });
+    expect(s.clubLookup('09120000000')).toEqual({ mobile: '09120000000', member: true });
+    expect(s.clubLookup('09121111111')).toEqual({ mobile: '09121111111', member: false });
+    expect(s.listCustomers()).toHaveLength(1);
+  });
+  it('a new member is created with the sale, named by the mobile; an old member is reused', () => {
+    const d = sale({ clubMobile: '۰۹۱۲۱۱۱۱۱۱۱' });
+    const c = s.one('SELECT c.name, c.mobile FROM documents d JOIN customers c ON c.id=d.party_id WHERE d.id=?', d);
+    expect(c).toEqual({ name: 'باشگاه 09121111111', mobile: '09121111111' });
+    sale({ clubMobile: '+989121111111' });
+    expect(s.listCustomers()).toHaveLength(1);
+  });
+  it('a sale that fails creates no club customer', () => {
+    expect(() => sale({ clubMobile: '09123333333', payments: [{ method: 'cash', amountRials: 99999 }] })).toThrow();
+    expect(s.listCustomers()).toHaveLength(0);
+  });
+  it('club mobile can carry a credit sale', () => {
+    const d = s.postSale({ lines: [{ productId: pid, qty: 1 }], clubMobile: '09124444444' });
+    expect(s.invoiceBalance(d).balanceRials).toBe(2000);
+  });
+});
+
+describe('۴ و ۵. تخفیف درصدی و پیام‌های فارسی', () => {
+  it('percent is clamped to 0–100 with two decimals', () => {
+    expect(cleanPct(12.345)).toBe(12.35);
+    expect(cleanPct(150)).toBe(100);
+    expect(cleanPct(-3)).toBe(0);
+    expect(cleanPct(NaN)).toBe(0);
+  });
+  it('sale errors are Persian', () => {
+    expect(() => s.postSale({ lines: [] })).toThrow(/دست‌کم یک کالا/);
+    expect(() => sale({ payments: [{ method: 'cash', amountRials: 5000 }] })).toThrow(/پول دریافتی از مبلغ فاکتور بیشتر است/);
+    expect(() => s.postSale({ lines: [{ productId: pid, qty: 1 }] })).toThrow(/نسیه/);
+  });
+});
+
+describe('شماره موبایل: فقط ۱۱ رقم درست', () => {
+  it('keeps digits only, converts Persian digits and +98, never more than 11 digits', () => {
+    expect(cleanMobileInput('۰۹۱۲-۳۴۵ ۶۷۸۹')).toBe('09123456789');
+    expect(cleanMobileInput('+98 912 345 6789')).toBe('09123456789');
+    expect(cleanMobileInput('00989123456789')).toBe('09123456789');
+    expect(cleanMobileInput('9123456789')).toBe('09123456789');
+    expect(cleanMobileInput('0912345678999')).toBe('09123456789');
+    expect(cleanMobileInput('abc')).toBe('');
+  });
+  it('live hint until the number is complete and starts with 09', () => {
+    expect(mobileHint('')).toBeNull();
+    expect(mobileHint('0812')).toMatch(/۰۹/);
+    expect(mobileHint('0912')).toMatch(/7 رقم دیگر/);
+    expect(mobileHint('09123456789')).toBeNull();
+  });
+});
+
+describe('صفحهٔ صندوق', () => {
+  const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
+  it('locks while saving, sends a cart id, mobile box capped at 11, confirm names the payment method, shortcut keeps the chosen method', () => {
+    expect(src).toContain('submittingRef');
+    expect(src).toContain('clientRequestId: requestId');
+    expect(src).toContain('maxLength={11}');
+    expect(src).toContain('با پرداخت «${payLabel}»');
+    expect(src).not.toContain("setMethod('cash'); setCashReceived(null); setConfirm(true)");
+    expect(src).not.toContain('findOrCreateClubCustomer');
+  });
+});

@@ -9,7 +9,7 @@ import { seedTreasury } from './treasuryDb';
 import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf, statementLineFor } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-20-sales-discounts';
+export const SCHEMA_REVISION = '2026-12-20-pos-guards';
 
 export type Db = DatabaseSync;
 
@@ -296,6 +296,9 @@ function migrate(db: Db): void {
   `);
   addMissingColumns(db, 'sync_events', { next_retry_at: 'TEXT' });
   addMissingColumns(db, 'documents', { site_order_id: 'TEXT' });
+  // جلوگیری از ثبت دوبارهٔ یک فاکتور صندوق (دوبار زدن دکمه / شبکهٔ کند): هر سبد یک شناسهٔ یکتا دارد.
+  db.exec(`CREATE TABLE IF NOT EXISTS sale_requests (request_id TEXT PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_site_order ON documents(site_order_id)
     WHERE site_order_id IS NOT NULL;`);
   addMissingColumns(db, 'bank_accounts', { bank_id: 'INTEGER', branch_name: 'TEXT', branch_code: 'TEXT', iban: 'TEXT', account_holder: 'TEXT' });

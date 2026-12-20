@@ -124,3 +124,25 @@ export function stepQty(qty: number, unit: 'count' | 'weight', dir: 1 | -1): num
   const step = unit === 'weight' ? 500 : 1;
   return Math.max(0, Math.round(qty) + dir * step);
 }
+
+/** کادر موبایل: فقط رقم (فارسی هم قبول)، +98 و 0098 به 0 تبدیل می‌شود، و بیشتر از ۱۱ رقم نمی‌پذیرد. */
+export function cleanMobileInput(raw: string): string {
+  let d = String(raw ?? '').replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))
+    .replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
+  const plus = d.trim().startsWith('+');
+  d = d.replace(/\D/g, '');
+  if (plus && d.startsWith('98')) d = '0' + d.slice(2);
+  else if (d.startsWith('0098')) d = '0' + d.slice(4);
+  else if (d.startsWith('98') && d.length > 11) d = '0' + d.slice(2);
+  else if (d.startsWith('9')) d = '0' + d;
+  return d.slice(0, 11);
+}
+/** راهنمای زنده زیر کادر موبایل؛ null یعنی شماره کامل و درست است. */
+export function mobileHint(m: string): string | null {
+  if (!m) return null;
+  if (!m.startsWith('09')) return 'شماره موبایل باید با ۰۹ شروع شود';
+  if (m.length < 11) return `${11 - m.length} رقم دیگر مانده (شماره موبایل ۱۱ رقم است)`;
+  return null;
+}
+/** تخفیف درصدی: بین ۰ تا ۱۰۰ و حداکثر دو رقم اعشار، تا صفحه و برنامه دقیقاً یکی حساب کنند. */
+export const cleanPct = (v: number) => Math.min(100, Math.max(0, Math.round((Number.isFinite(v) ? v : 0) * 100) / 100));

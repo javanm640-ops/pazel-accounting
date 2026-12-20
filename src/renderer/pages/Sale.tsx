@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { HELD_SALES_KEY, cashChange, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
+import { HELD_SALES_KEY, cashChange, cleanMobileInput, cleanPct, mobileHint, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
 import { localIsoDate } from '../../shared/jalali';
 
 interface Line { productId: number; qty: number; }
+const newRequestId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const PAY = [
   { key: 'cash', label: 'نقدی', icon: 'cash' },
   { key: 'card_reader', label: 'کارتخوان', icon: 'card' },
@@ -28,6 +29,10 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [combined, setCombined] = useState(false);
   const [parts, setParts] = useState<Record<string, number>>({ cash: 0, card_reader: 0, card_to_card: 0 });
   const [confirm, setConfirm] = useState(false);
+  // قفل ثبت: تا فاکتور ذخیره نشده، دکمه و کلیدها دوباره ثبت نمی‌کنند؛ شناسهٔ سبد هم ثبت تکراری را در بک‌اند می‌بندد.
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [requestId, setRequestId] = useState(() => newRequestId());
   const [cashReceived, setCashReceived] = useState<number | null>(null);
   const [held, setHeld] = useState<HeldSale[]>(() => parseHeldSales(localStorage.getItem(HELD_SALES_KEY)));
   const [holdName, setHoldName] = useState('');
@@ -40,12 +45,17 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
 
   const byId = (id: number) => s.products.find(p => p.id === id)!;
   const gross = lines.reduce((a, l) => a + lineAmountRials(l.qty, byId(l.productId).storePriceRials, byId(l.productId).unit), 0);
-  const pctDisc = lines.reduce((a, l) => a + Math.round(lineAmountRials(l.qty, byId(l.productId).storePriceRials, byId(l.productId).unit) * discPct / 100), 0);
+  // همان گرد کردن برنامه: درصد به «صدم درصد» (bp) و Math.round روی هر ردیف.
+  const pctBp = Math.round(cleanPct(discPct) * 100);
+  const pctDisc = lines.reduce((a, l) => a + Math.round(lineAmountRials(l.qty, byId(l.productId).storePriceRials, byId(l.productId).unit) * pctBp / 10000), 0);
   const total = Math.max(0, gross - pctDisc - discAmt + shipping);
   const cash = cashChange(total, cashReceived);
   const paidAmount = combined ? parts.cash + parts.card_reader + parts.card_to_card
     : method === 'credit' ? 0 : method === 'cash' ? cash.recordedRials : (paid ?? total);
   const credit = total - paidAmount;
+  const canSubmit = lines.length > 0 && credit >= 0 && !(credit > 0 && !customerId && !clubMobile.trim()) && !mobileHint(clubMobile);
+  const canSubmitRef = useRef(canSubmit); canSubmitRef.current = canSubmit;
+  const payLabel = combined ? 'ترکیبی' : (PAY.find(m => m.key === method)?.label ?? method);
   const stockWarnLines = lines.flatMap(l => {
     const p = byId(l.productId); const w = stockWarning(l.qty, p.stockQty);
     return w ? [{ p, w }] : [];
@@ -75,6 +85,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     setLines([]); setCustomerId(0); setClubMobile(''); setClubMsg(null); setDiscPct(0); setDiscAmt(0); setShipping(0);
     setPaid(null); setCashReceived(null); setMethod('card_reader'); setCombined(false);
     setParts({ cash: 0, card_reader: 0, card_to_card: 0 }); setQuery(''); setHoldName('');
+    setRequestId(newRequestId());
     searchRef.current?.focus();
   }
   function snapshot(label: string): HeldSale {
@@ -113,6 +124,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   // اسکن از هر جای صفحه: توالی خیلی سریعِ حرف‌ها + Enter یعنی اسکنر، نه تایپ دستی.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (submittingRef.current) { if (e.key === 'Enter') e.preventDefault(); return; }
       if (confirm) {
         if (e.key === 'Enter') { e.preventDefault(); setConfirm(false); void submitRef.current(); }
         if (e.key === 'Escape') setConfirm(false);
@@ -124,7 +136,11 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        if (linesRef.current.length) { setCombined(false); setMethod('cash'); setCashReceived(null); setConfirm(true); }
+        // پرداخت دقیق با همان روشی که صندوقدار انتخاب کرده (نه همیشه نقدی).
+        if (linesRef.current.length && canSubmitRef.current) {
+          if (methodRef.current === 'cash') setCashReceived(null); else setPaid(null);
+          setConfirm(true);
+        }
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -167,38 +183,46 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const holdRef = useRef(holdCart); holdRef.current = holdCart;
   const addRef = useRef(addProduct); addRef.current = addProduct;
   const linesRef = useRef(lines); linesRef.current = lines;
+  const methodRef = useRef(method); methodRef.current = method;
 
-  /** شماره موبایل باشگاه: مشتری پیدا یا ساخته می‌شود و روی همین فاکتور می‌نشیند. */
-  async function resolveClub(): Promise<number | null> {
+  /** شماره موبایل باشگاه: اینجا فقط درستی شماره چک می‌شود و عضو بودنش گفته می‌شود؛ اسم کسی نشان داده نمی‌شود.
+   * مشتری تازه فقط همراه ثبت خود فاکتور ساخته می‌شود، نه با نوشتن شماره. */
+  async function resolveClub(): Promise<string | null | false> {
     const raw = clubMobile.trim();
-    if (!raw) return customerId || null;
+    if (!raw) return null;
     const mobile = normalizeIranMobile(raw);
     if (!mobile) {
       setClubMsg({ kind: 'bad', text: 'شماره موبایل درست نیست؛ باید ۱۱ رقم و با ۰۹ شروع شود. درستش کنید یا خالی بگذارید تا فروش بدون باشگاه ثبت شود.' });
-      return -1;
+      return false;
     }
     try {
-      const r = await api().findOrCreateClubCustomer(mobile);
-      setCustomerId(r.id); setClubMobile(mobile);
-      setClubMsg({ kind: 'ok', text: r.created ? 'در باشگاه مشتریان ثبت شد.' : `مشتری باشگاه: ${r.name}` });
-      void s.refresh();
-      return r.id;
+      const r = await api().clubLookup(mobile);
+      setClubMobile(mobile);
+      setClubMsg({ kind: 'ok', text: r.member ? 'عضو باشگاه است.' : 'عضو تازه؛ با ثبت فاکتور در باشگاه ثبت می‌شود.' });
+      return mobile;
     } catch (e: any) {
-      setClubMsg({ kind: 'bad', text: e?.message ?? 'ثبت شماره موبایل انجام نشد.' });
-      return -1;
+      setClubMsg({ kind: 'bad', text: e?.message ?? 'بررسی شماره موبایل انجام نشد.' });
+      return false;
     }
   }
   async function submit() {
-    const clubCustomerId = await resolveClub();
-    if (clubCustomerId === -1) return;
+    if (submittingRef.current || !canSubmit) return;
+    submittingRef.current = true; setSubmitting(true);
+    try { await submitInner(); } finally { submittingRef.current = false; setSubmitting(false); }
+  }
+  async function submitInner() {
+    const club = customerId ? null : await resolveClub();
+    if (club === false) return;
     const payments = combined
       ? Object.entries(parts).filter(([, v]) => v > 0).map(([m, v]) => ({ method: m, amountRials: v }))
       : method !== 'credit' && paidAmount > 0 ? [{ method, amountRials: paidAmount }] : [];
     const id = await s.act(() => api().postSale({
-      customerId: clubCustomerId, lines, discountPercentBp: Math.round(discPct * 100),
+      customerId: customerId || null, clubMobile: club || undefined, clientRequestId: requestId,
+      lines, discountPercentBp: Math.round(cleanPct(discPct) * 100),
       discountAmountRials: discAmt, shippingRials: shipping, payments,
     }), 'فاکتور فروش ثبت شد');
     if (id) {
+      if (club) void s.refresh();
       onDoc(await api().getDocument(id));
       resetCart(); // مشتری و روش پرداخت نفر بعدی از صفر است
     }
@@ -283,8 +307,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             </table></div>)}
           <div className="row" style={{ marginTop: 14 }}>
             <Field label="شماره موبایل مشتری (باشگاه مشتریان)">
-              <input className="input num" inputMode="tel" dir="ltr" placeholder="09xxxxxxxxx" value={clubMobile}
-                onChange={e => { setClubMobile(e.target.value); setClubMsg(null); }}
+              <input className="input num" inputMode="numeric" dir="ltr" placeholder="09xxxxxxxxx" value={clubMobile} maxLength={11}
+                onChange={e => { setClubMobile(cleanMobileInput(e.target.value)); setClubMsg(null); }}
                 onBlur={() => { if (clubMobile.trim()) void resolveClub(); }}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void resolveClub(); } }} />
             </Field>
@@ -295,10 +319,11 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               </select></Field>
             <Field label="تخفیف درصدی ٪">
               <input className="input num" inputMode="decimal" value={discPct || ''} placeholder="۰"
-                onChange={e => setDiscPct(parseNum(e.target.value))} /></Field>
+                onChange={e => setDiscPct(cleanPct(parseNum(e.target.value)))} /></Field>
             <Field label="تخفیف مبلغی (تومان)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>
             <Field label="کرایه حمل (تومان)"><MoneyInput value={shipping} onChange={setShipping} /></Field>
           </div>
+          {!clubMsg && mobileHint(clubMobile) && <p style={{ marginTop: 10 }}><Badge kind="warn">{mobileHint(clubMobile)}</Badge></p>}
           {clubMsg && <p style={{ marginTop: 10 }}>
             <Badge kind={clubMsg.kind === 'ok' ? 'ok' : 'bad'}>{clubMsg.text}</Badge></p>}
           <div className="row" style={{ marginTop: 14, alignItems: 'end' }}>
@@ -358,12 +383,12 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <p style={{ marginTop: 12 }}><Badge kind="warn">
               هشدار موجودی: {stockWarnLines.map(({ p, w }) => w === 'out' ? `«${p.name}» ناموجود است` : `«${p.name}» بیش از موجودی است`).join('؛ ')}
             </Badge></p>)}
-          <button className="btn primary big" style={{ marginTop: 16 }} disabled={!lines.length || credit < 0 || (credit > 0 && !customerId && !clubMobile.trim())}
+          <button className="btn primary big" style={{ marginTop: 16 }} disabled={!canSubmit || submitting}
             onClick={() => setConfirm(true)}>
-            <Icon name="check" size={20} />ثبت و پرداخت <span className="kbd">F9</span>
+            <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و پرداخت'} <span className="kbd">F9</span>
           </button>
           <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
-            میان‌برها: <span className="kbd">F9</span> ثبت، <span className="kbd">Ctrl+Enter</span> پرداخت نقدی دقیق،
+            میان‌برها: <span className="kbd">F9</span> ثبت، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
             <span className="kbd">Alt+1 تا 4</span> روش پرداخت، <span className="kbd">Alt+H</span> نگه‌داشتن فاکتور،
             <span className="kbd">Enter</span> تأیید، <span className="kbd">Esc</span> بازگشت، <span className="kbd">F11</span> ماشین‌حساب
           </p>
@@ -372,7 +397,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       {deleteHeld && <Confirm text={`فاکتور نگه‌داشتهٔ «${deleteHeld.label}» حذف شود؟ این فاکتور هنوز ثبت نشده و اثری روی موجودی و حساب ندارد.`}
         onClose={() => setDeleteHeld(null)}
         onYes={() => setHeld(list => list.filter(x => x.id !== deleteHeld.id))} />}
-      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} ثبت شود؟ سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
+      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} با پرداخت «${payLabel}»${credit > 0 ? ` (نسیه ${faMoney(credit)})` : ''} ثبت شود؟ سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
         onClose={() => setConfirm(false)} onYes={() => void submit()} />}
     </div>
   );

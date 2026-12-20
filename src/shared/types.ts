@@ -34,7 +34,11 @@ export interface DocLineInput {
   invoicedQty?: number; receivedQty?: number; supplierCode?: string;
 }
 export interface PaymentInput { method: Exclude<PaymentMethod, 'credit'>; amountRials: number; bankAccountId?: number; dateIso?: string; }
-export interface SaleInput { customerId?: number | null; dateIso?: string; lines: DocLineInput[]; discountPercentBp?: number; discountAmountRials?: number; shippingRials?: number; payments?: PaymentInput[]; note?: string; }
+export interface SaleInput { customerId?: number | null; dateIso?: string; lines: DocLineInput[]; discountPercentBp?: number; discountAmountRials?: number; shippingRials?: number; payments?: PaymentInput[]; note?: string;
+  /** شناسهٔ یکتای همین سبد خرید در صندوق؛ ثبت دوباره با همین شناسه فاکتور دوم نمی‌سازد و همان فاکتور قبلی برمی‌گردد. */
+  clientRequestId?: string;
+  /** موبایل باشگاه مشتریان؛ مشتری فقط همراه ثبت فاکتور (در همان تراکنش) پیدا یا ساخته می‌شود. */
+  clubMobile?: string; }
 export interface ChequeInput {
   bankAccountId: number; chequeNumber: string; dueDateIso: string; amountRials: number;
   leafId?: number; sayadId?: string; series?: string; issueDateIso?: string;
