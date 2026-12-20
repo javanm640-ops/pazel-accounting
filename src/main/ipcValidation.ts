@@ -19,7 +19,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   cancelCheque: ['id'], markChequeLost: ['id'], depositCheque: ['id', 'id'],
   collectCheque: ['id'], endorseCheque: ['id', 'id'], updateChequeFields: ['id', 'object'],
   recordExpense: ['object'], recordPartyPayment: ['object'],
-  getDocument: ['id'], documentDetail: ['id'], invoiceBalance: ['id'],
+  getDocument: ['id'], getReceipt: ['id'], clubPoints: ['id'], documentDetail: ['id'], invoiceBalance: ['id'],
   getSetting: ['string'], setSetting: ['string'],
   saveSyncSettings: ['object'], convertSiteOrder: ['string'], dismissSiteOrder: ['string'],
   registerSiteTrackingCode: ['string', 'string'], publishProductToSite: ['id'],

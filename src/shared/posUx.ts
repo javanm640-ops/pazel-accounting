@@ -178,6 +178,8 @@ export interface PosSettings {
   printerName: string;
   /** بعد از ثبت، اول پیش‌نمایش فیش بیاید و با تأیید چاپ شود (به‌جای چاپ مستقیم). */
   previewBeforePrint: boolean;
+  /** کادر «سود شما» معکوس (سفید روی سیاه)؛ خاموش = کادر دوخطی برای چاپگری که معکوس نمی‌زند. */
+  invertSavings: boolean;
   /** نحوهٔ نمایش: هر بخش صفحهٔ فروش که false باشد از صفحه برداشته می‌شود. */
   show: Record<PosSectionKey, boolean>;
 }
@@ -206,7 +208,7 @@ const ALL_SHOWN = Object.fromEntries(POS_SECTIONS.map(x => [x.key, true])) as Re
 export const POS_SETTINGS_KEY = 'pazel.posSettings.v1';
 export const DEFAULT_POS_SETTINGS: PosSettings = {
   defaultMethod: 'card_reader', submitKey: 'F2', confirmBeforeSave: true, autoPrint: true,
-  printCopies: 1, quickCashButtons: true, stockWarnings: true, printerName: '', previewBeforePrint: false, show: { ...ALL_SHOWN },
+  printCopies: 1, quickCashButtons: true, stockWarnings: true, printerName: '', previewBeforePrint: false, invertSavings: true, show: { ...ALL_SHOWN },
 };
 /** خواندن تنظیمات؛ مقدار خراب یا ناشناخته به پیش‌فرض برمی‌گردد. */
 export function parsePosSettings(raw: string | null): PosSettings {
@@ -225,6 +227,7 @@ export function parsePosSettings(raw: string | null): PosSettings {
     stockWarnings: bool(o.stockWarnings, d.stockWarnings),
     printerName: typeof o.printerName === 'string' ? o.printerName.slice(0, 200) : '',
     previewBeforePrint: bool(o.previewBeforePrint, d.previewBeforePrint),
+    invertSavings: bool(o.invertSavings, d.invertSavings),
     show: Object.fromEntries(POS_SECTIONS.map(x => [x.key, bool(o.show?.[x.key], true)])) as Record<PosSectionKey, boolean>,
   };
   // دکمهٔ روش پرداخت پیش‌فرض هیچ‌وقت پنهان نمی‌شود.

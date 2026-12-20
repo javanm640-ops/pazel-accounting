@@ -770,3 +770,50 @@ html[data-theme="dark"] .remind-cal-day{background:rgba(255,255,255,.06)}
 .toast-fix{display:block;margin-top:8px;padding:6px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.6);
   background:rgba(255,255,255,.18);color:#fff;font:inherit;font-weight:800;cursor:pointer}
 .toast-fix:hover{background:rgba(255,255,255,.3)}
+/* ---------- فیش حرارتی ۸۰ میلی‌متری ---------- */
+@font-face{font-family:'Vazirmatn';src:url('./fonts/Vazirmatn-Regular.ttf') format('truetype');font-weight:400}
+@font-face{font-family:'Vazirmatn';src:url('./fonts/Vazirmatn-Bold.ttf') format('truetype');font-weight:700}
+@font-face{font-family:'Vazirmatn';src:url('./fonts/Vazirmatn-Black.ttf') format('truetype');font-weight:900}
+.rc{width:72mm;padding:3mm 4mm 5mm;background:#fff;color:#000;font-family:'Vazirmatn',Tahoma,sans-serif;font-size:11.5px;line-height:1.55;direction:rtl;margin:0 auto;box-sizing:content-box}
+.rc *{color:#000}
+.rc-error{border:3px solid #000;font-weight:900;text-align:center;padding:4mm}
+.rc-logo{width:17mm;display:block;margin:0 auto 1mm}
+.rc-name{font-size:20px;font-weight:900;text-align:center}
+.rc-tag,.rc-contact{text-align:center;font-size:11px}
+.rc-sep{margin:0 6px}
+.rc-ret{border:2px solid #000;font-weight:900;font-size:17px;text-align:center;margin:2mm 0;letter-spacing:2px}
+.rc hr.rc-dash{border:0;border-top:1px dashed #000;margin:2mm 0}
+.rc table{width:100%;border-collapse:collapse;background:none}
+.rc td,.rc th{padding:1px 0;vertical-align:top;border:0;background:none;text-align:right}
+.rc .n{white-space:nowrap;direction:ltr;unicode-bidi:isolate;text-align:right;padding-right:1.5mm}
+.rc-info td:first-child,.rc-pm td:first-child{width:26mm;font-weight:700}
+.rc-items{table-layout:fixed}
+.rc-items th{font-weight:900;border-bottom:2px solid #000!important;padding-bottom:2px;font-size:11px}
+.rc-items th:not(:first-child){padding-right:1.5mm}
+.rc-items th:nth-child(2){text-align:center}
+.rc-items col.c2{width:13mm}.rc-items col.c3{width:15.5mm}.rc-items col.c4{width:16.5mm}
+.rc-items tr.it td{border-top:1px solid #000;padding-top:2px}
+.rc-items tbody:first-of-type tr.it td{border-top:0}
+.rc-items td.q{text-align:center;white-space:nowrap;font-size:10.5px}
+.rc-items td.nm{padding-left:1.5mm}
+.rc-items td.nm div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rc-items tr.dl td{font-size:10px;padding:0 3mm 2px 0}
+.rc-sum td.n{text-align:left}
+.rc-sum tr.sub td{font-weight:700}
+.rc-pay{border-top:3px solid #000;border-bottom:3px solid #000;margin:2mm 0;padding:1.5mm 0;display:flex;justify-content:space-between;align-items:baseline}
+.rc-pay span{font-weight:700;font-size:13px}
+.rc-pay b{font-size:24px;font-weight:900;white-space:nowrap}
+.rc-pay small{font-size:12px;font-weight:700}
+.rc-save{background:#000;text-align:center;padding:2mm;margin:2mm 0;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rc-save,.rc-save *{color:#fff!important}
+.rc-save b{font-size:18px;font-weight:900;white-space:nowrap}
+.rc.no-invert .rc-save{background:#fff;border:4px double #000}
+.rc.no-invert .rc-save,.rc.no-invert .rc-save *{color:#000!important}
+.rc-foot{display:flex;align-items:center;gap:3mm;margin-top:2mm}
+.rc-qr{width:20mm;height:20mm;flex:0 0 20mm}
+.rc-bcw{flex:1;text-align:center;font-size:10px}
+.rc-bc{width:100%;height:12mm;display:block}
+.rc-thanks{text-align:center;font-weight:900;font-size:14px;margin-top:2mm}
+.rc-ig,.rc-addr{text-align:center;font-size:11px}
+@media print{body.printing-receipt .rc{padding-top:0}}
+.rc-preview{max-height:70vh;overflow-y:auto;background:#f3f3f3;padding:8px;border-radius:10px}

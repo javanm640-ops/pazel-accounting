@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
+import { ThermalReceipt } from '../Receipt';
+import { checkReceipt, type ReceiptData } from '../../shared/receipt';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
 import { HELD_SALES_KEY, POS_SECTIONS, POS_SETTINGS_KEY, parsePosSettings, type PosSectionKey, type PosSettings, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
@@ -43,6 +45,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [printDoc, setPrintDoc] = useState<any>(null);
   const [previewDoc, setPreviewDoc] = useState<any>(null); // پیش‌نمایش فیش بعد از ثبت (اگر در تنظیمات روشن باشد)
   const previewRef = useRef<any>(null); previewRef.current = previewDoc;
+  const [storePhone, setStorePhone] = useState('');
+  useEffect(() => { api().getSetting('store_phone').then((v: any) => setStorePhone(String(v ?? ''))).catch(() => {}); }, []);
   const [printers, setPrinters] = useState<{ name: string; displayName: string; isDefault: boolean }[]>([]);
   const [cashReceived, setCashReceived] = useState<number | null>(null);
   const [held, setHeld] = useState<HeldSale[]>(() => parseHeldSales(localStorage.getItem(HELD_SALES_KEY)));
@@ -271,15 +275,20 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const printNowRef = useRef((d: any, c: number) => printNow(d, c)); printNowRef.current = (d: any, c: number) => printNow(d, c);
   async function printReceipt(doc: any) {
     const fa = (window as any).fileApi;
-    if (cfgRef.current.previewBeforePrint) { setPreviewDoc(doc); return; }
-    if (!cfgRef.current.autoPrint) { s.toast('فاکتور ثبت شد'); return; }
+    if (!cfgRef.current.autoPrint && !cfgRef.current.previewBeforePrint) { s.toast('فاکتور ثبت شد'); return; }
+    let rd: ReceiptData;
+    try { rd = await api().getReceipt(doc.id); } catch (e: any) { s.toast(`فاکتور ثبت شد ولی فیش ساخته نشد: ${e?.message ?? e}`, 'err'); onDoc(doc); return; }
+    if (cfgRef.current.previewBeforePrint) { setPreviewDoc(rd); return; }
     if (!fa?.printReceipt) { onDoc(doc); return; }
-    await printNow(doc, cfgRef.current.printCopies);
+    await printNow(rd, cfgRef.current.printCopies, false, doc);
   }
   /** چاپ واقعی فیش روی چاپگر انتخاب‌شده (یا پیش‌فرض ویندوز). */
-  async function printNow(doc: any, copies: number, test = false) {
+  async function printNow(doc: ReceiptData, copies: number, test = false, rawDoc?: any) {
     const fa = (window as any).fileApi;
     if (!fa?.printReceipt) { s.toast('چاپ فقط داخل برنامهٔ ویندوز کار می‌کند', 'err'); return; }
+    // درستی: جمع کالاها − تخفیف + ارسال باید دقیقاً قابل پرداخت باشد؛ وگرنه چاپ نمی‌شود.
+    const chk = checkReceipt(doc);
+    if (!chk.ok) { s.toast(`فیش چاپ نشد: ${chk.error}`, 'err'); if (rawDoc) onDoc(rawDoc); return; }
     setPrintDoc(doc);
     await new Promise(r => setTimeout(r, 120)); // فیش رندر شود
     document.body.classList.add('printing-receipt');
@@ -288,7 +297,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       for (let i = 0; i < copies && r?.ok; i++) r = await fa.printReceipt(cfgRef.current.printerName || undefined);
       if (!r?.ok) {
         if (test) s.toast(`چاپ آزمایشی انجام نشد (${r?.reason ?? 'چاپگر'})؛ چاپگر را عوض کنید یا روشنش کنید`, 'err');
-        else { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); onDoc(doc); }
+        else { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); if (rawDoc) onDoc(rawDoc); }
       } else if (test) s.toast('چاپ آزمایشی فرستاده شد');
     } finally {
       document.body.classList.remove('printing-receipt');
@@ -303,17 +312,11 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   }
   useEffect(() => { if (showCfg) void loadPrinters(); }, [showCfg]);
   /** فیش نمونه برای پیش‌نمایش و چاپ آزمایشی در تنظیمات. */
-  const sampleDoc = {
-    sample: true, doc_number: 0, date_iso: localIsoDate(), shipping_rials: 0, total_rials: 2_520_000,
-    lines: [
-      { id: 1, product_name: 'عسل طبیعی ۵۰۰ گرمی', qty: 2, unit: 'count', net_rials: 1_600_000 },
-      { id: 2, product_name: 'بادام درختی', qty: 500, unit: 'weight', net_rials: 920_000 },
-    ],
-  };
+  const sampleDoc: ReceiptData = sampleReceipt(storePhone);
 
   return (
     <div className="grid sale">
-      {printDoc && <div className="print-receipt-only"><ReceiptPreview doc={printDoc} products={[]} hideNote /></div>}
+      {printDoc && <div className="print-receipt-only"><ThermalReceipt r={printDoc} invert={posCfg.invertSavings} /></div>}
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
           action={<span className="row" style={{ alignItems: 'center', gap: 6 }}>
@@ -489,7 +492,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       </div>
       {previewDoc && (
         <Modal title="پیش‌نمایش فیش" onClose={() => { setPreviewDoc(null); searchRef.current?.focus(); }}>
-          <ReceiptPreview doc={previewDoc} products={[]} hideNote />
+          <div className="rc-preview"><ThermalReceipt r={previewDoc} invert={posCfg.invertSavings} /></div>
           <div className="row end" style={{ marginTop: 12 }}>
             <button className="btn ghost" onClick={() => { setPreviewDoc(null); searchRef.current?.focus(); }}>بدون چاپ</button>
             <button className="btn primary" autoFocus onClick={() => { const d = previewDoc; setPreviewDoc(null); void printNow(d, posCfg.printCopies); }}>
@@ -527,6 +530,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                 </select>
                 <button className="btn ghost" onClick={() => void loadPrinters()}>به‌روزرسانی فهرست</button>
               </div></Field>
+            <Field label="تلفن فروشگاه روی فیش">
+              <input className="input num" dir="ltr" placeholder="051xxxxxxxx" value={storePhone} maxLength={30}
+                onChange={e => setStorePhone(e.target.value.replace(/[^0-9۰-۹\-\s+]/g, ''))}
+                onBlur={() => void s.act(() => api().setSetting('store_phone', storePhone.trim()), 'تلفن ذخیره شد')} /></Field>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.invertSavings} onChange={e => setPosCfg(c => ({ ...c, invertSavings: e.target.checked }))} />
+              کادر «سود شما» سفید روی سیاه چاپ شود (اگر چاپگر سیاه کامل نمی‌زند، خاموش کنید تا کادر دوخطی شود)</label>
             <Field label="تعداد چاپ فیش">
               <select className="input" value={posCfg.printCopies} disabled={!posCfg.autoPrint}
                 onChange={e => setPosCfg(c => ({ ...c, printCopies: Number(e.target.value) }))}>
@@ -540,7 +550,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               هشدار موجودی کم یا تمام‌شده</label>
             <strong style={{ marginTop: 6 }}>پیش‌نمایش فیش</strong>
             <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px dashed rgba(0,0,0,.2)', borderRadius: 10, padding: 8 }}>
-              <ReceiptPreview doc={sampleDoc} products={[]} hideNote />
+              <ThermalReceipt r={sampleDoc} invert={posCfg.invertSavings} />
             </div>
             <div className="row end">
               <button className="btn ghost" onClick={() => void printNow(sampleDoc, 1, true)}><Icon name="print" size={16} />چاپ آزمایشی</button>
@@ -573,23 +583,17 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
 }
 
 export function ReceiptPreview({ doc, products, hideNote }: { doc: any; products: Product[]; hideNote?: boolean }) {
+  const [rd, setRd] = useState<ReceiptData | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    setRd(null); setErr('');
+    if (doc?.id && ['sale', 'sales_return'].includes(doc.doc_type)) api().getReceipt(doc.id).then(setRd).catch((e: any) => setErr(String(e?.message ?? e)));
+  }, [doc?.id]);
+  const invert = parsePosSettings(localStorage.getItem(POS_SETTINGS_KEY)).invertSavings;
   return (
     <div>
-      <div className="receipt">
-        <h3>*محصولات رژیمی پازل سلامتی*</h3>
-        <div style={{ textAlign: 'center' }}>ارگانیک سالم طبیعی</div>
-        <p>تاریخ: {doc ? toShamsi(doc.date_iso) : toShamsi(localIsoDate())}
-          {doc ? (doc.sample ? ' — فیش نمونه' : ` — فاکتور ${faNum(doc.doc_number)}`) : ''}</p>
-        <table className="table"><thead><tr><th>شرح</th><th>مقدار</th><th>مبلغ کل</th></tr></thead>
-          <tbody>{(doc?.lines ?? []).map((l: any) => (
-            <tr key={l.id}><td>{l.product_name}</td><td>{formatQty(l.qty, l.unit)}</td><td>{faMoney(l.net_rials)}</td></tr>))}
-          </tbody></table>
-        {doc && <>
-          <p>کرایه حمل: {faMoney(doc.shipping_rials)}</p>
-          <p><strong>قابل پرداخت: {faMoney(doc.total_rials)}</strong></p></>}
-        <p style={{ textAlign: 'center' }}>فروشگاه سلامت‌محور پازل سلامتی<br />((به امید دیدار مجدد شما مشتری محترم))</p>
-        <p>مشهد - شهرک غرب - فلاحی ۳۲ - نبش راستین ۴</p>
-      </div>
+      {rd && <ThermalReceipt r={rd} invert={invert} />}
+      {err && <p className="muted">{err}</p>}
       {products[0] && (
         <div className="label-preview">
           <div className="brand">پازل سلامتی</div>
@@ -598,8 +602,22 @@ export function ReceiptPreview({ doc, products, hideNote }: { doc: any; products
             <span key={i} style={{ width: 2 + (Number(d) % 3) * 2 }} />)}</div>
           <div>{faMoney(products[0].storePriceRials)}</div>
         </div>)}
-      {!hideNote && <p className="muted" style={{ textAlign: 'center' }}>پیش‌نمایش چاپ است؛ قالب نهایی پس از مشخص شدن مدل چاپگر و اندازهٔ لیبل تنظیم می‌شود.</p>}
+      {!hideNote && products[0] && <p className="muted" style={{ textAlign: 'center' }}>قالب لیبل پس از مشخص شدن اندازهٔ لیبل تنظیم می‌شود.</p>}
     </div>
   );
+}
+/** فیش نمونه برای پیش‌نمایش و چاپ آزمایشی (هیچ فاکتوری ثبت نمی‌شود). */
+function sampleReceipt(storePhone: string): ReceiptData {
+  return {
+    sample: true, docType: 'sale', docNumber: 1254, dateIso: localIsoDate(), time: '18:42', cashier: 'صندوقدار', customer: null,
+    storePhone: storePhone.trim() || null,
+    lines: [
+      { name: 'عسل طبیعی ۵۰۰ گرمی', qty: 2, unit: 'count', unitPriceRials: 4_800_000, grossRials: 9_600_000, discountRials: 960_000, discountLabel: 'یلدا', discountPct: 10 },
+      { name: 'بادام درختی', qty: 500, unit: 'weight', unitPriceRials: 11_200_000, grossRials: 5_600_000, discountRials: 0 },
+      { name: 'نان جو سبوس‌دار', qty: 1, unit: 'count', unitPriceRials: 950_000, grossRials: 950_000, discountRials: 0 },
+    ],
+    grossRials: 16_150_000, lineDiscountRials: 960_000, invoiceDiscountRials: 0, invoiceDiscountLabel: null,
+    shippingRials: null, totalRials: 15_190_000, methods: ['card_reader'], paidRials: 15_190_000, points: { earned: 1, balance: 8 },
+  };
 }
 export { Modal };

@@ -178,6 +178,70 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
     if (!doc) throw new Error('document not found');
     return { ...doc, lines: this.all(`SELECT dl.*, p.name product_name, p.unit FROM document_lines dl JOIN products p ON p.id=dl.product_id WHERE dl.document_id=?`, id) };
   }
+  /** دادهٔ فیش چاپی؛ فقط خواندنی و از خود فاکتور ثبت‌شده (هیچ عددی دوباره حساب و ذخیره نمی‌شود). */
+  getReceipt(id: number) {
+    const doc = this.one('SELECT * FROM documents WHERE id=?', id);
+    if (!doc) throw new Error('فاکتور پیدا نشد');
+    if (!['sale', 'sales_return'].includes(String(doc.doc_type))) throw new Error('فیش فقط برای فروش و مرجوعی فروش است');
+    const lines = this.all(`SELECT dl.*, p.name product_name, p.unit FROM document_lines dl JOIN products p ON p.id=dl.product_id
+      WHERE dl.document_id=? ORDER BY dl.id`, id);
+    // سفارش سایت: نام کمپین/کد تخفیف از دادهٔ خود سایت؛ اگر نبود، نامی چاپ نمی‌شود.
+    const so = this.one('SELECT payload_json FROM site_orders WHERE document_id=? LIMIT 1', id);
+    let payload: any = null; try { payload = so?.payload_json ? JSON.parse(String(so.payload_json)) : null; } catch { payload = null; }
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : null);
+    const items: any[] = Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.lines) ? payload.lines : []);
+    const docLabel = payload ? (str(payload.campaignName) ?? str(payload.campaign?.name) ?? str(payload.couponCode) ?? str(payload.coupon?.code) ?? str(payload.discountCode)) : null;
+    const fromSite = !!payload;
+    const outLines = lines.map((l: any, i: number) => {
+      const it = items[i] ?? {};
+      const label = fromSite ? (str(it.campaignName) ?? str(it.campaign?.name) ?? (it.isPuzzleTime || it.puzzleTime ? 'پازل تایم' : null)) : null;
+      const disc = fromSite ? Number(l.discount_rials) : 0;
+      return {
+        name: String(l.product_name), qty: Number(l.qty), unit: l.unit === 'weight' ? 'weight' : 'count',
+        unitPriceRials: Number(l.unit_price_rials), grossRials: Number(l.gross_rials), discountRials: disc,
+        discountLabel: label, discountPct: disc > 0 && Number(l.gross_rials) > 0 ? Math.round((disc * 100) / Number(l.gross_rials)) : null,
+      };
+    });
+    const lineGross = outLines.reduce((a: number, l: any) => a + l.grossRials, 0);
+    const lineDisc = outLines.reduce((a: number, l: any) => a + l.discountRials, 0);
+    const shipping = Number(doc.shipping_rials) || 0;
+    // تخفیف کل فاکتور = آنچه بین جمع کالاها و قابل پرداخت هست، منهای تخفیف ردیفی‌ای که جدا چاپ شد.
+    const invoiceDisc = lineGross + shipping - Number(doc.total_rials) - lineDisc;
+    const pct = Number(doc.discount_percent_bp) || 0;
+    const invoiceLabel = fromSite ? docLabel : (pct > 0 && !Number(doc.discount_amount_rials) ? `${pct % 100 ? pct / 100 : pct / 100}٪` : null);
+    const pays = this.all("SELECT method, amount_rials FROM payments WHERE document_id=?", id);
+    const party = doc.party_type === 'customer' && doc.party_id ? this.one('SELECT id, name FROM customers WHERE id=?', doc.party_id) : null;
+    const cashier = doc.created_by ? this.one('SELECT name FROM users WHERE id=?', doc.created_by) : null;
+    let time: string | null = null;
+    try {
+      const d = new Date(String(doc.created_at).replace(' ', 'T') + 'Z');
+      if (!Number.isNaN(d.getTime())) time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+    } catch { time = null; }
+    return {
+      docType: String(doc.doc_type), docNumber: Number(doc.doc_number), dateIso: String(doc.date_iso), time,
+      cashier: cashier ? String(cashier.name) : null, customer: party ? String(party.name) : null,
+      storePhone: this.rawSetting('store_phone') || null,
+      lines: outLines, grossRials: Number(doc.gross_rials) || lineGross, lineDiscountRials: lineDisc,
+      invoiceDiscountRials: invoiceDisc, invoiceDiscountLabel: invoiceLabel,
+      shippingRials: shipping > 0 || fromSite ? shipping : null, totalRials: Number(doc.total_rials),
+      methods: pays.map((p: any) => String(p.method)), paidRials: pays.reduce((a: number, p: any) => a + Number(p.amount_rials), 0),
+      points: party && doc.doc_type === 'sale' ? this.clubPoints(Number(party.id), id) : null,
+    };
+  }
+  /** امتیاز باشگاه: هر ۱۰۰ هزار تومان (۱٬۰۰۰٬۰۰۰ ریال) خرید قطعی یک امتیاز؛ مرجوعی کم می‌کند.
+   * فقط از فاکتورهای ثبت‌شده حساب می‌شود و در دفاتر اثری ندارد. */
+  clubPoints(customerId: number, docId?: number) {
+    const per = 1_000_000;
+    const rows = this.all(`SELECT id, doc_type, total_rials FROM documents WHERE party_type='customer' AND party_id=?
+      AND doc_type IN ('sale','sales_return') AND status IN ('posted','permanent')`, customerId);
+    let balance = 0, earned = 0;
+    for (const r of rows) {
+      const pts = Math.floor(Number(r.total_rials) / per);
+      balance += r.doc_type === 'sale' ? pts : -pts;
+      if (docId && Number(r.id) === docId) earned = pts;
+    }
+    return { earned, balance: Math.max(0, balance) };
+  }
   listDocuments(limit = 100) { return this.all('SELECT * FROM documents ORDER BY id DESC LIMIT ?', limit); }
 
   // ---------- read APIs for dashboard / reports / statements (no logic change) ----------
