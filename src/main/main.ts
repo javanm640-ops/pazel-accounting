@@ -12,7 +12,7 @@ let service: AccountingService;
 function registerIpc(): void {
   const methods = [
     'listNotes','createNote','completeNote','snoozeNote','deleteNote','dueNoteAlarms',
-    'listProducts', 'listCategories', 'createCategory', 'assignProductsCategory', 'categoryReport', 'createProduct', 'listCustomers', 'createCustomer', 'listSuppliers', 'createSupplier',
+    'listProducts', 'listCategories', 'createCategory', 'assignProductsCategory', 'categoryReport', 'createProduct', 'listCustomers', 'createCustomer', 'findOrCreateClubCustomer', 'listSuppliers', 'createSupplier',
     'listBankAccounts', 'postSale', 'postPurchase', 'postSalesReturn', 'postPurchaseReturn', 'reverseDocument', 'repairVoidedDocument',
     'issueCheque', 'payCheque', 'listCheques', 'chequeAlerts', 'recordExpense', 'recordPartyPayment',
     'listAccounts','createAccount','updateAccount','deleteAccount','nextAccountCode','getAccountDefaults','setAccountDefault',

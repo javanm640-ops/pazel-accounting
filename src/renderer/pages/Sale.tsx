@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
-import { Badge, Card, CategorySelect, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
+import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { HELD_SALES_KEY, cashChange, isScannerSequence, parseHeldSales, quickCashAmounts, stockWarning, type HeldSale } from '../../shared/posUx';
+import { HELD_SALES_KEY, cashChange, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
 
 interface Line { productId: number; qty: number; }
@@ -15,9 +15,10 @@ const PAY = [
 
 export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) {
   const [query, setQuery] = useState('');
-  const [catFilter, setCatFilter] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [customerId, setCustomerId] = useState(0);
+  const [clubMobile, setClubMobile] = useState('');
+  const [clubMsg, setClubMsg] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
   const [discPct, setDiscPct] = useState(0);
   const [discAmt, setDiscAmt] = useState(0);
   const [shipping, setShipping] = useState(0);
@@ -52,9 +53,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const matches = useMemo(() => {
     const q = query.trim();
     if (!q) return [];
-    return s.products.filter(p => (!catFilter || p.categoryId === catFilter)
-      && (p.name.includes(q) || (p.category ?? '').includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q)))).slice(0, 8);
-  }, [query, s.products, catFilter]);
+    return s.products.filter(p => p.name.includes(q) || (p.barcode && p.barcode.includes(q)) || (p.barcodes ?? []).some(b => b.includes(q))).slice(0, 8);
+  }, [query, s.products]);
 
   function addProduct(p: Product, scanned = false) {
     const step = p.unit === 'weight' ? 500 : 1;
@@ -71,14 +71,14 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     setQuery(''); searchRef.current?.focus();
   }
   function resetCart() {
-    setLines([]); setCustomerId(0); setDiscPct(0); setDiscAmt(0); setShipping(0);
+    setLines([]); setCustomerId(0); setClubMobile(''); setClubMsg(null); setDiscPct(0); setDiscAmt(0); setShipping(0);
     setPaid(null); setCashReceived(null); setMethod('card_reader'); setCombined(false);
     setParts({ cash: 0, card_reader: 0, card_to_card: 0 }); setQuery(''); setHoldName('');
     searchRef.current?.focus();
   }
   function snapshot(label: string): HeldSale {
     return {
-      id: Date.now(), label, savedAt: new Date().toISOString(), lines, customerId,
+      id: Date.now(), label, savedAt: new Date().toISOString(), lines, customerId, clubMobile,
       discPct, discAmt, shipping, method, combined, parts,
     };
   }
@@ -96,7 +96,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       return lines.length ? [snapshot(`فاکتور ساعت ${new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })}`), ...rest] : rest;
     });
     setLines(h.lines.filter(l => s.products.some(p => p.id === l.productId)));
-    setCustomerId(h.customerId); setDiscPct(h.discPct); setDiscAmt(h.discAmt); setShipping(h.shipping);
+    setCustomerId(h.customerId); setClubMobile(h.clubMobile ?? ''); setClubMsg(null); setDiscPct(h.discPct); setDiscAmt(h.discAmt); setShipping(h.shipping);
     setMethod(h.method); setCombined(h.combined); setParts(h.parts);
     setPaid(null); setCashReceived(null); setQuery('');
     setScanMsg({ kind: 'ok', text: `فاکتور «${h.label}» برگشت.` });
@@ -167,12 +167,34 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const addRef = useRef(addProduct); addRef.current = addProduct;
   const linesRef = useRef(lines); linesRef.current = lines;
 
+  /** شماره موبایل باشگاه: مشتری پیدا یا ساخته می‌شود و روی همین فاکتور می‌نشیند. */
+  async function resolveClub(): Promise<number | null> {
+    const raw = clubMobile.trim();
+    if (!raw) return customerId || null;
+    const mobile = normalizeIranMobile(raw);
+    if (!mobile) {
+      setClubMsg({ kind: 'bad', text: 'شماره موبایل درست نیست؛ باید ۱۱ رقم و با ۰۹ شروع شود. درستش کنید یا خالی بگذارید تا فروش بدون باشگاه ثبت شود.' });
+      return -1;
+    }
+    try {
+      const r = await api().findOrCreateClubCustomer(mobile);
+      setCustomerId(r.id); setClubMobile(mobile);
+      setClubMsg({ kind: 'ok', text: r.created ? 'در باشگاه مشتریان ثبت شد.' : `مشتری باشگاه: ${r.name}` });
+      void s.refresh();
+      return r.id;
+    } catch (e: any) {
+      setClubMsg({ kind: 'bad', text: e?.message ?? 'ثبت شماره موبایل انجام نشد.' });
+      return -1;
+    }
+  }
   async function submit() {
+    const clubCustomerId = await resolveClub();
+    if (clubCustomerId === -1) return;
     const payments = combined
       ? Object.entries(parts).filter(([, v]) => v > 0).map(([m, v]) => ({ method: m, amountRials: v }))
       : method !== 'credit' && paidAmount > 0 ? [{ method, amountRials: paidAmount }] : [];
     const id = await s.act(() => api().postSale({
-      customerId: customerId || null, lines, discountPercentBp: Math.round(discPct * 100),
+      customerId: clubCustomerId, lines, discountPercentBp: Math.round(discPct * 100),
       discountAmountRials: discAmt, shippingRials: shipping, payments,
     }), 'فاکتور فروش ثبت شد');
     if (id) {
@@ -186,11 +208,6 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
           action={<span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>}>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <div style={{ minWidth: 220 }}><CategorySelect categories={s.categories ?? []} value={catFilter} allowAll
-              onChange={setCatFilter} onCreated={() => void s.refresh()} /></div>
-            {catFilter !== 0 && <span className="chip">جست‌وجو فقط در این دسته</span>}
-          </div>
           {scanMsg && <p style={{ marginBottom: 12 }}>
             <Badge kind={scanMsg.kind === 'ok' ? 'ok' : scanMsg.kind === 'warn' ? 'warn' : 'bad'}>{scanMsg.text}</Badge></p>}
           {held.length > 0 && (
@@ -216,7 +233,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               {matches.map(p => (
                 <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }} onClick={() => addProduct(p)}>
                   <span className="product-cell"><ProductThumb product={p} size={38} />
-                  <span>{p.name} <span className="muted">({p.category ?? 'بدون دسته'} — {formatQty(p.stockQty, p.unit)})</span></span></span>
+                  <span>{p.name} <span className="muted">(موجودی: {formatQty(p.stockQty, p.unit)})</span></span></span>
                   <strong>{faMoney(p.storePriceRials)}{p.unit === 'weight' ? ' / کیلو' : ''}</strong>
                 </button>))}
             </div>)}
@@ -232,14 +249,29 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                       {stockWarning(l.qty, p.stockQty) === 'out' && <> <Badge kind="bad">ناموجود</Badge></>}
                       {stockWarning(l.qty, p.stockQty) === 'over' && <> <Badge kind="warn">بیش از موجودی</Badge></>}
                     </div></div></div></td>
-                  <td><div className="row" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
-                    <input className="input num" style={{ width: 96 }} inputMode="decimal"
+                  <td><div className="row" style={{ alignItems: 'center', flexWrap: 'nowrap', gap: 4 }}>
+                    <button className="btn ghost" aria-label="کم کردن مقدار" style={{ minWidth: 40, padding: '6px 0', fontSize: 18 }}
+                      onClick={() => {
+                        const nq = stepQty(l.qty, p.unit, -1);
+                        setLines(ls => nq <= 0 ? ls.filter(x => x.productId !== l.productId)
+                          : ls.map(x => x.productId === l.productId ? { ...x, qty: nq } : x));
+                      }}>−</button>
+                    <input className="input num" style={{ width: 76 }} inputMode="decimal"
                       value={p.unit === 'weight' ? String(l.qty / 1000) : String(l.qty)}
                       onChange={e => {
                         const v = parseNum(e.target.value);
                         setLines(ls => ls.map(x => x.productId === l.productId
                           ? { ...x, qty: Math.max(0, Math.round(p.unit === 'weight' ? v * 1000 : v)) } : x));
                       }} />
+                    <button className="btn ghost" aria-label="زیاد کردن مقدار" style={{ minWidth: 40, padding: '6px 0', fontSize: 18 }}
+                      onClick={() => {
+                        const nq = stepQty(l.qty, p.unit, 1);
+                        setLines(ls => ls.map(x => x.productId === l.productId ? { ...x, qty: nq } : x));
+                        const w = stockWarning(nq, p.stockQty);
+                        if (w) setScanMsg({ kind: 'warn', text: w === 'out'
+                          ? `«${p.name}» موجودی ندارد؛ اگر واقعاً در قفسه هست، موجودی را اصلاح کنید.`
+                          : `مقدار «${p.name}» از موجودی (${formatQty(p.stockQty, p.unit)}) بیشتر شد.` });
+                      }}>+</button>
                     <span className="muted">{p.unit === 'weight' ? 'کیلو' : 'عدد'}</span></div></td>
                   <td className="num-cell">{faMoney(p.storePriceRials)}</td>
                   <td className="num-cell"><strong>{faMoney(lineAmountRials(l.qty, p.storePriceRials, p.unit))}</strong></td>
@@ -249,8 +281,14 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               })}</tbody>
             </table></div>)}
           <div className="row" style={{ marginTop: 14 }}>
+            <Field label="شماره موبایل مشتری (باشگاه مشتریان)">
+              <input className="input num" inputMode="tel" dir="ltr" placeholder="09xxxxxxxxx" value={clubMobile}
+                onChange={e => { setClubMobile(e.target.value); setClubMsg(null); }}
+                onBlur={() => { if (clubMobile.trim()) void resolveClub(); }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void resolveClub(); } }} />
+            </Field>
             <Field label="مشتری">
-              <select className="input" value={customerId} onChange={e => setCustomerId(+e.target.value)}>
+              <select className="input" value={customerId} onChange={e => { setCustomerId(+e.target.value); setClubMobile(''); setClubMsg(null); }}>
                 <option value={0}>مشتری نقدی (بدون نام)</option>
                 {s.customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select></Field>
@@ -260,6 +298,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <Field label="تخفیف مبلغی (تومان)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>
             <Field label="کرایه حمل (تومان)"><MoneyInput value={shipping} onChange={setShipping} /></Field>
           </div>
+          {clubMsg && <p style={{ marginTop: 10 }}>
+            <Badge kind={clubMsg.kind === 'ok' ? 'ok' : 'bad'}>{clubMsg.text}</Badge></p>}
           <div className="row" style={{ marginTop: 14, alignItems: 'end' }}>
             <Field label="نام فاکتور نگه‌داشته (اختیاری)">
               <input className="input" placeholder="مثلاً مشتری عسل" value={holdName}
@@ -311,13 +351,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                 <MoneyInput value={paid ?? total} onChange={setPaid} /></Field>
             </div>)}
           {credit > 0 && <p style={{ marginTop: 12 }}><Badge kind="warn">مانده نسیه: {faMoney(credit)}</Badge>
-            {!customerId && <span className="muted"> برای نسیه مشتری را انتخاب کنید.</span>}</p>}
+            {!customerId && !clubMobile.trim() && <span className="muted"> برای نسیه مشتری را انتخاب کنید یا شماره موبایل باشگاه را بزنید.</span>}</p>}
           {credit < 0 && <p style={{ marginTop: 12 }}><Badge kind="bad">دریافتی از مبلغ فاکتور بیشتر است</Badge></p>}
           {stockWarnLines.length > 0 && (
             <p style={{ marginTop: 12 }}><Badge kind="warn">
               هشدار موجودی: {stockWarnLines.map(({ p, w }) => w === 'out' ? `«${p.name}» ناموجود است` : `«${p.name}» بیش از موجودی است`).join('؛ ')}
             </Badge></p>)}
-          <button className="btn primary big" style={{ marginTop: 16 }} disabled={!lines.length || credit < 0 || (credit > 0 && !customerId)}
+          <button className="btn primary big" style={{ marginTop: 16 }} disabled={!lines.length || credit < 0 || (credit > 0 && !customerId && !clubMobile.trim())}
             onClick={() => setConfirm(true)}>
             <Icon name="check" size={20} />ثبت و پرداخت <span className="kbd">F9</span>
           </button>

@@ -10,7 +10,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   createNote: ['object'], completeNote: ['id'], snoozeNote: ['id', 'number'], deleteNote: ['id'],
   createCategory: ['string'], assignProductsCategory: ['array', 'id'],
   createProduct: ['object'], updateProduct: ['id', 'object'],
-  createCustomer: ['object'], updateCustomer: ['id', 'object'],
+  createCustomer: ['object'], updateCustomer: ['id', 'object'], findOrCreateClubCustomer: ['string'],
   createSupplier: ['object'], updateSupplier: ['id', 'object'],
   postSale: ['object'], postPurchase: ['object'],
   postSalesReturn: ['object'], postPurchaseReturn: ['object'],

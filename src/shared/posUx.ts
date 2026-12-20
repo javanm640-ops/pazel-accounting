@@ -35,6 +35,7 @@ export interface HeldSale {
   savedAt: string;
   lines: HeldSaleLine[];
   customerId: number;
+  clubMobile?: string;
   discPct: number;
   discAmt: number;
   shipping: number;
@@ -64,6 +65,7 @@ export function parseHeldSales(raw: string | null): HeldSale[] {
         savedAt: String(h.savedAt ?? ''),
         lines,
         customerId: Math.round(num(h.customerId)),
+        ...(h.clubMobile ? { clubMobile: String(h.clubMobile) } : {}),
         discPct: num(h.discPct),
         discAmt: Math.round(num(h.discAmt)),
         shipping: Math.round(num(h.shipping)),
@@ -99,4 +101,26 @@ export function stockWarning(qty: number, stockQty: number): 'out' | 'over' | nu
   if (stockQty <= 0) return 'out';
   if (qty > stockQty) return 'over';
   return null;
+}
+
+/** شماره موبایل ایران را یکدست می‌کند: رقم فارسی/عربی، +98 و 0098 و فاصله و خط تیره. نامعتبر = null. */
+export function normalizeIranMobile(raw: string): string | null {
+  let s = String(raw ?? '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\s\-()]/g, '');
+  if (s.startsWith('+98')) s = '0' + s.slice(3);
+  else if (s.startsWith('0098')) s = '0' + s.slice(4);
+  else if (/^98\d{10}$/.test(s)) s = '0' + s.slice(2);
+  else if (/^9\d{9}$/.test(s)) s = '0' + s;
+  return /^09\d{9}$/.test(s) ? s : null;
+}
+
+/**
+ * قدم دکمه‌های + و − کنار مقدار ردیف فروش.
+ * عددی: یک عدد؛ وزنی: نیم کیلو (۵۰۰ گرم، همان قدم اسکن). صفر یعنی ردیف حذف شود.
+ */
+export function stepQty(qty: number, unit: 'count' | 'weight', dir: 1 | -1): number {
+  const step = unit === 'weight' ? 500 : 1;
+  return Math.max(0, Math.round(qty) + dir * step);
 }
