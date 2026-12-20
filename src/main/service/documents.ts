@@ -80,18 +80,25 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
   postSaleInner(input: SaleInput, internal: { siteOrderId?: string; gatewayPaidRials?: number } = {}): number {
       const date = input.dateIso ?? today();
       if (!input.lines.length) throw new Error('sale needs at least one line');
+      const pctBp = input.discountPercentBp ?? 0;
+      if (!Number.isInteger(pctBp) || pctBp < 0 || pctBp > 10000) throw new Error('درصد تخفیف باید بین ۰ تا ۱۰۰ باشد');
       const prepared = input.lines.map(l => {
         const p = this.getProduct(l.productId);
         const price = l.unitPriceRials ?? p.storePriceRials;
+        if (price !== undefined) assertInt(price, 'unitPriceRials');
+        if (price < 0) throw new Error('قیمت فروش نمی‌تواند منفی باشد');
         const { qtyBase, gross } = this.lineQtyAmount(l, p, price);
         const pctDisc = Math.round((gross * (input.discountPercentBp ?? 0)) / 10000);
         return { p, qty: qtyBase, unitId: l.unitId ?? null, price, gross, pctDisc, afterPct: gross - pctDisc };
       });
       const amountDisc = input.discountAmountRials ?? 0; assertInt(amountDisc, 'discountAmountRials');
+      if (amountDisc < 0) throw new Error('مبلغ تخفیف نمی‌تواند منفی باشد');
+      if (amountDisc > prepared.reduce((s, x) => s + x.afterPct, 0)) throw new Error('مبلغ تخفیف از جمع فاکتور بیشتر است');
       const alloc = allocateMoney(amountDisc, prepared.map(x => x.afterPct));
       const gross = prepared.reduce((s, x) => s + x.gross, 0);
       const discount = prepared.reduce((s, x) => s + x.pctDisc, 0) + amountDisc;
-      const shipping = input.shippingRials ?? 0;
+      const shipping = input.shippingRials ?? 0; assertInt(shipping, 'shippingRials');
+      if (shipping < 0) throw new Error('کرایهٔ حمل نمی‌تواند منفی باشد');
       const total = gross - discount + shipping;
       if (total < 0) throw new Error('sale total cannot be negative');
       const payments = input.payments ?? [];
@@ -123,13 +130,13 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       let cogs = 0;
       prepared.forEach((x, i) => {
         const stock = this.stockOf(x.p.id);
-        const cost = x.qty >= stock.qty && stock.qty > 0 ? stock.valueRials : Math.round((x.qty * stock.avgCostScaled) / COST_SCALE);
+        const cost = this.saleCost(x.p, x.qty, stock);
         cogs += cost;
         const net = x.afterPct - alloc[i];
         const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,unit_id,qty_base) VALUES (?,?,?,?,?,?,?,?,?,?)',
           docId, x.p.id, x.qty, x.price, x.gross, x.pctDisc + alloc[i], net, cost, x.unitId, x.qty);
         this.run('INSERT INTO stock_movements(product_id,document_id,document_line_id,qty,unit_cost_scaled,amount_rials,movement_type) VALUES (?,?,?,?,?,?,?)',
-          x.p.id, docId, lineId, -x.qty, stock.avgCostScaled, -cost, 'sale');
+          x.p.id, docId, lineId, -x.qty, Math.round((cost * COST_SCALE) / x.qty), -cost, 'sale');
       });
       this.recordPayments(docId, input.customerId ? 'customer' : null, input.customerId ?? null, date, payments);
       if (gatewayPaid > 0) {
@@ -191,6 +198,7 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
         // مبلغ قابل پرداخت و موجودی بر اساس مقدار دریافتی واقعی است؛ مغایرت جدا ثبت می‌شود.
         const gross = invoicedQty > 0 ? Math.round((invoicedGross * receivedQty) / invoicedQty) : 0;
         const lineDiscount = l.discountRials ?? 0; assertInt(lineDiscount, 'discountRials');
+        if (lineDiscount < 0 || lineDiscount > gross) throw new Error('تخفیف ردیف خرید باید بین صفر و مبلغ همان ردیف باشد');
         const vatRateBp = l.vatRateBp ?? p.vatRateBp ?? 0;
         const vat = Math.round(((gross - lineDiscount) * vatRateBp) / 10000);
         return { p, qty: receivedQty, invoicedQty, unitId: l.unitId ?? null, price: l.unitPriceRials,
@@ -199,8 +207,10 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       const gross = prepared.reduce((s, x) => s + x.gross, 0);
       const lineDiscounts = prepared.reduce((s, x) => s + x.lineDiscount, 0);
       const overallDiscount = input.discountAmountRials ?? 0; assertInt(overallDiscount, 'discountAmountRials');
+      if (overallDiscount < 0 || overallDiscount > gross - lineDiscounts) throw new Error('تخفیف کل خرید باید بین صفر و جمع فاکتور باشد');
       const discountAlloc = allocateMoney(overallDiscount, prepared.map(x => Math.max(0, x.gross - x.lineDiscount)));
       const freight = input.freightRials ?? 0; assertInt(freight, 'freightRials');
+      if (freight < 0) throw new Error('کرایهٔ خرید نمی‌تواند منفی باشد');
       const freightAlloc = allocateMoney(freight, prepared.map(x => Math.max(0, x.gross - x.lineDiscount)));
       const vatTotal = prepared.reduce((s, x) => s + x.vat, 0);
       const inventoryTotal = gross - lineDiscounts - overallDiscount + freight;
@@ -329,6 +339,15 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       const paid = payments.reduce((s, p) => s + p.amountRials, 0);
       const remainder = total - paid;
       if (remainder < 0) throw new Error('refund exceeds return total');
+      this.checkDocDate(date);
+      // پول نقد/کارتی که پس داده می‌شود از پولی که واقعاً بابت این فاکتور گرفته/داده شده بیشتر نمی‌شود؛
+      // بقیهٔ مرجوعی از بدهی طرف حساب کم می‌شود. وگرنه مشتری نسیه هم کالا را پس می‌دهد، هم پول می‌گیرد، هم بدهکار می‌ماند.
+      if (paid > 0) {
+        const maxRefund = this.refundableOnInvoice(orig, total);
+        if (paid > maxRefund) throw new Error(maxRefund > 0
+          ? `حداکثر ${maxRefund} ریال قابل پس دادن است؛ بقیهٔ مرجوعی از بدهی ${kind === 'sales_return' ? 'مشتری' : 'به تأمین‌کننده'} کم می‌شود`
+          : `برای این فاکتور پولی پرداخت نشده؛ مرجوعی فقط از بدهی ${kind === 'sales_return' ? 'مشتری' : 'به تأمین‌کننده'} کم می‌شود و پس دادن پول ممکن نیست`);
+      }
       const docId = this.insertDocument(kind, date, orig.party_type, orig.party_id, { gross: total, total }, orig.id, input.note);
       for (const r of rows) {
         const lineId = this.run('INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials) VALUES (?,?,?,?,?,0,?,?)',
@@ -387,6 +406,36 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       this.queueStockSync(this.all('SELECT DISTINCT product_id FROM document_lines WHERE document_id=?', orig.id).map((r: any) => r.product_id), docId);
       return docId;
   }
+  /** بهای خروج فروش. کسریِ بیش از موجودی هم با آخرین بهای شناخته‌شده خرج می‌شود (نه صفر)،
+   * تا ارزش انبار منفی شود و خرید بعدی آن را درست صاف کند؛ وگرنه سود بیشتر از واقع و انبار گران‌تر از واقع می‌ماند. */
+  saleCost(p: { id: number; unit: 'count' | 'weight'; purchasePriceRials?: number }, qty: number, stock: { qty: number; valueRials: number; avgCostScaled: number }): number {
+    if (stock.qty > 0 && qty < stock.qty) return Math.round((qty * stock.avgCostScaled) / COST_SCALE);
+    const fallback = this.lastKnownCostScaled(p, stock);
+    if (stock.qty > 0) return stock.valueRials + Math.round(((qty - stock.qty) * fallback) / COST_SCALE);
+    return Math.round((qty * fallback) / COST_SCALE);
+  }
+  /** آخرین بهای واحد شناخته‌شده (مقیاس‌دار): میانگین فعلی، وگرنه آخرین ورود به انبار، وگرنه قیمت خرید کالا. */
+  lastKnownCostScaled(p: { id: number; unit: 'count' | 'weight'; purchasePriceRials?: number }, stock: { qty: number; avgCostScaled: number }): number {
+    if (stock.qty > 0 && stock.avgCostScaled > 0) return stock.avgCostScaled;
+    const last = this.one(`SELECT unit_cost_scaled u FROM stock_movements WHERE product_id=? AND qty>0 AND unit_cost_scaled>0
+      ORDER BY id DESC LIMIT 1`, p.id);
+    if (last?.u) return Number(last.u);
+    return p.purchasePriceRials ? scaledCostPerQty(p.purchasePriceRials, p.unit) : 0;
+  }
+  /** سقف پولی که با این مرجوعی می‌شود پس داد: پرداخت‌شده روی فاکتور منهای آنچه طرف بعد از این مرجوعی هنوز بدهکار است و پس‌دادهٔ قبلی. */
+  refundableOnInvoice(orig: any, thisReturnTotal: number): number {
+    const kind = orig.doc_type === 'sale' ? 'sales_return' : 'purchase_return';
+    const paid = Number(this.one(`SELECT COALESCE(SUM(pa.amount_rials),0) v FROM payment_allocations pa
+      JOIN payments p ON p.id=pa.payment_id LEFT JOIN documents pd ON pd.id=p.document_id
+      WHERE pa.document_id=? AND COALESCE(pd.status,'posted') NOT IN ('reversed','void')`, orig.id).v)
+      + Number(this.one(`SELECT COALESCE(SUM(amount_rials),0) v FROM cheques WHERE document_id=? AND status IN ('issued','paid')`, orig.id).v);
+    const returns = this.one(`SELECT COALESCE(SUM(d.total_rials),0) t,
+        COALESCE((SELECT SUM(p.amount_rials) FROM payments p JOIN documents r ON r.id=p.document_id
+          WHERE r.doc_type=? AND r.reversal_of=? AND r.status IN ('posted','permanent')),0) refunded
+      FROM documents d WHERE d.doc_type=? AND d.reversal_of=? AND d.status IN ('posted','permanent')`, kind, orig.id, kind, orig.id);
+    const stillOwed = Number(orig.total_rials) - Number(returns.t) - thisReturnTotal;
+    return Math.max(0, paid - Math.max(0, stillOwed) - Number(returns.refunded));
+  }
   /** تعداد سندهای مرجوعیِ هنوز فعال (برگشت‌نخورده و باطل‌نشده) روی یک فاکتور خرید یا فروش. */
   activeReturnCount(orig: { id: number; doc_type: string }): number {
     const kind = orig.doc_type === 'sale' ? 'sales_return' : orig.doc_type === 'purchase' ? 'purchase_return' : null;
@@ -407,9 +456,21 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
       // فاکتوری که مرجوعی فعال دارد کامل برگشت نمی‌خورد؛ وگرنه کالا و پول مرجوعی دو بار برمی‌گردد.
+      if (String(orig.doc_type).startsWith('cheque_') && orig.doc_type !== 'cheque_issue' && orig.doc_type !== 'cheque_receive')
+        throw new Error('سند عملیات چک مستقیم برگشت نمی‌خورد؛ وضعیت چک را از صفحهٔ چک‌ها تغییر دهید (مثلاً برگشت یا ابطال چک)');
+      const linkedCheques = this.all('SELECT * FROM cheques WHERE document_id=?', orig.id);
+      const busy = linkedCheques.filter((c: any) => !['issued', 'received', 'cancelled'].includes(c.status));
+      if (busy.length)
+        throw new Error(`چک شمارهٔ ${busy.map((c: any) => c.cheque_number).join('، ')} این سند عملیات خورده (پاس/وصول/برگشت/خرج)؛ اول تکلیف چک را روشن کنید، بعد سند را برگشت بزنید`);
       if (this.activeReturnCount(orig) > 0)
         throw new Error('این فاکتور مرجوعی ثبت‌شده دارد و کامل برگشت نمی‌خورد؛ اول سند مرجوعی را برگشت بزنید، یا باقی‌مانده را با سند مرجوعی برگردانید');
       const docId = this.createReversalDocument(orig, date, reason);
+      // چک‌های دست‌نخوردهٔ همین سند هم باطل می‌شوند؛ اثر دفترشان را خود سند برگشتی صفر کرده است.
+      for (const c of linkedCheques.filter((c: any) => c.status !== 'cancelled')) {
+        this.db.prepare("UPDATE cheques SET status='cancelled' WHERE id=?").run(c.id);
+        if (c.leaf_id) this.db.prepare("UPDATE cheque_leaves SET status='cancelled' WHERE id=?").run(c.leaf_id);
+        this.chequeEvent(c.id, 'cancelled', c.status, 'cancelled', date, { documentId: docId, reason: 'برگشت سند ' + (orig.doc_number ?? orig.id) });
+      }
       this.db.prepare("UPDATE documents SET status='reversed', void_reason=?, voided_at=datetime('now'), voided_by=? WHERE id=?")
         .run(reason?.trim() || null, this.actor(), orig.id);
       this.audit(this.actor(), 'reverse', 'document', orig.id, 'status', 'posted', 'reversed');

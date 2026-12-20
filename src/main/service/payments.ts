@@ -24,6 +24,7 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
     this.checkPaymentCap(input.amountRials);
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      this.checkDocDate(date);
       if (input.payment.amountRials !== input.amountRials) throw new Error('expense payment must equal amount');
       // هر دستهٔ هزینه حساب معین خودش را دارد (جدول expense_categories)؛ دستهٔ متنی تازه خودکار ساخته می‌شود.
       const cat = this.resolveExpenseCategory(input.expenseCategoryId, input.category);
@@ -41,6 +42,7 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
     this.checkPaymentCap(input.payment.amountRials);
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      this.checkDocDate(date);
       const allocTotal = (input.allocations ?? []).reduce((s, a) => s + a.amountRials, 0);
       if (allocTotal > input.payment.amountRials) throw new Error('جمع تخصیص از مبلغ پرداخت بیشتر است');
       const docId = this.insertDocument(input.partyType === 'customer' ? 'customer_receipt' : 'supplier_payment', date, input.partyType, input.partyId, { total: input.payment.amountRials }, null);
@@ -62,7 +64,10 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
     if (amountRials <= 0) throw new Error('مبلغ تخصیص باید مثبت باشد');
     const payment = this.one('SELECT * FROM payments WHERE id=?', paymentId);
     if (!payment) throw new Error('پرداخت وجود ندارد');
-    const allocated = Number(this.one('SELECT COALESCE(SUM(amount_rials),0) v FROM payment_allocations WHERE payment_id=?', paymentId).v);
+    const target = this.one('SELECT status FROM documents WHERE id=?', documentId);
+    if (target && ['reversed', 'void', 'draft'].includes(target.status)) throw new Error('به فاکتور برگشت‌خورده، باطل یا پیش‌نویس نمی‌شود پرداخت تخصیص داد');
+    const allocated = Number(this.one(`SELECT COALESCE(SUM(pa.amount_rials),0) v FROM payment_allocations pa JOIN documents d ON d.id=pa.document_id
+      WHERE pa.payment_id=? AND d.status NOT IN ('reversed','void')`, paymentId).v);
     if (allocated + amountRials > payment.amount_rials) throw new Error('تخصیص از مانده علی‌الحساب پرداخت بیشتر است');
     const bal = this.invoiceBalance(documentId);
     if (amountRials > bal.balanceRials) throw new Error('تخصیص از مانده فاکتور بیشتر است');
@@ -77,15 +82,21 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
     this.tx(() => { for (const a of allocations) this.allocatePaymentInternal(paymentId, a.documentId, a.amountRials); });
   }
   unallocatedPayments(partyType?: string, partyId?: number) {
-    return this.all(`SELECT p.*, p.amount_rials - COALESCE((SELECT SUM(amount_rials) FROM payment_allocations WHERE payment_id=p.id),0) unallocated_rials
-      FROM payments p WHERE p.amount_rials > COALESCE((SELECT SUM(amount_rials) FROM payment_allocations WHERE payment_id=p.id),0)
+    // تخصیص به فاکتور برگشت‌خورده/باطل آزاد حساب می‌شود؛ پرداختی که سند خودش برگشت خورده اصلاً حساب نمی‌شود.
+    const live = `COALESCE((SELECT SUM(pa.amount_rials) FROM payment_allocations pa JOIN documents d ON d.id=pa.document_id
+      WHERE pa.payment_id=p.id AND d.status NOT IN ('reversed','void')),0)`;
+    return this.all(`SELECT p.*, p.amount_rials - ${live} unallocated_rials
+      FROM payments p LEFT JOIN documents pd ON pd.id=p.document_id
+      WHERE p.amount_rials > ${live} AND COALESCE(pd.status,'posted') NOT IN ('reversed','void')
       ${partyType ? 'AND p.party_type=?' : ''} ${partyId ? 'AND p.party_id=?' : ''} ORDER BY p.date_iso DESC`,
       ...[partyType, partyId].filter(x => x !== undefined));
   }
   invoiceBalance(documentId: number) {
     const doc = this.one('SELECT * FROM documents WHERE id=?', documentId);
     if (!doc) throw new Error('document not found');
-    const allocated = Number(this.one('SELECT COALESCE(SUM(amount_rials),0) v FROM payment_allocations WHERE document_id=?', documentId).v);
+    const allocated = Number(this.one(`SELECT COALESCE(SUM(pa.amount_rials),0) v FROM payment_allocations pa
+      JOIN payments p ON p.id=pa.payment_id LEFT JOIN documents pd ON pd.id=p.document_id
+      WHERE pa.document_id=? AND COALESCE(pd.status,'posted') NOT IN ('reversed','void')`, documentId).v);
     const chequeAllocated = Number(this.one(`SELECT COALESCE(SUM(amount_rials),0) v FROM cheques
       WHERE document_id=? AND status IN ('issued','paid')`, documentId).v);
     const returnType = doc.doc_type === 'purchase' ? 'purchase_return' : doc.doc_type === 'sale' ? 'sales_return' : null;

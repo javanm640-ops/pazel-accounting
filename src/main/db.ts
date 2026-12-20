@@ -9,7 +9,7 @@ import { seedTreasury } from './treasuryDb';
 import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf, statementLineFor } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-19-treasury';
+export const SCHEMA_REVISION = '2026-12-20-cheque-unique';
 
 export type Db = DatabaseSync;
 
@@ -80,6 +80,26 @@ function rebuildIfCheckMissing(db: Db, table: string, needle: string): void {
   finally { db.exec('PRAGMA foreign_keys=ON;'); }
 }
 
+/** یکتایی «حساب + شمارهٔ چک» فقط برای چک‌های خودمان (پرداختی) معنا دارد. چک‌های دریافتی مشتریان همه زیر صندوق
+ * ثبت می‌شوند و دو مشتری ممکن است چک هم‌شماره از دو بانک مختلف بدهند؛ قید قدیمی جدول جلوی ثبت را می‌گرفت.
+ * جدول با همان ستون‌ها و داده بدون آن قید بازسازی می‌شود و یکتایی پرداختی با ایندکس جزئی می‌ماند. */
+function relaxChequeNumberUnique(db: Db): void {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='cheques'").get() as any;
+  const re = /,\s*UNIQUE\s*\(\s*bank_account_id\s*,\s*cheque_number\s*\)/i;
+  if (!row || !re.test(String(row.sql))) return;
+  for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE ?").all(LEDGER_GUARD_PREFIX + '%') as any[])
+    db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
+  const cols = (db.prepare('PRAGMA table_info(cheques)').all() as any[]).map(r => r.name).join(',');
+  const sql = String(row.sql).replace(re, '')
+    .replace(/CREATE TABLE (IF NOT EXISTS )?["`\[]?cheques["`\]]?(?=[\s(])/i, 'CREATE TABLE cheques_new');
+  db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
+  try {
+    db.exec(sql);
+    db.exec(`INSERT INTO cheques_new(${cols}) SELECT ${cols} FROM cheques; DROP TABLE cheques; ALTER TABLE cheques_new RENAME TO cheques; COMMIT;`);
+  } catch (e) { db.exec('ROLLBACK;'); throw e; }
+  finally { db.exec('PRAGMA foreign_keys=ON;'); }
+}
+
 function migrate(db: Db): void {
   db.exec(`
   CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'owner', active INTEGER NOT NULL DEFAULT 1);
@@ -118,7 +138,7 @@ function migrate(db: Db): void {
     id INTEGER PRIMARY KEY, bank_account_id INTEGER NOT NULL REFERENCES bank_accounts(id), cheque_number TEXT NOT NULL,
     amount_rials INTEGER NOT NULL CHECK(amount_rials > 0), due_date_iso TEXT NOT NULL, payee_type TEXT, payee_id INTEGER,
     document_id INTEGER REFERENCES documents(id), status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued','paid','bounced','cancelled','lost','received','deposited','collected','endorsed')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(bank_account_id, cheque_number));
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS expenses (
     id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id), category TEXT NOT NULL,
     amount_rials INTEGER NOT NULL CHECK(amount_rials > 0), date_iso TEXT NOT NULL, note TEXT);
@@ -289,10 +309,12 @@ function migrate(db: Db): void {
   rebuildIfCheckMissing(db, 'documents', "'permanent'");
   rebuildIfCheckMissing(db, 'cheques', "'received'");
   rebuildIfCheckMissing(db, 'payments', "'offset'");
+  relaxChequeNumberUnique(db);
   db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_invoice ON documents(party_id, supplier_invoice_no)
     WHERE doc_type='purchase' AND supplier_invoice_no IS NOT NULL AND status <> 'void';
   CREATE UNIQUE INDEX IF NOT EXISTS idx_cheque_sayad ON cheques(sayad_id) WHERE sayad_id IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_cheque_payable_number ON cheques(bank_account_id, cheque_number) WHERE direction='payable';
   CREATE INDEX IF NOT EXISTS idx_docs_party ON documents(party_type, party_id, date_iso);
   CREATE INDEX IF NOT EXISTS idx_docs_due ON documents(due_date_iso) WHERE status='posted';
   CREATE INDEX IF NOT EXISTS idx_lines_product ON document_lines(product_id);

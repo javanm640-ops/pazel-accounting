@@ -209,7 +209,8 @@ export function OpeningMixin(Base: typeof ServiceCore): any {
           const ch = this.one('SELECT status FROM cheques WHERE id=?', id);
           // شمارهٔ چک باطل آزاد می‌شود تا ثبت دوبارهٔ افتتاحیه با همان شماره ممکن باشد (یکتایی شماره در هر حساب).
           this.db.prepare("UPDATE cheques SET status='cancelled', cheque_number=cheque_number || ' (لغو ' || id || ')' WHERE id=?").run(id);
-          this.chequeEvent(id, 'cancelled', ch.status, 'cancelled', run.date_iso, { note: 'برگشت افتتاحیه' } as any);
+          // برگشت سند چک خودش چک را باطل و رویدادش را ثبت می‌کند (از v0.43.6)؛ رویداد دوم ثبت نمی‌شود.
+          if (ch.status !== 'cancelled') this.chequeEvent(id, 'cancelled', ch.status, 'cancelled', run.date_iso, { note: 'برگشت افتتاحیه' } as any);
         }
         // ردیف برگ چک صادرشده آزاد می‌شود تا دوباره قابل استفاده باشد
         this.db.prepare(`UPDATE cheque_leaves SET status='blank', cheque_id=NULL WHERE cheque_id IN (SELECT value FROM json_each(?))`).run(run.cheque_ids);

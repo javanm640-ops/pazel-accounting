@@ -273,8 +273,10 @@ export function ReportsMixin(Base: typeof ServiceCore): any {
       assertInt(input.qtyDelta, 'qtyDelta');
       if (!input.qtyDelta) throw new Error('مقدار تعدیل صفر است');
       if (!input.reason?.trim()) throw new Error('علت تعدیل/ضایعات الزامی است');
+      this.checkDocDate(date);
       const p = this.getProduct(input.productId);
       const stock = this.stockOf(p.id);
+      if (input.qtyDelta < 0 && stock.qty + input.qtyDelta < 0) this.requireSensitive('sell_negative_stock');
       const amount = Math.round((Math.abs(input.qtyDelta) * stock.avgCostScaled) / COST_SCALE);
       const docId = this.insertDocument(input.kind === 'waste' ? 'stock_waste' : 'stock_adjustment', date, null, null, { total: amount }, null, input.reason);
       const lineId = this.run(`INSERT INTO document_lines(document_id,product_id,qty,unit_price_rials,gross_rials,discount_rials,net_rials,cost_rials,qty_base)

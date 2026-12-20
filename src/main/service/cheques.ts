@@ -168,6 +168,7 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      this.checkDocDate(date);
       assertInt(input.amountRials, 'amountRials');
       if (input.amountRials <= 0) throw new Error('مبلغ چک باید مثبت باشد');
       const docId = this.insertDocument('cheque_issue', date, 'supplier', input.supplierId, { total: input.amountRials }, null);
@@ -185,9 +186,14 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'create');
     return this.tx(() => {
       const date = input.dateIso ?? today();
+      this.checkDocDate(date);
       assertInt(input.amountRials, 'amountRials');
       if (input.amountRials <= 0) throw new Error('مبلغ چک باید مثبت باشد');
       const sayad = this.validateSayad(input.sayadId);
+      // چک دریافتی تکراری: همان مشتری، همان بانک و همان شماره که هنوز باطل نشده.
+      const dupRecv = this.one(`SELECT id FROM cheques WHERE direction='receivable' AND payee_id=? AND cheque_number=?
+        AND COALESCE(bank_id,0)=COALESCE(?,0) AND status NOT IN ('cancelled')`, input.customerId, input.chequeNumber, input.bankId ?? null);
+      if (dupRecv) throw new Error('این چک (همین مشتری، همین بانک و همین شماره) قبلاً ثبت شده است');
       const docId = this.insertDocument('cheque_receive', date, 'customer', input.customerId, { total: input.amountRials }, null);
       const customer = this.one('SELECT name FROM customers WHERE id=?', input.customerId);
       const id = this.run(`INSERT INTO cheques(bank_account_id,cheque_number,amount_rials,due_date_iso,payee_type,payee_id,document_id,
@@ -208,6 +214,7 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     opts: { reason?: string; note?: string } = {}): number {
     return this.tx(() => {
       const date = dateIso ?? today();
+      this.checkDocDate(date);
       const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
       if (!ch) throw new Error('چک وجود ندارد');
       if (!allowed.includes(ch.status)) throw new Error(`چک در وضعیت «${ch.status}» قابل این عملیات نیست`);
@@ -233,6 +240,17 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'reverse');
     const ch = this.one('SELECT * FROM cheques WHERE id=?', chequeId);
     if (!ch) throw new Error('چک وجود ندارد');
+    if (ch.direction === 'receivable' && ch.status === 'endorsed') {
+      // چک خرج‌شده که برگشت خورده: تأمین‌کننده دوباره از ما طلبکار و مشتری دوباره به ما بدهکار می‌شود.
+      const ev = this.one(`SELECT party_id FROM cheque_events WHERE cheque_id=? AND to_status='endorsed' ORDER BY id DESC LIMIT 1`, chequeId);
+      if (!ev?.party_id) throw new Error('تأمین‌کننده‌ای که چک به او خرج شده پیدا نشد');
+      this.transitionCheque(chequeId, ['endorsed'], 'bounced', dateIso, c => ({
+        docType: 'cheque_bounce', description: 'برگشت چک خرج‌شده',
+        lines: [{ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: c.payee_id, debit: c.amount_rials },
+          { account: this.acc('payable'), tafziliType: 'supplier', tafziliId: Number(ev.party_id), credit: c.amount_rials }],
+      }), { reason, note: 'برگشت از تأمین‌کننده ' + ev.party_id });
+      return;
+    }
     if (ch.direction === 'receivable') {
       this.transitionCheque(chequeId, ['received', 'deposited'], 'bounced', dateIso, c => ({
         docType: 'cheque_bounce', description: 'برگشت چک دریافتی',
@@ -290,9 +308,14 @@ export function ChequesMixin(Base: typeof ServiceCore): any {
     this.requirePerm('cheques', 'edit');
     this.transitionCheque(chequeId, ['received', 'deposited'], 'collected', dateIso, c => ({
       docType: 'cheque_collect', description: 'وصول چک دریافتی',
-      lines: [{ account: this.acc('bank'), tafziliType: 'bank', tafziliId: c.bank_account_id === 3 ? 1 : c.bank_account_id, debit: c.amount_rials },
+      lines: [{ account: this.acc('bank'), tafziliType: 'bank', tafziliId: this.collectBankAccountId(c), debit: c.amount_rials },
         { account: this.acc('cheques_receivable'), tafziliType: 'customer', tafziliId: c.payee_id, credit: c.amount_rials }],
     }));
+  }
+  /** حساب بانکی وصول: حسابی که چک در آن خوابانده شده، وگرنه اولین حساب بانکی فعال (نه شمارهٔ ثابت). */
+  collectBankAccountId(c: any): number {
+    const acc = this.one("SELECT id FROM bank_accounts WHERE id=? AND kind='bank'", c.bank_account_id);
+    return acc ? Number(acc.id) : this.defaultMoneyAccountId('bank');
   }
   /** خرج کردن چک دریافتی به تأمین‌کننده با ثبت گردش. */
   endorseCheque(chequeId: number, supplierId: number, dateIso?: string): void {
