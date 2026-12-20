@@ -41,6 +41,9 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const submittingRef = useRef(false);
   const [requestId, setRequestId] = useState(() => newRequestId());
   const [printDoc, setPrintDoc] = useState<any>(null);
+  const [previewDoc, setPreviewDoc] = useState<any>(null); // پیش‌نمایش فیش بعد از ثبت (اگر در تنظیمات روشن باشد)
+  const previewRef = useRef<any>(null); previewRef.current = previewDoc;
+  const [printers, setPrinters] = useState<{ name: string; displayName: string; isDefault: boolean }[]>([]);
   const [cashReceived, setCashReceived] = useState<number | null>(null);
   const [held, setHeld] = useState<HeldSale[]>(() => parseHeldSales(localStorage.getItem(HELD_SALES_KEY)));
   const [holdName, setHoldName] = useState('');
@@ -138,6 +141,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     const onKey = (e: KeyboardEvent) => {
       if (submittingRef.current) { if (e.key === 'Enter' || e.key === cfgRef.current.submitKey) e.preventDefault(); return; }
       if (showCfgRef.current) return; // پنجرهٔ تنظیمات باز است
+      if (previewRef.current) {
+        if (e.key === 'Enter' || e.key === cfgRef.current.submitKey) {
+          e.preventDefault(); e.stopPropagation();
+          const d = previewRef.current; setPreviewDoc(null); void printNowRef.current(d, cfgRef.current.printCopies);
+        }
+        return;
+      }
       // کلید ثبت (پیش‌فرض F2): بار اول پیام تأیید، بار دوم (یا Enter) ثبت، چاپ و تمام.
       // اگر در تنظیمات «پیام تأیید» خاموش باشد، همان بار اول ثبت می‌شود.
       if (e.key === cfgRef.current.submitKey) {
@@ -258,23 +268,48 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     if (cfgRef.current.confirmBeforeSave) setConfirm(true); else void submit();
   }
   const askOrSubmitRef = useRef(askOrSubmit); askOrSubmitRef.current = askOrSubmit;
+  const printNowRef = useRef((d: any, c: number) => printNow(d, c)); printNowRef.current = (d: any, c: number) => printNow(d, c);
   async function printReceipt(doc: any) {
     const fa = (window as any).fileApi;
+    if (cfgRef.current.previewBeforePrint) { setPreviewDoc(doc); return; }
     if (!cfgRef.current.autoPrint) { s.toast('فاکتور ثبت شد'); return; }
     if (!fa?.printReceipt) { onDoc(doc); return; }
+    await printNow(doc, cfgRef.current.printCopies);
+  }
+  /** چاپ واقعی فیش روی چاپگر انتخاب‌شده (یا پیش‌فرض ویندوز). */
+  async function printNow(doc: any, copies: number, test = false) {
+    const fa = (window as any).fileApi;
+    if (!fa?.printReceipt) { s.toast('چاپ فقط داخل برنامهٔ ویندوز کار می‌کند', 'err'); return; }
     setPrintDoc(doc);
     await new Promise(r => setTimeout(r, 120)); // فیش رندر شود
     document.body.classList.add('printing-receipt');
     try {
       let r: any = { ok: true };
-      for (let i = 0; i < cfgRef.current.printCopies && r?.ok; i++) r = await fa.printReceipt();
-      if (!r?.ok) { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); onDoc(doc); }
+      for (let i = 0; i < copies && r?.ok; i++) r = await fa.printReceipt(cfgRef.current.printerName || undefined);
+      if (!r?.ok) {
+        if (test) s.toast(`چاپ آزمایشی انجام نشد (${r?.reason ?? 'چاپگر'})؛ چاپگر را عوض کنید یا روشنش کنید`, 'err');
+        else { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); onDoc(doc); }
+      } else if (test) s.toast('چاپ آزمایشی فرستاده شد');
     } finally {
       document.body.classList.remove('printing-receipt');
       setPrintDoc(null);
-      searchRef.current?.focus();
+      if (!test) searchRef.current?.focus();
     }
   }
+  async function loadPrinters() {
+    const fa = (window as any).fileApi;
+    if (!fa?.listPrinters) return;
+    try { setPrinters(await fa.listPrinters()); } catch { setPrinters([]); }
+  }
+  useEffect(() => { if (showCfg) void loadPrinters(); }, [showCfg]);
+  /** فیش نمونه برای پیش‌نمایش و چاپ آزمایشی در تنظیمات. */
+  const sampleDoc = {
+    sample: true, doc_number: 0, date_iso: localIsoDate(), shipping_rials: 0, total_rials: 2_520_000,
+    lines: [
+      { id: 1, product_name: 'عسل طبیعی ۵۰۰ گرمی', qty: 2, unit: 'count', net_rials: 1_600_000 },
+      { id: 2, product_name: 'بادام درختی', qty: 500, unit: 'weight', net_rials: 920_000 },
+    ],
+  };
 
   return (
     <div className="grid sale">
@@ -452,6 +487,15 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
           </p>}
         </Card>
       </div>
+      {previewDoc && (
+        <Modal title="پیش‌نمایش فیش" onClose={() => { setPreviewDoc(null); searchRef.current?.focus(); }}>
+          <ReceiptPreview doc={previewDoc} products={[]} hideNote />
+          <div className="row end" style={{ marginTop: 12 }}>
+            <button className="btn ghost" onClick={() => { setPreviewDoc(null); searchRef.current?.focus(); }}>بدون چاپ</button>
+            <button className="btn primary" autoFocus onClick={() => { const d = previewDoc; setPreviewDoc(null); void printNow(d, posCfg.printCopies); }}>
+              <Icon name="print" size={17} />چاپ ({posCfg.submitKey} یا Enter)</button>
+          </div>
+        </Modal>)}
       {showCfg && (
         <Modal title="تنظیمات صندوق" onClose={() => { setShowCfg(false); searchRef.current?.focus(); }}>
           <div style={{ display: 'grid', gap: 12 }}>
@@ -470,6 +514,19 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
               <input type="checkbox" checked={posCfg.autoPrint} onChange={e => setPosCfg(c => ({ ...c, autoPrint: e.target.checked }))} />
               بعد از ثبت، فیش خودکار چاپ شود</label>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.previewBeforePrint} onChange={e => setPosCfg(c => ({ ...c, previewBeforePrint: e.target.checked }))} />
+              بعد از ثبت اول پیش‌نمایش فیش بیاید، بعد چاپ شود</label>
+            <Field label="چاپگر فیش">
+              <div className="row" style={{ alignItems: 'center', gap: 6 }}>
+                <select className="input" value={posCfg.printerName} onChange={e => setPosCfg(c => ({ ...c, printerName: e.target.value }))}>
+                  <option value="">چاپگر پیش‌فرض ویندوز{printers.find(p => p.isDefault) ? ` (${printers.find(p => p.isDefault)!.displayName})` : ''}</option>
+                  {printers.map(p => <option key={p.name} value={p.name}>{p.displayName}</option>)}
+                  {posCfg.printerName && !printers.some(p => p.name === posCfg.printerName) &&
+                    <option value={posCfg.printerName}>{posCfg.printerName} (الان پیدا نشد)</option>}
+                </select>
+                <button className="btn ghost" onClick={() => void loadPrinters()}>به‌روزرسانی فهرست</button>
+              </div></Field>
             <Field label="تعداد چاپ فیش">
               <select className="input" value={posCfg.printCopies} disabled={!posCfg.autoPrint}
                 onChange={e => setPosCfg(c => ({ ...c, printCopies: Number(e.target.value) }))}>
@@ -481,6 +538,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
               <input type="checkbox" checked={posCfg.stockWarnings} onChange={e => setPosCfg(c => ({ ...c, stockWarnings: e.target.checked }))} />
               هشدار موجودی کم یا تمام‌شده</label>
+            <strong style={{ marginTop: 6 }}>پیش‌نمایش فیش</strong>
+            <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px dashed rgba(0,0,0,.2)', borderRadius: 10, padding: 8 }}>
+              <ReceiptPreview doc={sampleDoc} products={[]} hideNote />
+            </div>
+            <div className="row end">
+              <button className="btn ghost" onClick={() => void printNow(sampleDoc, 1, true)}><Icon name="print" size={16} />چاپ آزمایشی</button>
+            </div>
             <strong style={{ marginTop: 6 }}>نحوهٔ نمایش — هر چیزی را نمی‌خواهید، تیکش را بردارید</strong>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))', gap: 8 }}>
               {POS_SECTIONS.map(x => {
@@ -515,7 +579,7 @@ export function ReceiptPreview({ doc, products, hideNote }: { doc: any; products
         <h3>*محصولات رژیمی پازل سلامتی*</h3>
         <div style={{ textAlign: 'center' }}>ارگانیک سالم طبیعی</div>
         <p>تاریخ: {doc ? toShamsi(doc.date_iso) : toShamsi(localIsoDate())}
-          {doc ? ` — فاکتور ${faNum(doc.doc_number)}` : ''}</p>
+          {doc ? (doc.sample ? ' — فیش نمونه' : ` — فاکتور ${faNum(doc.doc_number)}`) : ''}</p>
         <table className="table"><thead><tr><th>شرح</th><th>مقدار</th><th>مبلغ کل</th></tr></thead>
           <tbody>{(doc?.lines ?? []).map((l: any) => (
             <tr key={l.id}><td>{l.product_name}</td><td>{formatQty(l.qty, l.unit)}</td><td>{faMoney(l.net_rials)}</td></tr>))}

@@ -75,8 +75,12 @@ function registerIpc(): void {
     return res.filePath;
   });
   // چاپ مستقیم فیش فروش روی چاپگر پیش‌فرض ویندوز (بدون پنجرهٔ چاپ).
-  ipcMain.handle('receipt:print', (e) => new Promise<{ ok: boolean; reason?: string }>(resolve => {
-    e.sender.print({ silent: true, printBackground: true, margins: { marginType: 'none' } },
+  // فهرست چاپگرهای ویندوز برای انتخاب در تنظیمات صندوق.
+  ipcMain.handle('printers:list', async (e) => (await e.sender.getPrintersAsync())
+    .map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!(p as any).isDefault })));
+  ipcMain.handle('receipt:print', (e, deviceName?: string) => new Promise<{ ok: boolean; reason?: string }>(resolve => {
+    const dev = typeof deviceName === 'string' && deviceName.trim() ? { deviceName: deviceName.trim().slice(0, 200) } : {};
+    e.sender.print({ silent: true, printBackground: true, margins: { marginType: 'none' }, ...dev },
       (ok, reason) => resolve(ok ? { ok: true } : { ok: false, reason: String(reason || 'چاپگر پیدا نشد') }));
   }));
   // فایل پشتیبان رمزشده: ذخیره و خواندن با دیالوگ سیستم‌عامل.

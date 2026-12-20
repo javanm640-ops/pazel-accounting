@@ -169,3 +169,22 @@ describe('نحوهٔ نمایش صندوق', () => {
     expect(src).toContain('نحوهٔ نمایش');
   });
 });
+
+describe('انتخاب چاپگر و پیش‌نمایش', () => {
+  it('printer and preview settings: default = Windows default printer, no preview', () => {
+    expect(parsePosSettings(null)).toMatchObject({ printerName: '', previewBeforePrint: false });
+    expect(parsePosSettings(JSON.stringify({ printerName: 'XP-80C', previewBeforePrint: true }))).toMatchObject({ printerName: 'XP-80C', previewBeforePrint: true });
+    expect(parsePosSettings(JSON.stringify({ printerName: 123 })).printerName).toBe('');
+  });
+  it('main lists printers and prints to the chosen one; sale page has printer select, preview and test print', () => {
+    const main = fs.readFileSync('src/main/main.ts', 'utf8');
+    expect(main).toContain("'printers:list'");
+    expect(main).toContain('getPrintersAsync');
+    expect(main).toContain('deviceName');
+    const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
+    expect(src).toContain('چاپگر فیش');
+    expect(src).toContain('پیش‌نمایش فیش');
+    expect(src).toContain('چاپ آزمایشی');
+    expect(src).toContain('cfgRef.current.printerName');
+  });
+});
