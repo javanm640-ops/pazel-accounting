@@ -4,6 +4,7 @@
  */
 import type { Db } from './db';
 import { JALALI_MONTHS, jalaliMonthDays, jalaliParts, jalaliToIso } from '../shared/jalali';
+import { localIsoDate } from '../shared/jalali';
 
 export function fiscalYearRange(jy: number): { start: string; end: string } {
   return { start: jalaliToIso(jy, 1, 1), end: jalaliToIso(jy, 12, jalaliMonthDays(jy, 12)) };
@@ -52,7 +53,7 @@ export function ensureFiscalYear(db: Db, jy: number): number {
 /** راه‌اندازی: جدول‌ها، سال‌های لازم برای اسناد موجود و امروز، و شماره‌گذاری اسناد قدیمی به ترتیب تاریخ. */
 export function seedFiscal(db: Db): void {
   db.exec(fiscalTablesSql());
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate();
   const mm = db.prepare(`SELECT MIN(d) lo, MAX(d) hi FROM (SELECT date_iso d FROM journal_entries
     UNION ALL SELECT date_iso FROM documents WHERE status<>'draft')`).get() as any;
   const years = new Set<number>([jalaliYearOf(today)]);

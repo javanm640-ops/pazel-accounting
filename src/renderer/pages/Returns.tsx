@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, faMoney, faNum, parseNum, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, MoneyInput, SearchBox } from '../ui';
 import { formatQty, toShamsi } from '../../shared/format';
+import { localIsoDate } from '../../shared/jalali';
 
 interface RLine {
   productId: number; name: string; unit: 'count' | 'weight';
@@ -101,7 +102,7 @@ export function ReturnPage({ s, kind }: { s: Store; kind: 'sale' | 'purchase' })
     <div className="grid sale">
       <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
         <Card className="accent-return" title={isSale ? 'برگشت از فروش' : 'برگشت از خرید'} icon="swap"
-          action={<span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>}>
+          action={<span className="chip">{toShamsi(localIsoDate())}</span>}>
           <Field label={isSale ? 'فاکتور فروش اصلی' : 'فاکتور خرید اصلی'}>
             <SearchBox value={query} onChange={setQuery}
               placeholder={isSale ? 'جست‌وجو با شماره فاکتور یا نام مشتری…' : 'جست‌وجو با شماره فاکتور یا نام تأمین‌کننده…'} />

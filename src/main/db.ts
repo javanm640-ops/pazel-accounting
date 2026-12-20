@@ -9,7 +9,7 @@ import { seedTreasury } from './treasuryDb';
 import { ACCOUNT_ROLES, EXPENSE_CATEGORY_SEED, LEGACY_ACCOUNT_CODES, STANDARD_CHART, guessExpenseAccount, levelOfCode, parentCodeOf, statementLineFor } from './chartOfAccounts';
 
 /** هر بار اسکیما عوض شد این عدد بالا می‌رود تا قبل از مهاجرت بکاپ گرفته شود. */
-export const SCHEMA_REVISION = '2026-12-20-cheque-unique';
+export const SCHEMA_REVISION = '2026-12-20-sales-discounts';
 
 export type Db = DatabaseSync;
 
@@ -459,6 +459,8 @@ function seedChart(db: Db): void {
     ins.run(n.code, n.name, n.kind, n.tafzili ?? null, n.level, parentCodeOf(n.code), n.nature, n.statement, sys, i);
     fill.run(n.level, parentCodeOf(n.code), n.nature, n.statement, sys, i, n.code);
   });
+  // ۴۰۲۰ از v0.43.9 فقط برگشت از فروش است (تخفیف در ۴۰۲۵)؛ فقط نام پیش‌فرض عوض می‌شود، نام دلخواه مدیر نه.
+  db.prepare("UPDATE accounts SET name='برگشت از فروش' WHERE code='4020' AND name='برگشت از فروش و تخفیفات'").run();
   // نام قدیمی «هزینه‌ها» برای ۶۰۱۰ گمراه‌کننده است (حالا هر هزینه حساب خودش را دارد).
   db.prepare("UPDATE accounts SET name='سایر هزینه‌ها' WHERE code='6010' AND name='هزینه‌ها'").run();
   // هر حساب دیگری که بدون سطح مانده (ساخته‌شده خارج از سرفصل)، از روی کد جای خودش را می‌گیرد.

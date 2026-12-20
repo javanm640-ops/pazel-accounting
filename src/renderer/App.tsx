@@ -22,6 +22,7 @@ import logo from './logo.png';
 import { UpdateBanner, useUpdateState } from './UpdatePanel';
 import { NotesShortcut } from './pages/Notes';
 import { CalculatorWindow } from './Calculator';
+import { localIsoDate } from '../shared/jalali';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -393,7 +394,7 @@ export default function App() {
             title={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}${syncStatus?.pendingCount ? ` — ${faNum(syncStatus.pendingCount)} رویداد در صف` : ''}${syncStatus?.lastSyncAt ? ` — آخرین: ${toShamsi(String(syncStatus.lastSyncAt).slice(0, 10))}` : ''}${syncStatus?.lastError ? ` — ${syncStatus.lastError}` : ''}`}
             aria-label={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}`}
             onClick={() => { setPage('site-connection'); setOpenMenu('سایت'); setActiveSub(''); }} />
-          <span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>
+          <span className="chip">{toShamsi(localIsoDate())}</span>
           <button className="icon-btn" aria-label="تم تیره/روشن" title={theme === 'dark' ? 'تم روشن' : 'تم تیره'} onClick={toggleTheme}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
           <button className="icon-btn" aria-label="صدای اسکن" title={scanSound ? 'صدای اسکن: روشن' : 'صدای اسکن: خاموش'} onClick={toggleScanSound}>

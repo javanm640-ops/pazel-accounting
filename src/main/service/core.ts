@@ -13,6 +13,7 @@ import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseU
 import { FISCAL_CLOSING_KEY, ensureFiscalYear, jalaliYearOf } from '../fiscal';
 import { isEncryptedSecret, openSecret, sealSecret, type SecretCodec } from '../secretStore';
 import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements } from '../../shared/siteSection';
+import { localIsoDate } from '../../shared/jalali';
 
 
 export interface SyncFetchResponse {
@@ -27,7 +28,7 @@ export interface JLine { account: string; tafziliType?: string | null; tafziliId
 /** تنظیم‌هایی که فقط خود برنامه می‌نویسد: کلید عبور موقت قفل سال مالی هنگام بستن سال، نسخهٔ ساختار دیتابیس
  * و خلاصهٔ چکاپ بعد از بازیابی. نوشتن آن‌ها از رابط می‌تواند قفل سال/ماه را دور بزند. */
 export const INTERNAL_SETTING_KEYS = new Set([FISCAL_CLOSING_KEY, 'schema_revision', 'integrity_after_restore']);
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => localIsoDate();
 
 /** تخصیص متناسب با باقیماندهٔ بزرگ‌ترین؛ جمع دقیقاً total می‌شود. */
 export function allocateMoney(total: number, weights: number[]): number[] {

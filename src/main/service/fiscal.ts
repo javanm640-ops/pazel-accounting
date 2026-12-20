@@ -1,6 +1,7 @@
 import { ServiceCore, type JLine } from './core';
 import { eventBackup } from '../dataSafety';
 import { FISCAL_CLOSING_KEY, ensureFiscalYear } from '../fiscal';
+import { localIsoDate } from '../../shared/jalali';
 
 /* سال مالی، قفل ماه و بستن سال (مرحلهٔ ۲ استانداردسازی).
  * - ماه‌ها به ترتیب قفل می‌شوند؛ با قفل ماه، سندهای دستی موقت آن ماه دائم می‌شوند.
@@ -52,7 +53,7 @@ export function FiscalMixin(Base: typeof ServiceCore): any {
       if (earlier) throw new Error(`ماه‌ها به ترتیب قفل می‌شوند؛ اول «${earlier.name}» را قفل کنید`);
       // قبل از قفل: نوبت‌های سند دوره‌ای و استهلاک این ماه زده می‌شوند (مرحلهٔ ب).
       if (typeof this.runRecurring === 'function') {
-        const now = new Date().toISOString().slice(0, 10);
+        const now = localIsoDate();
         this.withBypass(() => this.runRecurring(p.end_iso < now ? p.end_iso : now));
         const dep = this.withBypass(() => this.postDepreciationThrough(p.end_iso));
         if (dep.blocked.length) throw new Error(`استهلاک «${dep.blocked[0].name}» برای ماه قبل‌تری جامانده است`);

@@ -146,10 +146,10 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
           docId, gatewayPaid, date, `پرداخت آنلاین سایت ${internal.siteOrderId ?? ''}`.trim(), this.actor(), new Date().toISOString());
         this.run('INSERT OR IGNORE INTO payment_allocations(payment_id,document_id,amount_rials) VALUES (?,?,?)', pid, docId, gatewayPaid);
       }
-      const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: this.acc('sales_returns'), debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
+      const jl: JLine[] = payments.map(p => p.method === 'offset' ? { account: this.acc('sales_discounts'), debit: p.amountRials } : { ...this.paymentAccount(p), debit: p.amountRials });
       if (gatewayPaid > 0) jl.push({ account: this.acc('gateway_receivable'), debit: gatewayPaid });
       if (credit > 0) jl.push({ account: this.acc('receivable'), tafziliType: 'customer', tafziliId: input.customerId, debit: credit });
-      if (discount > 0) jl.push({ account: this.acc('sales_returns'), debit: discount });
+      if (discount > 0) jl.push({ account: this.acc('sales_discounts'), debit: discount });
       jl.push({ account: this.acc('sales'), credit: gross });
       if (shipping > 0) jl.push({ account: this.acc('shipping_income'), credit: shipping });
       jl.push({ account: this.acc('cogs'), debit: cogs }, { account: this.acc('inventory'), credit: cogs });

@@ -4,14 +4,12 @@ import {
 } from '../shared/jalali';
 import { reminderMsFromIsoTime } from '../shared/reminders';
 import { Icon, Modal } from './ui';
+import { localIsoDate } from '../shared/jalali';
 
 const faNum = (v: number | string) =>
   String(v).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 const pad = (n: number) => String(n).padStart(2, '0');
-export const localTodayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+export const localTodayIso = () => localIsoDate();
 /** برچسب کوتاه روز انتخابی: «شنبه ۵ دی ۱۴۰۵» */
 export function shamsiDayLabel(iso: string): string {
   const { jy, jm, jd } = jalaliParts(iso);

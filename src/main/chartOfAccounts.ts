@@ -72,7 +72,8 @@ export const STANDARD_CHART: ChartNode[] = [
   G('4', 'درآمدها', 'credit', 'pnl', 'income'),
   K('40', 'درآمدهای عملیاتی', 'credit', 'pnl', 'income'),
   M('4010', 'فروش', 'credit', 'pnl', 'income'),
-  M('4020', 'برگشت از فروش و تخفیفات', 'debit', 'pnl', 'contra_income'),
+  M('4020', 'برگشت از فروش', 'debit', 'pnl', 'contra_income'),
+  M('4025', 'تخفیفات فروش', 'debit', 'pnl', 'contra_income'),
   M('4030', 'درآمد کرایه حمل', 'credit', 'pnl', 'income'),
   K('41', 'سایر درآمدها', 'credit', 'pnl', 'income'),
   M('4110', 'سود سپردهٔ بانکی', 'credit', 'pnl', 'income'),
@@ -139,7 +140,9 @@ export const ACCOUNT_ROLES: { role: string; name: string; code: string; locked: 
   { role: 'inventory_shortage', name: 'کسری و ضایعات', code: '6030', locked: true },
   { role: 'inventory_adjustment', name: 'اصلاح موجودی', code: '7010', locked: true },
   { role: 'sales', name: 'فروش', code: '4010', locked: false },
-  { role: 'sales_returns', name: 'برگشت از فروش و تخفیفات', code: '4020', locked: false },
+  { role: 'sales_returns', name: 'برگشت از فروش', code: '4020', locked: false },
+  // از v0.43.9 تخفیف فروش و تخفیف تسویهٔ مشتری جدا از مرجوعی ثبت می‌شود تا معلوم باشد چقدر تخفیف داده شده.
+  { role: 'sales_discounts', name: 'تخفیفات فروش', code: '4025', locked: false },
   { role: 'shipping_income', name: 'درآمد کرایه حمل', code: '4030', locked: false },
   { role: 'cogs', name: 'بهای تمام‌شده', code: '5010', locked: false },
   { role: 'expense_other', name: 'هزینه‌های بدون دسته', code: '6010', locked: false },
@@ -190,7 +193,7 @@ export const STATEMENT_LINES: Record<string, { fa: string; statement: 'balance' 
   adjustments: { fa: 'اصلاح موجودی و تهاتر', statement: 'pnl' },
 };
 export function statementLineFor(code: string): string {
-  const exact: Record<string, string> = { '4010': 'sales', '4020': 'sales_returns', '4030': 'service_revenue', '6140': 'financial', '6150': 'financial' };
+  const exact: Record<string, string> = { '4010': 'sales', '4020': 'sales_returns', '4025': 'sales_returns', '4030': 'service_revenue', '6140': 'financial', '6150': 'financial' };
   if (exact[code]) return exact[code];
   const k = code.slice(0, 2), g = code.slice(0, 1);
   if (k === '10') return 'current_assets';

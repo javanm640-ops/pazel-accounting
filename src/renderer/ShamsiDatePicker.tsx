@@ -4,6 +4,7 @@ import {
   jalaliParts, maskJalaliInput, parseShamsi,
 } from '../shared/jalali';
 import { Icon } from './ui';
+import { localIsoDate } from '../shared/jalali';
 
 // انتخاب‌گر تاریخ شمسی: تایپ با ارقام فارسی (۱۴۰۵/۰۹/۲۷) یا تقویم بازشونده.
 // ذخیره همیشه ISO میلادی است؛ فقط نمایش و ورود شمسی است. بدون input مرورگر.
@@ -17,7 +18,7 @@ export function ShamsiDatePicker({ value, onChange, placeholder, ariaLabel }: {
   const [text, setText] = useState(() => formatJalaliInput(value));
   const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localIsoDate();
   const base = value || todayIso;
   const [view, setView] = useState(() => { const p = jalaliParts(base); return { jy: p.jy, jm: p.jm }; });
   const wrapRef = useRef<HTMLDivElement>(null);

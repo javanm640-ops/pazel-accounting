@@ -7,6 +7,7 @@ import { Badge, Card, DataTable, Empty, Icon } from '../ui';
 import { BarChart, Donut, LineChart } from '../charts';
 import { formatQty, toShamsi } from '../../shared/format';
 import { jalaliParts, jalaliWeekday, JALALI_MONTHS, JALALI_WEEKDAYS } from '../../shared/jalali';
+import { localIsoDate } from '../../shared/jalali';
 
 const Kpi = ({ icon, color, label, value, sub }: any) => (
   <div className="glass kpi-card">
@@ -218,7 +219,7 @@ export function Reports({ s }: { s: Store }) {
   const [best, setBest] = useState<any[]>([]);
   const [report, setReport] = useState<any>(null);
   const days = range === 'day' ? 1 : range === 'week' ? 7 : 30;
-  const from = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const from = localIsoDate(new Date(Date.now() - (days - 1) * 86400000));
   useEffect(() => {
     api().bestSellers(from, todayIso(), 10).then((d: any) => setBest(asArray(d))).catch(() => setBest([]));
     api().salesReport(from, todayIso()).then(setReport).catch(() => setReport(null));

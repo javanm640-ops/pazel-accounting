@@ -1,5 +1,6 @@
 import { ServiceCore } from './core';
 import { STATEMENT_LINES } from '../chartOfAccounts';
+import { localIsoDate } from '../../shared/jalali';
 
 /* دفاتر و صورت‌های مالی از خود دفتر (مرحلهٔ ۳ استانداردسازی). همه فقط‌خواندنی‌اند.
  * - مانده و گردش فقط از journal_lines؛ فاکتور منبع هیچ عدد رسمی نیست.
@@ -249,7 +250,10 @@ export function BooksMixin(Base: typeof ServiceCore): any {
       const ledgerNet = -rows.reduce((s, r) => s + r.bal, 0);
       if (netProfit !== ledgerNet) throw new Error('خطای داخلی صورت سود و زیان: جمع خطوط با دفتر نمی‌خواند');
       return {
-        fromIso, toIso, sales, salesReturns, serviceRevenue: service, netRevenue, cogs, grossProfit,
+        fromIso, toIso, sales, salesReturns, serviceRevenue: service,
+        // salesReturns همچنان جمع مرجوعی و تخفیف است (همان سطر صورت سود و زیان)؛ این دو تفکیکش است.
+        salesReturnsOnly: rows.filter(r => r.code === this.acc('sales_returns')).reduce((t, r) => t + r.bal, 0),
+        salesDiscounts: rows.filter(r => r.code === this.acc('sales_discounts')).reduce((t, r) => t + r.bal, 0), netRevenue, cogs, grossProfit,
         opexTotal: opex, opex: detail('opex', 1), operatingProfit, otherIncome, otherIncomeDetail: detail('other_income', -1),
         financial, financialDetail: detail('financial', 1), adjustments, adjustmentsDetail: detail('adjustments', -1),
         unmapped: unmapped.map(r => ({ code: r.code, name: r.name, amount: -r.bal })), netProfit,
@@ -272,7 +276,7 @@ export function BooksMixin(Base: typeof ServiceCore): any {
     balanceSheet(opts: { asOfIso?: string } = {}) {
       this.requirePerm('accounting', 'view');
       this.requireSensitive('view_profit_loss');
-      const asOf = opts.asOfIso || new Date().toISOString().slice(0, 10);
+      const asOf = opts.asOfIso || localIsoDate();
       const ystart = this.one('SELECT start_iso FROM fiscal_years WHERE ? BETWEEN start_iso AND end_iso', asOf)?.start_iso ?? '0000-01-01';
       const p = { asOf, ystart };
       // اختتامیه و افتتاحیه همدیگر را خنثی می‌کنند و کنار می‌روند؛ بستن سود و زیانِ همین سال هم کنار می‌رود
@@ -387,7 +391,7 @@ export function BooksMixin(Base: typeof ServiceCore): any {
         out = csv(['شرح', 'مبلغ'], [...sec(b.currentAssets), ...sec(b.nonCurrentAssets), ['جمع دارایی‌ها', b.totalAssets],
           ...sec(b.currentLiabilities), ...sec(b.longTermLiabilities), ...sec(b.equity), ['جمع بدهی و حقوق صاحبان سرمایه', b.totalLiabilitiesAndEquity]]);
       } else throw new Error('نوع خروجی نامعتبر است');
-      return { filename: `${kind}-${new Date().toISOString().slice(0, 10)}.csv`, csv: out };
+      return { filename: `${kind}-${localIsoDate()}.csv`, csv: out };
     }
   };
 }

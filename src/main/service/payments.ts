@@ -50,7 +50,7 @@ export function PaymentsMixin(Base: typeof ServiceCore): any {
       const payment = this.one('SELECT id FROM payments WHERE document_id=? ORDER BY id DESC', docId);
       for (const a of input.allocations ?? []) this.allocatePaymentInternal(payment.id, a.documentId, a.amountRials);
       if (input.partyType === 'customer') this.journal(docId, date, 'دریافت از مشتری', [
-        input.payment.method === 'offset' ? { account: this.acc('sales_returns'), debit: input.payment.amountRials }
+        input.payment.method === 'offset' ? { account: this.acc('sales_discounts'), debit: input.payment.amountRials }
           : { ...this.paymentAccount(input.payment), debit: input.payment.amountRials },
         { account: this.acc('receivable'), tafziliType: 'customer', tafziliId: input.partyId, credit: input.payment.amountRials }]);
       else this.journal(docId, date, 'پرداخت به تأمین‌کننده', [

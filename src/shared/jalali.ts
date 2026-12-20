@@ -71,7 +71,7 @@ export function jalaliCalendarGrid(jy: number, jm: number): { leadingBlanks: num
   return { leadingBlanks: cells[0]?.weekday ?? 0, cells };
 }
 export type RangeKey = 'today' | 'week' | 'month' | 'lastMonth' | 'fiscal' | 'all' | 'custom';
-export function rangeOf(key: RangeKey, today = new Date().toISOString().slice(0, 10)): { from: string; to: string } {
+export function rangeOf(key: RangeKey, today = localIsoDate()): { from: string; to: string } {
   const { jy, jm } = jalaliParts(today);
   switch (key) {
     case 'today': return { from: today, to: today };
@@ -85,4 +85,11 @@ export function rangeOf(key: RangeKey, today = new Date().toISOString().slice(0,
     case 'fiscal': return { from: jalaliToIso(jy, 1, 1), to: today };
     default: return { from: '0000-01-01', to: '9999-12-31' };
   }
+}
+
+/** تاریخ امروز (YYYY-MM-DD) به ساعت همین کامپیوتر (تهران)، نه ساعت جهانی.
+ * toISOString() تاریخ لندن را می‌دهد و از نیمه‌شب تا ۳:۳۰ بامداد تهران تاریخ دیروز را برمی‌گرداند. */
+export function localIsoDate(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

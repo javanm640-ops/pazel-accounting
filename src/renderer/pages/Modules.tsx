@@ -6,6 +6,7 @@ import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput,
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { formatQty, toShamsi } from '../../shared/format';
 import { normalizeChequeDashboard } from '../../shared/reportRows';
+import { localIsoDate } from '../../shared/jalali';
 
 const STATUS_FA: Record<string, string> = {
   issued: 'صادرشده / در انتظار', paid: 'پاس‌شده', bounced: 'برگشتی', cancelled: 'باطل‌شده', lost: 'مفقود',
@@ -99,7 +100,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
     if (c.status === 'bounced') return <Badge kind="bad">برگشتی{c.bounce_reason ? `: ${c.bounce_reason}` : ''}</Badge>;
     if (['cancelled', 'lost'].includes(c.status)) return <Badge kind="bad">{STATUS_FA[c.status]}</Badge>;
     if (c.due_date_iso < todayIso()) return <Badge kind="bad">سررسید گذشته</Badge>;
-    const soon = c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const soon = c.due_date_iso <= localIsoDate(new Date(Date.now() + 7 * 86400000));
     return <Badge kind={soon ? 'warn' : c.direction === 'receivable' ? 'receivable' : 'final'}>{STATUS_FA[c.status] ?? c.status}</Badge>;
   };
   const ask = (text: string, fn: () => Promise<any>, ok: string) => setConfirm({ text, fn, ok });
@@ -207,7 +208,7 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
         </div>}
         {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
           rowClass={(c: any) => c.status === 'bounced' || ['cancelled', 'lost'].includes(c.status) || (c.due_date_iso < todayIso() && !['paid', 'collected'].includes(c.status)) ? 'row-overdue'
-            : c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) && !['paid', 'collected'].includes(c.status) ? 'row-due-soon'
+            : c.due_date_iso <= localIsoDate(new Date(Date.now() + 7 * 86400000)) && !['paid', 'collected'].includes(c.status) ? 'row-due-soon'
             : c.direction === 'receivable' ? 'row-info' : ''} cols={[
           { key: 'num', title: 'شماره چک', render: (c: any) => <div>{c.cheque_number}{c.series ? <div className="muted">سری {c.series}</div> : null}</div> },
           { key: 'sayad', title: 'شناسه صیادی', render: (c: any) => c.sayad_id ?? '—' },

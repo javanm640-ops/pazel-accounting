@@ -4,6 +4,7 @@ import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThu
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
 import { HELD_SALES_KEY, cashChange, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
+import { localIsoDate } from '../../shared/jalali';
 
 interface Line { productId: number; qty: number; }
 const PAY = [
@@ -207,7 +208,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     <div className="grid sale">
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
-          action={<span className="chip">{toShamsi(new Date().toISOString().slice(0, 10))}</span>}>
+          action={<span className="chip">{toShamsi(localIsoDate())}</span>}>
           {scanMsg && <p style={{ marginBottom: 12 }}>
             <Badge kind={scanMsg.kind === 'ok' ? 'ok' : scanMsg.kind === 'warn' ? 'warn' : 'bad'}>{scanMsg.text}</Badge></p>}
           {held.length > 0 && (
@@ -383,7 +384,7 @@ export function ReceiptPreview({ doc, products }: { doc: any; products: Product[
       <div className="receipt">
         <h3>*محصولات رژیمی پازل سلامتی*</h3>
         <div style={{ textAlign: 'center' }}>ارگانیک سالم طبیعی</div>
-        <p>تاریخ: {doc ? toShamsi(doc.date_iso) : toShamsi(new Date().toISOString().slice(0, 10))}
+        <p>تاریخ: {doc ? toShamsi(doc.date_iso) : toShamsi(localIsoDate())}
           {doc ? ` — فاکتور ${faNum(doc.doc_number)}` : ''}</p>
         <table className="table"><thead><tr><th>شرح</th><th>مقدار</th><th>مبلغ کل</th></tr></thead>
           <tbody>{(doc?.lines ?? []).map((l: any) => (

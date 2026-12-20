@@ -2,6 +2,7 @@ import { ServiceCore, type JLine } from './core';
 import { parseAmount, parseCsv } from '../treasuryDb';
 import { faToEn, jalaliMonthDays, jalaliToIso, parseShamsi } from '../../shared/jalali';
 import { jalaliYearOf } from '../fiscal';
+import { localIsoDate } from '../../shared/jalali';
 
 /* خزانه و مالیات (مرحلهٔ ۴ استانداردسازی)
  * - تسویهٔ فصلی ارزش افزوده: فقط وقتی هر سه ماه فصل قفل است؛ فصل‌ها به ترتیب. سند: بد ۲۰۵۰ / بس ۲۰۴۰ / مانده به ۲۰۴۵.
@@ -48,7 +49,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
       if (!Number.isSafeInteger(amt) || amt <= 0) throw new Error('مبلغ انتقال باید عدد صحیح مثبت باشد');
       if (!Number.isSafeInteger(fee) || fee < 0) throw new Error('کارمزد نامعتبر است');
       if (input.fromBankAccountId === input.toBankAccountId) throw new Error('مبدأ و مقصد یکی است');
-      const date = input.dateIso ?? new Date().toISOString().slice(0, 10);
+      const date = input.dateIso ?? localIsoDate();
       this.checkDocDate(date);
       const from = this.moneyLine(input.fromBankAccountId), to = this.moneyLine(input.toBankAccountId);
       const desc = input.note?.trim() || 'انتقال وجه';
@@ -74,7 +75,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
     /** فصل‌های یک سال با اعداد زنده و وضعیت تسویه. */
     vatQuarters(jy?: number) {
       this.requirePerm('accounting', 'view');
-      const year = jy ?? jalaliYearOf(new Date().toISOString().slice(0, 10));
+      const year = jy ?? jalaliYearOf(localIsoDate());
       return [1, 2, 3, 4].map(q => {
         const r = quarterRange(year, q);
         const saved = this.one('SELECT * FROM vat_periods WHERE jy=? AND quarter=?', year, q);
@@ -99,7 +100,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
       const prevHasVat = this.vatTurnover(prevRange.start, prevRange.end);
       if ((prevHasVat.input || prevHasVat.output) && !this.one('SELECT 1 FROM vat_periods WHERE jy=? AND quarter=?', prev.jy, prev.q))
         throw new Error('فصل‌ها به ترتیب تسویه می‌شوند؛ اول فصل قبل را تسویه کنید');
-      const date = dateIso ?? new Date().toISOString().slice(0, 10);
+      const date = dateIso ?? localIsoDate();
       if (date <= r.end) throw new Error('تاریخ سند تسویه باید بعد از پایان فصل باشد');
       const t = this.vatTurnover(r.start, r.end);
       return this.tx(() => {
@@ -125,7 +126,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
       if (p.status === 'paid') throw new Error('مالیات این فصل قبلاً پرداخت شده است');
       const net = Number(p.net_rials);
       if (net <= 0) throw new Error('این فصل مالیات پرداختنی ندارد (اعتبار به فصل بعد می‌رود)');
-      const date = input.dateIso ?? new Date().toISOString().slice(0, 10);
+      const date = input.dateIso ?? localIsoDate();
       this.checkDocDate(date);
       return this.tx(() => {
         const id = this.postSimpleDoc('vat_payment', date, `پرداخت مالیات بر ارزش افزودهٔ فصل ${quarter} سال ${jy}`,
@@ -273,7 +274,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
     /** گزارش مغایرت در یک تاریخ. */
     bankReconciliation(bankAccountId: number, asOfIso?: string) {
       this.requirePerm('bank', 'view');
-      const asOf = asOfIso ?? new Date().toISOString().slice(0, 10);
+      const asOf = asOfIso ?? localIsoDate();
       const m = this.moneyLine(bankAccountId);
       const ledger = Number(this.one(`SELECT COALESCE(SUM(jl.debit_rials-jl.credit_rials),0) b FROM journal_lines jl
         JOIN journal_entries je ON je.id=jl.entry_id LEFT JOIN documents d ON d.id=je.document_id
@@ -298,7 +299,7 @@ export function TreasuryMixin(Base: typeof ServiceCore): any {
     cashFlowBucket(code: string, line: string | null): { activity: 'operating' | 'investing' | 'financing'; key: string; label: string } {
       const role = (r: string) => { try { return this.acc(r); } catch { return null; } };
       const is = (...roles: string[]) => roles.some(r => role(r) === code);
-      if (is('receivable', 'cheques_receivable', 'customer_prepayment', 'gateway_receivable', 'sales', 'sales_returns', 'shipping_income', 'settlement_offset'))
+      if (is('receivable', 'cheques_receivable', 'customer_prepayment', 'gateway_receivable', 'sales', 'sales_returns', 'sales_discounts', 'shipping_income', 'settlement_offset'))
         return { activity: 'operating', key: 'customers', label: 'دریافت از مشتریان' };
       if (is('payable', 'cheques_payable', 'inventory', 'cogs', 'inventory_adjustment', 'inventory_shortage'))
         return { activity: 'operating', key: 'suppliers', label: 'پرداخت به تأمین‌کنندگان' };

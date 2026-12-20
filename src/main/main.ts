@@ -6,6 +6,7 @@ import { AccountingService } from './service';
 import { osSecretCodec } from './secretStore';
 import { validateIpcArgs } from './ipcValidation';
 import { checkForUpdates, registerUpdaterIpc } from './updater';
+import { localIsoDate } from '../shared/jalali';
 
 let service: AccountingService;
 
@@ -76,7 +77,7 @@ function registerIpc(): void {
   // فایل پشتیبان رمزشده: ذخیره و خواندن با دیالوگ سیستم‌عامل.
   ipcMain.handle('backup:save', async (e, dataBase64: string) => {
     const win = BrowserWindow.fromWebContents(e.sender);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = localIsoDate();
     const res = await dialog.showSaveDialog(win!, { title: 'ذخیرهٔ پشتیبان رمزشده',
       defaultPath: `pazel-backup-${stamp}.pazelbak`, filters: [{ name: 'پشتیبان پازل سلامتی', extensions: ['pazelbak'] }] });
     if (res.canceled || !res.filePath) return null;

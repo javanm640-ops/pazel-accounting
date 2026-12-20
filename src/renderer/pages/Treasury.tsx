@@ -8,6 +8,7 @@ import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
 import { RestoreIntegritySummary } from './Integrity';
 import type { UpdateState } from '../api';
+import { localIsoDate } from '../../shared/jalali';
 
 const partyName = (s: Store, type: string | null, id: number | null) =>
   type === 'customer' ? s.customers.find(c => c.id === id)?.name
@@ -25,7 +26,7 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
     if (c.status === 'bounced') return <Badge kind="bad">برگشتی</Badge>;
     if (c.status === 'cancelled') return <Badge kind="bad">باطل‌شده</Badge>;
     if (c.due_date_iso < todayIso()) return <Badge kind="bad">سررسید گذشته</Badge>;
-    return c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+    return c.due_date_iso <= localIsoDate(new Date(Date.now() + 7 * 86400000))
       ? <Badge kind="warn">سررسید نزدیک</Badge> : <Badge kind="final">در انتظار پاس شدن</Badge>;
   };
   return (
@@ -40,7 +41,7 @@ export function ChequesPage({ s, intent }: { s: Store; intent?: { type: string; 
         </div>
         <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
           rowClass={c => c.status === 'bounced' || c.status === 'cancelled' || (c.status === 'issued' && c.due_date_iso < todayIso()) ? 'row-overdue'
-            : c.status === 'issued' && c.due_date_iso <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) ? 'row-due-soon' : ''}
+            : c.status === 'issued' && c.due_date_iso <= localIsoDate(new Date(Date.now() + 7 * 86400000)) ? 'row-due-soon' : ''}
           cols={[
             { key: 'num', title: 'شماره چک', render: c => c.cheque_number, sortVal: c => c.cheque_number },
             { key: 'bank', title: 'بانک', render: c => s.banks.find(b => b.id === c.bank_account_id)?.name ?? '—' },

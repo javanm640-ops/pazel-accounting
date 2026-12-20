@@ -51,7 +51,7 @@ export const parseNum = (s: string): number => {
 };
 /** ورودی: ریال ذخیره‌شده؛ متن کادر: تومان. */
 export const fmtInput = (rials: number) => formatTomanInput(rials);
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+export const todayIso = () => localIsoDate();
 export const isLow = (p: Product) => p.stockQty <= (p.unit === 'weight' ? p.minStock * 1000 : p.minStock);
 export const METHOD_FA: Record<string, string> = { cash: 'نقدی', card_reader: 'کارتخوان', card_to_card: 'کارت‌به‌کارت', cheque: 'چک', credit: 'نسیه', offset: 'تهاتر/تخفیف تسویه' };
 export const DOC_FA: Record<string, string> = {
@@ -67,6 +67,7 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 import type { UpdateState } from '../shared/update';
+import { localIsoDate } from '../shared/jalali';
 export type { UpdateState };
 declare global {
   interface Window {
