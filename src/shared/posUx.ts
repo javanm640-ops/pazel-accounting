@@ -1,0 +1,102 @@
+// منطق خالص صندوق سریع فروش — بدون وابستگی به رابط، برای تست خودکار.
+// همهٔ مبلغ‌ها ریالِ عدد صحیح‌اند؛ تومان فقط نمایش است.
+
+/** باقی پول فروش نقدی: پرداختی ثبت‌شده هرگز از مبلغ فاکتور بیشتر نمی‌شود. */
+export function cashChange(totalRials: number, receivedRials: number | null) {
+  const total = Math.max(0, Math.round(totalRials));
+  const received = receivedRials == null ? total : Math.max(0, Math.round(receivedRials));
+  return {
+    receivedRials: received,
+    recordedRials: Math.min(received, total),
+    changeRials: Math.max(0, received - total),
+    remainingRials: Math.max(0, total - received),
+  };
+}
+
+/** دکمه‌های سریع پول نقد: مبلغ دقیق + گردکردن رو به بالا به اسکناس‌های رایج (تومان). */
+export function quickCashAmounts(totalRials: number): number[] {
+  const total = Math.max(0, Math.round(totalRials));
+  if (!total) return [];
+  const notesToman = [50_000, 100_000, 500_000];
+  const out = [total];
+  for (const note of notesToman) {
+    const step = note * 10; // تومان ← ریال
+    const rounded = Math.ceil(total / step) * step;
+    // فقط مبلغ‌هایی که مشتری واقعاً با یک اسکناس اضافه می‌دهد (تا ۵۰۰ هزار تومان بیشتر)
+    if (rounded > total && rounded - total <= 5_000_000 && !out.includes(rounded)) out.push(rounded);
+  }
+  return out;
+}
+
+export interface HeldSaleLine { productId: number; qty: number }
+export interface HeldSale {
+  id: number;
+  label: string;
+  savedAt: string;
+  lines: HeldSaleLine[];
+  customerId: number;
+  discPct: number;
+  discAmt: number;
+  shipping: number;
+  method: string;
+  combined: boolean;
+  parts: Record<string, number>;
+}
+
+export const HELD_SALES_KEY = 'pazel.heldSales.v1';
+
+const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** خواندن فاکتورهای نگه‌داشته از ذخیرهٔ محلی؛ دادهٔ خراب یا ناقص بی‌صدا کنار می‌رود. */
+export function parseHeldSales(raw: string | null): HeldSale[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.flatMap((h: any) => {
+      const lines = (Array.isArray(h?.lines) ? h.lines : [])
+        .map((l: any) => ({ productId: Math.round(num(l?.productId)), qty: Math.round(num(l?.qty)) }))
+        .filter((l: HeldSaleLine) => l.productId > 0 && l.qty > 0);
+      if (!lines.length) return [];
+      return [{
+        id: Math.round(num(h.id)) || Date.now(),
+        label: String(h.label ?? '').trim() || 'فاکتور نگه‌داشته',
+        savedAt: String(h.savedAt ?? ''),
+        lines,
+        customerId: Math.round(num(h.customerId)),
+        discPct: num(h.discPct),
+        discAmt: Math.round(num(h.discAmt)),
+        shipping: Math.round(num(h.shipping)),
+        method: String(h.method ?? 'card_reader'),
+        combined: Boolean(h.combined),
+        parts: {
+          cash: Math.round(num(h.parts?.cash)),
+          card_reader: Math.round(num(h.parts?.card_reader)),
+          card_to_card: Math.round(num(h.parts?.card_to_card)),
+        },
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * تشخیص اسکنر بارکد از تایپ دستی: اسکنر حرف‌ها را خیلی سریع و پشت‌سرهم می‌فرستد
+ * و با Enter تمام می‌کند؛ تایپ انسان کندتر است و نباید دزدیده شود.
+ */
+export function isScannerSequence(timestamps: number[], minLength = 4, maxGapMs = 50): boolean {
+  if (timestamps.length < minLength) return false;
+  for (let i = 1; i < timestamps.length; i++) {
+    if (timestamps[i] - timestamps[i - 1] > maxGapMs) return false;
+  }
+  return true;
+}
+
+/** هشدار موجودی ردیف سبد: تمام‌شده یا بیشتر از موجودی. مجوز فروش نهایی با بک‌اند است. */
+export function stockWarning(qty: number, stockQty: number): 'out' | 'over' | null {
+  if (qty <= 0) return null;
+  if (stockQty <= 0) return 'out';
+  if (qty > stockQty) return 'over';
+  return null;
+}
