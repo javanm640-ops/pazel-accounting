@@ -718,29 +718,20 @@ export function ReportsPage({ s, intent }: { s: Store; intent?: { type: string; 
   };
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: '260px 1fr', alignItems: 'start', gap: 14 }}>
-      <Card title="گزارشات" icon="chart">
-        {asArray(saved).length > 0 && <div style={{ marginBottom: 12 }}>
-          <h4 style={{ margin: '4px 0 8px' }}>گزارش‌های من</h4>
-          {asArray(saved).map(x => <div key={x.name} className="row" style={{ justifyContent: 'space-between' }}>
-            <button className="btn ghost" onClick={() => {
-              setKey(x.reportKey); setParam(x.param ?? 0);
-              setRange({ key: x.rangeKey, from: x.from, to: x.to });
-            }}>{x.name}</button>
-            <button className="icon-btn" title="حذف گزارش ذخیره‌شده" onClick={() => void removeSaved(x.name)}>
-              <Icon name="trash" size={15} /></button>
-          </div>)}
-        </div>}
-        {REPORT_GROUPS.map(g => (
-          <div key={g.title} style={{ marginBottom: 10 }}>
-            <h4 style={{ margin: '8px 0 6px' }}><Icon name={g.icon} size={16} /> {g.title}</h4>
-            <div style={{ display: 'grid', gap: 3 }}>
-              {g.items.map(([k, l]) => (
-                <button key={k} className={`sub-item ${key === k ? 'active' : ''}`}
-                  onClick={() => openReport(k)}><span className="sub-dot" />{l}</button>))}
-            </div>
-          </div>))}
-      </Card>
+    <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
+      {asArray(saved).length > 0 && (
+        <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <strong>گزارش‌های من:</strong>
+          {asArray(saved).map(x => (
+            <span key={x.name} className="row" style={{ gap: 2 }}>
+              <button className="btn ghost" onClick={() => {
+                setKey(x.reportKey); setParam(x.param ?? 0);
+                setRange({ key: x.rangeKey, from: x.from, to: x.to });
+              }}>{x.name}</button>
+              <button className="icon-btn" title="حذف گزارش ذخیره‌شده" onClick={() => void removeSaved(x.name)}>
+                <Icon name="trash" size={15} /></button>
+            </span>))}
+        </div>)}
       <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
         {key === 'purchase-invoices' ? <PurchaseInvoicesPage s={s} /> : (
           <Card title={REPORT_TITLES[key] ?? 'گزارش'} icon="chart" action={<div className="row">
