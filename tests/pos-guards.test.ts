@@ -148,3 +148,24 @@ describe('چرخ‌دندهٔ تنظیمات صندوق', () => {
     expect(src).toContain('confirmBeforeSave');
   });
 });
+
+import { POS_SECTIONS } from '../src/shared/posUx';
+describe('نحوهٔ نمایش صندوق', () => {
+  it('everything is shown by default; hidden sections are remembered', () => {
+    const d = parsePosSettings(null);
+    expect(POS_SECTIONS.every(x => d.show[x.key])).toBe(true);
+    const c = parsePosSettings(JSON.stringify({ show: { shipping: false, discountPct: false, thumbs: false } }));
+    expect(c.show).toMatchObject({ shipping: false, discountPct: false, thumbs: false, customer: true });
+  });
+  it('the default payment method button can never be hidden', () => {
+    const c = parsePosSettings(JSON.stringify({ defaultMethod: 'cash', show: { method_cash: false, method_credit: false } }));
+    expect(c.show.method_cash).toBe(true);
+    expect(c.show.method_credit).toBe(false);
+  });
+  it('sale page hides sections by these settings', () => {
+    const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
+    for (const k of ['heldList', 'thumbs', 'clubMobile', 'customer', 'discountPct', 'discountAmt', 'shipping', 'holdBox', 'countLine', 'summaryLines', 'combined', 'shortcutsHelp'])
+      expect(src).toContain(`show('${k}')`);
+    expect(src).toContain('نحوهٔ نمایش');
+  });
+});

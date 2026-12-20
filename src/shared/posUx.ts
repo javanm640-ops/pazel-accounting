@@ -174,11 +174,35 @@ export interface PosSettings {
   printCopies: number;
   quickCashButtons: boolean;
   stockWarnings: boolean;
+  /** نحوهٔ نمایش: هر بخش صفحهٔ فروش که false باشد از صفحه برداشته می‌شود. */
+  show: Record<PosSectionKey, boolean>;
 }
+export type PosSectionKey = 'heldList' | 'thumbs' | 'clubMobile' | 'customer' | 'discountPct' | 'discountAmt' | 'shipping'
+  | 'holdBox' | 'countLine' | 'summaryLines' | 'combined' | 'shortcutsHelp'
+  | 'method_cash' | 'method_card_reader' | 'method_card_to_card' | 'method_credit';
+export const POS_SECTIONS: { key: PosSectionKey; label: string }[] = [
+  { key: 'thumbs', label: 'عکس کوچک کالا' },
+  { key: 'heldList', label: 'فهرست فاکتورهای نگه‌داشته' },
+  { key: 'holdBox', label: 'کادر و دکمهٔ نگه‌داشتن فاکتور' },
+  { key: 'clubMobile', label: 'شماره موبایل باشگاه مشتریان' },
+  { key: 'customer', label: 'انتخاب مشتری' },
+  { key: 'discountPct', label: 'تخفیف درصدی' },
+  { key: 'discountAmt', label: 'تخفیف مبلغی' },
+  { key: 'shipping', label: 'کرایه حمل' },
+  { key: 'countLine', label: 'خط تعداد اقلام' },
+  { key: 'summaryLines', label: 'خطوط جمع، تخفیف و کرایه' },
+  { key: 'method_card_reader', label: 'دکمهٔ کارتخوان' },
+  { key: 'method_cash', label: 'دکمهٔ نقدی' },
+  { key: 'method_card_to_card', label: 'دکمهٔ کارت‌به‌کارت' },
+  { key: 'method_credit', label: 'دکمهٔ نسیه' },
+  { key: 'combined', label: 'پرداخت ترکیبی' },
+  { key: 'shortcutsHelp', label: 'راهنمای میان‌برها' },
+];
+const ALL_SHOWN = Object.fromEntries(POS_SECTIONS.map(x => [x.key, true])) as Record<PosSectionKey, boolean>;
 export const POS_SETTINGS_KEY = 'pazel.posSettings.v1';
 export const DEFAULT_POS_SETTINGS: PosSettings = {
   defaultMethod: 'card_reader', submitKey: 'F2', confirmBeforeSave: true, autoPrint: true,
-  printCopies: 1, quickCashButtons: true, stockWarnings: true,
+  printCopies: 1, quickCashButtons: true, stockWarnings: true, show: { ...ALL_SHOWN },
 };
 /** خواندن تنظیمات؛ مقدار خراب یا ناشناخته به پیش‌فرض برمی‌گردد. */
 export function parsePosSettings(raw: string | null): PosSettings {
@@ -187,7 +211,7 @@ export function parsePosSettings(raw: string | null): PosSettings {
   if (!o || typeof o !== 'object') o = {};
   const d = DEFAULT_POS_SETTINGS;
   const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
-  return {
+  const out: PosSettings = {
     defaultMethod: ['card_reader', 'cash', 'card_to_card', 'credit'].includes(o.defaultMethod) ? o.defaultMethod : d.defaultMethod,
     submitKey: o.submitKey === 'F9' ? 'F9' : 'F2',
     confirmBeforeSave: bool(o.confirmBeforeSave, d.confirmBeforeSave),
@@ -195,5 +219,9 @@ export function parsePosSettings(raw: string | null): PosSettings {
     printCopies: Math.min(3, Math.max(1, Math.round(Number(o.printCopies) || 1))),
     quickCashButtons: bool(o.quickCashButtons, d.quickCashButtons),
     stockWarnings: bool(o.stockWarnings, d.stockWarnings),
+    show: Object.fromEntries(POS_SECTIONS.map(x => [x.key, bool(o.show?.[x.key], true)])) as Record<PosSectionKey, boolean>,
   };
+  // دکمهٔ روش پرداخت پیش‌فرض هیچ‌وقت پنهان نمی‌شود.
+  out.show[('method_' + out.defaultMethod) as PosSectionKey] = true;
+  return out;
 }

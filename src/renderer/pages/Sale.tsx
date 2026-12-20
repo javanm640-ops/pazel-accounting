@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { HELD_SALES_KEY, POS_SETTINGS_KEY, parsePosSettings, type PosSettings, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
+import { HELD_SALES_KEY, POS_SECTIONS, POS_SETTINGS_KEY, parsePosSettings, type PosSectionKey, type PosSettings, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
 import { localIsoDate } from '../../shared/jalali';
 
@@ -29,6 +29,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [showCfg, setShowCfg] = useState(false);
   useEffect(() => { localStorage.setItem(POS_SETTINGS_KEY, JSON.stringify(posCfg)); }, [posCfg]);
   const cfgRef = useRef(posCfg); cfgRef.current = posCfg;
+  const show = (k: PosSectionKey) => posCfg.show[k] !== false;
   const showCfgRef = useRef(showCfg); showCfgRef.current = showCfg;
   const [method, setMethod] = useState<string>(posCfg.defaultMethod);
   const [paid, setPaid] = useState<number | null>(null);
@@ -152,7 +153,10 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       }
       if (e.altKey && e.key.toLowerCase() === 'h') { e.preventDefault(); holdRef.current(); return; }
       if (e.altKey && ['1', '2', '3', '4'].includes(e.key)) {
-        e.preventDefault(); setCombined(false); setMethod(PAY[Number(e.key) - 1].key); return;
+        e.preventDefault();
+        const k = PAY[Number(e.key) - 1].key;
+        if (cfgRef.current.show[('method_' + k) as PosSectionKey] !== false) { setCombined(false); setMethod(k); }
+        return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
@@ -283,7 +287,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               <Icon name="settings" size={18} /></button></span>}>
           {scanMsg && <p style={{ marginBottom: 12 }}>
             <Badge kind={scanMsg.kind === 'ok' ? 'ok' : scanMsg.kind === 'warn' ? 'warn' : 'bad'}>{scanMsg.text}</Badge></p>}
-          {held.length > 0 && (
+          {show('heldList') && held.length > 0 && (
             <div style={{ marginBottom: 12, display: 'grid', gap: 6 }}>
               <strong>فاکتورهای نگه‌داشته ({faNum(held.length)})</strong>
               {held.map(h => (
@@ -305,7 +309,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <div style={{ marginBottom: 12, display: 'grid', gap: 6 }}>
               {matches.map(p => (
                 <button key={p.id} className="btn ghost" style={{ justifyContent: 'space-between' }} onClick={() => addProduct(p)}>
-                  <span className="product-cell"><ProductThumb product={p} size={38} />
+                  <span className="product-cell">{show('thumbs') && <ProductThumb product={p} size={38} />}
                   <span>{p.name} <span className="muted">(موجودی: {formatQty(p.stockQty, p.unit)})</span></span></span>
                   <strong>{faMoney(p.storePriceRials)}{p.unit === 'weight' ? ' / کیلو' : ''}</strong>
                 </button>))}
@@ -317,7 +321,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                 const p = byId(l.productId);
                 return <tr key={l.productId}>
                   <td>{faNum(i + 1)}</td>
-                  <td><div className="product-cell"><ProductThumb product={p} size={38} />
+                  <td><div className="product-cell">{show('thumbs') && <ProductThumb product={p} size={38} />}
                     <div>{p.name}<div className="muted">موجودی: {formatQty(p.stockQty, p.unit)}
                       {stockWarning(l.qty, p.stockQty) === 'out' && <> <Badge kind="bad">ناموجود</Badge></>}
                       {stockWarning(l.qty, p.stockQty) === 'over' && <> <Badge kind="warn">بیش از موجودی</Badge></>}
@@ -354,54 +358,55 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               })}</tbody>
             </table></div>)}
           <div className="row" style={{ marginTop: 14 }}>
-            <Field label="شماره موبایل مشتری (باشگاه مشتریان)">
+            {show('clubMobile') && <Field label="شماره موبایل مشتری (باشگاه مشتریان)">
               <input className="input num" inputMode="numeric" dir="ltr" placeholder="09xxxxxxxxx" value={clubMobile} maxLength={11}
                 onChange={e => { setClubMobile(cleanMobileInput(e.target.value)); setClubMsg(null); }}
                 onBlur={() => { if (clubMobile.trim()) void resolveClub(); }}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void resolveClub(); } }} />
-            </Field>
-            <Field label="مشتری">
+            </Field>}
+            {show('customer') && <Field label="مشتری">
               <select className="input" value={customerId} onChange={e => { setCustomerId(+e.target.value); setClubMobile(''); setClubMsg(null); }}>
                 <option value={0}>مشتری نقدی (بدون نام)</option>
                 {s.customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select></Field>
-            <Field label="تخفیف درصدی ٪">
+              </select></Field>}
+            {show('discountPct') && <Field label="تخفیف درصدی ٪">
               <input className="input num" inputMode="decimal" value={discPct || ''} placeholder="۰"
-                onChange={e => setDiscPct(cleanPct(parseNum(e.target.value)))} /></Field>
-            <Field label="تخفیف مبلغی (تومان)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>
-            <Field label="کرایه حمل (تومان)"><MoneyInput value={shipping} onChange={setShipping} /></Field>
+                onChange={e => setDiscPct(cleanPct(parseNum(e.target.value)))} /></Field>}
+            {show('discountAmt') && <Field label="تخفیف مبلغی (تومان)"><MoneyInput value={discAmt} onChange={setDiscAmt} /></Field>}
+            {show('shipping') && <Field label="کرایه حمل (تومان)"><MoneyInput value={shipping} onChange={setShipping} /></Field>}
           </div>
           {!clubMsg && mobileHint(clubMobile) && <p style={{ marginTop: 10 }}><Badge kind="warn">{mobileHint(clubMobile)}</Badge></p>}
           {clubMsg && <p style={{ marginTop: 10 }}>
             <Badge kind={clubMsg.kind === 'ok' ? 'ok' : 'bad'}>{clubMsg.text}</Badge></p>}
-          <div className="row" style={{ marginTop: 14, alignItems: 'end' }}>
+          {show('holdBox') && <div className="row" style={{ marginTop: 14, alignItems: 'end' }}>
             <Field label="نام فاکتور نگه‌داشته (اختیاری)">
               <input className="input" placeholder="مثلاً مشتری عسل" value={holdName}
                 onChange={e => setHoldName(e.target.value)} /></Field>
             <button className="btn ghost" disabled={!lines.length} onClick={holdCart}>
               نگه‌داشتن فاکتور <span className="kbd">Alt+H</span></button>
-          </div>
+          </div>}
         </Card>
       </div>
       <div>
         <Card title="پرداخت" icon="wallet">
-          <div className="summary-line"><span>تعداد</span><strong>{faNum(counts.items)} قلم
+          {show('countLine') && <div className="summary-line"><span>تعداد</span><strong>{faNum(counts.items)} قلم
             {counts.countQty > 0 && <> — {faNum(counts.countQty)} عدد</>}
-            {counts.weightGrams > 0 && <> — {formatQty(counts.weightGrams, 'weight')}</>}</strong></div>
+            {counts.weightGrams > 0 && <> — {formatQty(counts.weightGrams, 'weight')}</>}</strong></div>}
+          {show('summaryLines') && <>
           <div className="summary-line"><span>جمع اقلام</span><strong>{faMoney(gross)}</strong></div>
           <div className="summary-line"><span>تخفیف</span><strong>{faMoney(pctDisc + discAmt)}</strong></div>
-          <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(shipping)}</strong></div>
+          <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(shipping)}</strong></div></>}
           <div className="total-bar" style={{ margin: '14px 0' }}><span>مبلغ قابل پرداخت</span><span>{faMoney(total)}</span></div>
           <div className="pay-methods">
-            {PAY.map(m => (
+            {PAY.filter(m => show(('method_' + m.key) as PosSectionKey) || (!combined && method === m.key)).map(m => (
               <button key={m.key} className={`pay-method ${!combined && method === m.key ? 'active' : ''}`}
                 onClick={() => { setCombined(false); setMethod(m.key); }}>
                 <Icon name={m.icon} size={22} />{m.label}</button>))}
           </div>
-          <label className="row" style={{ marginTop: 12, alignItems: 'center', cursor: 'pointer' }}>
+          {(show('combined') || combined) && <label className="row" style={{ marginTop: 12, alignItems: 'center', cursor: 'pointer' }}>
             <input type="checkbox" checked={combined} onChange={e => setCombined(e.target.checked)} />
             پرداخت ترکیبی (نقد + کارتخوان + کارت‌به‌کارت)
-          </label>
+          </label>}
           {combined ? (
             <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
               {(['cash', 'card_reader', 'card_to_card'] as const).map(m => (
@@ -440,11 +445,11 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             onClick={() => askOrSubmit()}>
             <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و چاپ'} <span className="kbd">{posCfg.submitKey}</span>
           </button>
-          <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
+          {show('shortcutsHelp') && <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
             میان‌برها: <span className="kbd">{posCfg.submitKey}</span> ثبت و چاپ{posCfg.confirmBeforeSave ? ' (بار دوم تأیید)' : ''}، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
             <span className="kbd">Alt+1 تا 4</span> روش پرداخت، <span className="kbd">Alt+H</span> نگه‌داشتن فاکتور،
             <span className="kbd">Enter</span> تأیید، <span className="kbd">Esc</span> بازگشت، <span className="kbd">F11</span> ماشین‌حساب
-          </p>
+          </p>}
         </Card>
       </div>
       {showCfg && (
@@ -452,7 +457,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
           <div style={{ display: 'grid', gap: 12 }}>
             <Field label="روش پرداخت پیش‌فرض هر فاکتور تازه">
               <select className="input" value={posCfg.defaultMethod}
-                onChange={e => { const v = e.target.value as PosSettings['defaultMethod']; setPosCfg(c => ({ ...c, defaultMethod: v })); if (!lines.length) setMethod(v); }}>
+                onChange={e => { const v = e.target.value as PosSettings['defaultMethod']; setPosCfg(c => ({ ...c, defaultMethod: v, show: { ...c.show, [('method_' + v) as PosSectionKey]: true } })); if (!lines.length) setMethod(v); }}>
                 {PAY.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
               </select></Field>
             <Field label="کلید ثبت و چاپ">
@@ -476,6 +481,17 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
               <input type="checkbox" checked={posCfg.stockWarnings} onChange={e => setPosCfg(c => ({ ...c, stockWarnings: e.target.checked }))} />
               هشدار موجودی کم یا تمام‌شده</label>
+            <strong style={{ marginTop: 6 }}>نحوهٔ نمایش — هر چیزی را نمی‌خواهید، تیکش را بردارید</strong>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))', gap: 8 }}>
+              {POS_SECTIONS.map(x => {
+                const locked = x.key === ('method_' + posCfg.defaultMethod);
+                return <label key={x.key} className="row" style={{ alignItems: 'center', cursor: locked ? 'default' : 'pointer', opacity: locked ? .6 : 1 }}
+                  title={locked ? 'روش پرداخت پیش‌فرض پنهان نمی‌شود' : ''}>
+                  <input type="checkbox" checked={posCfg.show[x.key] !== false} disabled={locked}
+                    onChange={e => setPosCfg(c => ({ ...c, show: { ...c.show, [x.key]: e.target.checked } }))} />
+                  {x.label}</label>;
+              })}
+            </div>
             <p className="muted">این تنظیمات فقط روی همین کامپیوتر ذخیره می‌شود و روی حساب‌ها اثری ندارد.</p>
             <div className="row end">
               <button className="btn ghost" onClick={() => { setPosCfg(parsePosSettings(null)); }}>برگشت به پیش‌فرض</button>
