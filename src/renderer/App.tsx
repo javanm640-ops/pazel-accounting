@@ -24,6 +24,7 @@ import { NotesShortcut } from './pages/Notes';
 import { CalculatorWindow } from './Calculator';
 import { localIsoDate } from '../shared/jalali';
 import { cleanIpcError } from '../shared/posUx';
+import { fixLinkFor, type FixLink } from '../shared/fixLinks';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -145,7 +146,8 @@ export default function App() {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
+  const goIntentRef = useRef<(pg: string, intent?: string) => void>(() => {});
+  const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string; fix?: FixLink | null }[]>([]);
   const [lastDoc, setLastDoc] = useState<any>(null);
   const [showPrint, setShowPrint] = useState(false);
   const [globalSearch, setGlobalSearch] = useState(false);
@@ -173,8 +175,10 @@ export default function App() {
     // پیشوند فنی Electron («Error invoking remote method …: Error:») به کاربر نشان داده نمی‌شود.
     const msg = cleanIpcError(raw);
     const id = ++toastId.current;
-    setToasts(t => [...t, { id, msg, kind }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4200);
+    // خطایی که یعنی «اول فلان را بسازید/تنظیم کنید» دکمهٔ رفتن به همان صفحه را دارد و بیشتر می‌ماند.
+    const fix = kind === 'err' ? fixLinkFor(msg) : null;
+    setToasts(t => [...t, { id, msg, kind, fix }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), fix ? 9000 : 4200);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -294,6 +298,7 @@ export default function App() {
     setPage(pg);
     if (intentType) setIntent({ type: intentType, nonce: Date.now() });
   }, []);
+  goIntentRef.current = goIntent;
   const store: Store | null = data ? { ...data, currentUser: auth?.currentUser ?? null, auth, refreshAuth: async () => setAuth(await api().authStatus()), logout: doLogout, refresh, toast, act, go: setPage, goIntent,
     showConfirm: (docId: number) => setConfirmDocId(docId) } : null;
   const notifCount = (data?.alerts?.length ?? 0) + (data?.lowStock?.length ?? 0);
@@ -557,6 +562,9 @@ export default function App() {
         {toasts.map(t => (
           <div key={t.id} className={`toast ${t.kind}`}>
             <Icon name={t.kind === 'ok' ? 'check' : 'alert'} size={18} />{t.msg}
+            {t.fix && <button className="toast-fix" onClick={() => {
+              const f = t.fix as FixLink; setToasts(x => x.filter(y => y.id !== t.id)); goIntentRef.current(f.page, f.intent);
+            }}>برو درستش کن: {t.fix.label}</button>}
           </div>))}
       </div>
     </div>
