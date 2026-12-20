@@ -122,7 +122,7 @@ describe('تراز و موجودی زیر ۱۲۰۰ عملیات تصادفی (۳
         s.createProduct({ category: 'عمومی', name: 'ج', unit: 'weight', storePriceRials: 9900000, sitePriceRials: 10500000 }),
       ];
       const sales: number[] = [], buys: number[] = [];
-      let failures = 0;
+      let failures = 0; let expectedRejects = 0;
       const check = () => {
         const t = s.journalTotals();
         expect(t.debit).toBe(t.credit);
@@ -167,16 +167,23 @@ describe('تراز و موجودی زیر ۱۲۰۰ عملیات تصادفی (۳
           } else {
             const pool = r() < 0.5 ? sales : buys;
             if (!pool.length) continue;
-            s.reverseDocument(pick(pool), 'آزمون');
+            const rid = pick(pool);
+            s.reverseDocument(rid, 'آزمون');
+            // فاکتور برگشت‌خورده دیگر مرجوعی/برگشت نمی‌پذیرد (۲۹ آذر ۱۴۰۵)؛ از استخر کنار می‌رود.
+            pool.splice(pool.indexOf(rid), 1);
           }
         } catch (e) {
-          if (process.env.GUARD_DEBUG) console.log('reject', String((e as Error).message).slice(0, 80));
-          failures++; // عملیات ردشده (مثلاً برگشت بیش از مقدار یا کسری موجودی) نباید هیچ اثر نیمه‌کاره بگذارد
+          // ردِ درستِ برگشت کامل فاکتوری که مرجوعی فعال دارد (۲۹ آذر ۱۴۰۵) شکست تست نیست؛ اثر نداشتنش را check() می‌سنجد.
+          if (/مرجوعی ثبت‌شده دارد/.test(String((e as Error).message))) expectedRejects++;
+          else {
+            if (process.env.GUARD_DEBUG) console.log('reject', String((e as Error).message).slice(0, 80));
+            failures++;
+          } // عملیات ردشده (مثلاً برگشت بیش از مقدار یا کسری موجودی) نباید هیچ اثر نیمه‌کاره بگذارد
         }
         if (i % 25 === 0) check();
       }
       check();
-      if (process.env.GUARD_DEBUG) console.log({ seed, sales: sales.length, buys: buys.length, failures });
+      if (process.env.GUARD_DEBUG) console.log({ seed, sales: sales.length, buys: buys.length, failures, expectedRejects });
       expect(failures).toBeLessThan(60); // بیشتر عملیات باید واقعاً ثبت شوند تا تست معنی داشته باشد
     });
   }

@@ -75,8 +75,15 @@ export function IntegrityMixin(Base: typeof ServiceCore): any {
               'سند ابطال‌شده ولی اثرش در دفتر صفر نشده است' problem FROM documents
             WHERE status IN ('void','reversed') AND doc_type NOT LIKE '%\_reversal' ESCAPE '\\' LIMIT 200`)
             .filter((d: any) => this.voidedEffectUncancelled(d.documentId));
+          // فاکتوری که با مرجوعی فعال کامل برگشت خورده، یا مرجوعیِ فعال روی فاکتور برگشت‌خورده: کالا و پول مرجوعی دو بار برگشته.
+          const doubleReturn = this.all(`SELECT o.id documentId, o.doc_type docType, o.date_iso dateIso, r.id returnDocumentId,
+              'فاکتور برگشت‌خورده‌ای که مرجوعی فعال دارد؛ کالا و پول مرجوعی دو بار برگشته است' problem
+            FROM documents o JOIN documents r ON r.reversal_of=o.id
+              AND r.doc_type = CASE o.doc_type WHEN 'sale' THEN 'sales_return' WHEN 'purchase' THEN 'purchase_return' END
+            WHERE o.doc_type IN ('sale','purchase') AND o.status IN ('reversed','void')
+              AND r.status NOT IN ('reversed','void','draft') LIMIT 100`);
           const seen = new Set(uncancelled.map((d: any) => d.documentId));
-          add('documents', 'سند و ردیف دفتر', [...noJournal, ...uncancelled,
+          add('documents', 'سند و ردیف دفتر', [...noJournal, ...uncancelled, ...doubleReturn,
             ...draftJournal.filter((d: any) => !seen.has(d.documentId)),
             ...reversed.filter((d: any) => !seen.has(d.documentId))], 'error', 'هر سند ثبت‌شده ردیف دفتر دارد و یادداشت‌ها ندارند', n => `${n} سند با وضعیت ناسازگار`);
         });

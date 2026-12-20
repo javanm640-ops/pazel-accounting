@@ -10,7 +10,7 @@ import { backupInfo, ensureDailyBackup, eventBackup } from '../dataSafety';
 import { ACTION_FA, MODULE_FA, PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_FA, SENSITIVE_PERMISSIONS, hasPerm, legacyRoleKey, permKey, type GuardedAction, type PermissionAction, type PermissionModule, type Role, type SensitivePermission } from '../../shared/auth';
 import { dueAlarms, overdueCount, snoozeUntilMs, sortNotes } from '../../shared/reminders';
 import { backoffMs, catalogUnitKind, isSecretSetting, maskApiKey, normalizeBaseUrl, normalizeCatalogName, sellableQty, siteStockToLocalQty, tomanToRials, SYNC_STATE_FA, type CatalogImportResult, type SyncState } from '../../shared/siteSync';
-import { ensureFiscalYear, jalaliYearOf } from '../fiscal';
+import { FISCAL_CLOSING_KEY, ensureFiscalYear, jalaliYearOf } from '../fiscal';
 import { isEncryptedSecret, openSecret, sealSecret, type SecretCodec } from '../secretStore';
 import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements } from '../../shared/siteSection';
 
@@ -24,6 +24,9 @@ export type SyncFetch = (url: string, init?: any) => Promise<SyncFetchResponse>;
 export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) => Promise<void>; baseDelayMs?: number; maxAttempts?: number; auto?: boolean; imageDir?: string; imageFetchFn?: SyncFetch; }
 
 export interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; description?: string | null; }
+/** تنظیم‌هایی که فقط خود برنامه می‌نویسد: کلید عبور موقت قفل سال مالی هنگام بستن سال، نسخهٔ ساختار دیتابیس
+ * و خلاصهٔ چکاپ بعد از بازیابی. نوشتن آن‌ها از رابط می‌تواند قفل سال/ماه را دور بزند. */
+export const INTERNAL_SETTING_KEYS = new Set([FISCAL_CLOSING_KEY, 'schema_revision', 'integrity_after_restore']);
 export const today = () => new Date().toISOString().slice(0, 10);
 
 /** تخصیص متناسب با باقیماندهٔ بزرگ‌ترین؛ جمع دقیقاً total می‌شود. */
@@ -196,9 +199,12 @@ export class ServiceCore {
     if (isSecretSetting(key)) return fallback; // کلید API هرگز به رابط داده نمی‌شود
     return this.rawSetting(key, fallback);
   }
-  setSetting(key: string, value: string, userId?: number): void {
+  /** تغییر تنظیم از رابط. کاربر لاگ همیشه کاربر جاری است (از رابط قابل تعیین نیست)
+   * و کلیدهای داخلی که قفل دفتر یا وضعیت سیستم را کنترل می‌کنند از این مسیر عوض نمی‌شوند. */
+  setSetting(key: string, value: string): void {
+    if (INTERNAL_SETTING_KEYS.has(String(key))) throw new Error('این تنظیم داخلی برنامه است و از این مسیر قابل تغییر نیست');
     if (!['ui_theme', 'purchase_sound'].includes(key)) this.requireManager('change_settings');
-    userId = userId ?? this.actor();
+    const userId = this.actor();
     const old = isSecretSetting(key) ? this.syncApiKey() : this.rawSetting(key);
     if (isSecretSetting(key)) this.storeSyncApiKey(value); else this.writeSetting(key, value);
     // مقدار محرمانه در لاگ تغییرات هم نوشته نمی‌شود.

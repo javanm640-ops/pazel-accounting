@@ -303,6 +303,9 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       if (!orig) throw new Error('original document not found');
       const expected = kind === 'sales_return' ? 'sale' : 'purchase';
       if (orig.doc_type !== expected) throw new Error(`return must reference a ${expected} document`);
+      // فاکتور برگشت‌خورده یا باطل اثری ندارد؛ مرجوعی روی آن کالا و پول را دو بار برمی‌گرداند.
+      if (!['posted', 'permanent'].includes(orig.status))
+        throw new Error('روی فاکتور برگشت‌خورده یا باطل‌شده مرجوعی ثبت نمی‌شود');
       if (!input.lines.length) throw new Error('return needs at least one line');
       let total = 0; let costTotal = 0; let defectiveCost = 0;
       const rows = input.lines.map(l => {
@@ -384,6 +387,13 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       this.queueStockSync(this.all('SELECT DISTINCT product_id FROM document_lines WHERE document_id=?', orig.id).map((r: any) => r.product_id), docId);
       return docId;
   }
+  /** تعداد سندهای مرجوعیِ هنوز فعال (برگشت‌نخورده و باطل‌نشده) روی یک فاکتور خرید یا فروش. */
+  activeReturnCount(orig: { id: number; doc_type: string }): number {
+    const kind = orig.doc_type === 'sale' ? 'sales_return' : orig.doc_type === 'purchase' ? 'purchase_return' : null;
+    if (!kind) return 0;
+    return Number(this.one(`SELECT COUNT(*) c FROM documents WHERE doc_type=? AND reversal_of=?
+      AND status NOT IN ('reversed','void','draft')`, kind, orig.id).c);
+  }
   reverseDocument(documentId: number, reason?: string, dateIso?: string): number {
     const origDoc = this.one('SELECT doc_type FROM documents WHERE id=?', documentId);
     if (origDoc) this.requirePerm(this.docModule(origDoc.doc_type), 'reverse');
@@ -396,6 +406,9 @@ export function DocumentsMixin(Base: typeof ServiceCore): any {
       if (orig.status === 'permanent') throw new Error('سند دائم برگشت نمی‌خورد؛ اصلاح فقط با سند دستی تازه در دورهٔ باز');
       if (orig.status === 'draft' || orig.status === 'void') throw new Error('پیش‌نویس یا سند باطل برگشت نمی‌خورد');
       if (String(orig.doc_type).endsWith('_reversal')) throw new Error('a reversal cannot be reversed');
+      // فاکتوری که مرجوعی فعال دارد کامل برگشت نمی‌خورد؛ وگرنه کالا و پول مرجوعی دو بار برمی‌گردد.
+      if (this.activeReturnCount(orig) > 0)
+        throw new Error('این فاکتور مرجوعی ثبت‌شده دارد و کامل برگشت نمی‌خورد؛ اول سند مرجوعی را برگشت بزنید، یا باقی‌مانده را با سند مرجوعی برگردانید');
       const docId = this.createReversalDocument(orig, date, reason);
       this.db.prepare("UPDATE documents SET status='reversed', void_reason=?, voided_at=datetime('now'), voided_by=? WHERE id=?")
         .run(reason?.trim() || null, this.actor(), orig.id);
