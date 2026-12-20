@@ -759,3 +759,11 @@ html[data-theme="dark"] .remind-cal-day{background:rgba(255,255,255,.06)}
   .content{overflow:visible}
   .card{break-inside:auto}
 }
+
+/* چاپ مستقیم فیش فروش: فقط خود فیش چاپ می‌شود (v0.43.12) */
+.print-receipt-only{display:none}
+@media print{
+  body.printing-receipt .shell,body.printing-receipt .toasts,body.printing-receipt .modal-back{display:none!important}
+  body.printing-receipt .print-receipt-only{display:block!important}
+  body.printing-receipt .print-receipt-only .receipt{margin:0;box-shadow:none;border:0}
+}

@@ -399,7 +399,7 @@ export function SettingsPage({ s, version, updateState, section }: { s: Store; v
         <div className="summary-line"><span>چاپ فیش و لیبل</span><strong>پیش‌نمایش؛ قالب نهایی بعد از مشخص شدن چاپگر</strong></div>
         <div className="summary-line"><span>بکاپ رمزشده</span><strong>فعال — از صفحهٔ «پشتیبان رمزشده»</strong></div>
         <p className="muted" style={{ marginTop: 12 }}>
-          میان‌برها: <span className="kbd">F2</span> فروش، <span className="kbd">F9</span> ثبت فاکتور،
+          میان‌برها: <span className="kbd">F2</span> فروش و در صفحهٔ فروش ثبت و چاپ،
           {' '}<span className="kbd">Ctrl+K</span> جست‌وجوی سراسری، <span className="kbd">Esc</span> بستن پنجره‌ها.</p>
       </Card>}
       {show('update') && <Card title="بررسی به‌روزرسانی" icon="refresh">

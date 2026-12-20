@@ -96,3 +96,32 @@ describe('صفحهٔ صندوق', () => {
     expect(src).not.toContain('findOrCreateClubCustomer');
   });
 });
+
+import { cartCounts, cleanIpcError, needsBankAccount } from '../src/shared/posUx';
+describe('صندوق: F2 ثبت و چاپ، تعداد اقلام، پیام حساب بانکی', () => {
+  it('technical IPC prefix is removed from error messages', () => {
+    expect(cleanIpcError("Error invoking remote method 'api:postSale': Error: اول حساب بانکی خودتان را بسازید")).toBe('اول حساب بانکی خودتان را بسازید');
+    expect(cleanIpcError('پیام ساده')).toBe('پیام ساده');
+  });
+  it('card payments need a bank account; cash does not', () => {
+    expect(needsBankAccount('card_reader', false, {})).toBe(true);
+    expect(needsBankAccount('cash', false, {})).toBe(false);
+    expect(needsBankAccount('cash', true, { cash: 1000, card_reader: 0, card_to_card: 0 })).toBe(false);
+    expect(needsBankAccount('cash', true, { cash: 1000, card_reader: 500 })).toBe(true);
+  });
+  it('cart counts items, pieces and grams', () => {
+    expect(cartCounts([{ qty: 3, unit: 'count' }, { qty: 2, unit: 'count' }, { qty: 1500, unit: 'weight' }]))
+      .toEqual({ items: 3, countQty: 5, weightGrams: 1500 });
+  });
+  it('sale page: F2 opens confirm then posts and prints; card reader is default; count line; bank account warning', () => {
+    const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
+    expect(src).toContain("e.key === 'F2'");
+    expect(src).toContain('printReceipt');
+    expect(src).toContain("useState<string>('card_reader')");
+    expect(src).toContain('قلم');
+    expect(src).toContain('ساخت حساب بانکی');
+    const main = fs.readFileSync('src/main/main.ts', 'utf8');
+    expect(main).toContain("'receipt:print'");
+    expect(main).toContain('silent: true');
+  });
+});

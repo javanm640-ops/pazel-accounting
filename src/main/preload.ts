@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('updater', {
 
 contextBridge.exposeInMainWorld('fileApi', {
   exportPdf: (title: string) => ipcRenderer.invoke('pdf:export', title),
+  printReceipt: () => ipcRenderer.invoke('receipt:print'),
   saveBackup: (dataBase64: string) => ipcRenderer.invoke('backup:save', dataBase64),
   openBackup: () => ipcRenderer.invoke('backup:open'),
   relaunch: () => ipcRenderer.invoke('app:relaunch'),

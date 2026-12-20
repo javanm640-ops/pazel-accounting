@@ -146,3 +146,21 @@ export function mobileHint(m: string): string | null {
 }
 /** تخفیف درصدی: بین ۰ تا ۱۰۰ و حداکثر دو رقم اعشار، تا صفحه و برنامه دقیقاً یکی حساب کنند. */
 export const cleanPct = (v: number) => Math.min(100, Math.max(0, Math.round((Number.isFinite(v) ? v : 0) * 100) / 100));
+
+/** پیام خطای IPC را تمیز می‌کند: «Error invoking remote method 'api:x': Error: متن» ← «متن». */
+export function cleanIpcError(msg: string): string {
+  return String(msg ?? '').replace(/^Error invoking remote method '[^']*':\s*/i, '').replace(/^(Error:\s*)+/i, '').trim();
+}
+/** روش‌هایی که پولشان به حساب بانکی می‌رود (کارتخوان و کارت‌به‌کارت). */
+export function needsBankAccount(method: string, combined: boolean, parts: Record<string, number>): boolean {
+  if (combined) return (parts.card_reader ?? 0) > 0 || (parts.card_to_card ?? 0) > 0;
+  return method === 'card_reader' || method === 'card_to_card';
+}
+/** جمع تعداد سبد: چند قلم، چند عدد و چند گرم (کالای وزنی). */
+export function cartCounts(lines: { qty: number; unit: 'count' | 'weight' }[]) {
+  return {
+    items: lines.length,
+    countQty: lines.filter(l => l.unit === 'count').reduce((a, l) => a + l.qty, 0),
+    weightGrams: lines.filter(l => l.unit === 'weight').reduce((a, l) => a + l.qty, 0),
+  };
+}

@@ -109,6 +109,7 @@ declare global {
   interface Window {
     fileApi?: {
       exportPdf: (title: string) => Promise<string | null>;
+      printReceipt?: () => Promise<{ ok: boolean; reason?: string }>;
       saveBackup: (dataBase64: string) => Promise<string | null>;
       openBackup: () => Promise<{ path: string; data: string } | null>;
       relaunch: () => Promise<void>;

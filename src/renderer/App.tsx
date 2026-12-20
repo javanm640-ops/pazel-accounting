@@ -23,6 +23,7 @@ import { UpdateBanner, useUpdateState } from './UpdatePanel';
 import { NotesShortcut } from './pages/Notes';
 import { CalculatorWindow } from './Calculator';
 import { localIsoDate } from '../shared/jalali';
+import { cleanIpcError } from '../shared/posUx';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -168,7 +169,9 @@ export default function App() {
   const toastId = useRef(0);
   const updateState = useUpdateState();
 
-  const toast = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
+  const toast = useCallback((raw: string, kind: 'ok' | 'err' = 'ok') => {
+    // پیشوند فنی Electron («Error invoking remote method …: Error:») به کاربر نشان داده نمی‌شود.
+    const msg = cleanIpcError(raw);
     const id = ++toastId.current;
     setToasts(t => [...t, { id, msg, kind }]);
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4200);
@@ -273,12 +276,12 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const fkeys: Record<string, string> = { F2: 'sale', F3: 'purchase', F4: 'new-product', F5: 'new-customer', F6: 'receipt', F7: 'payment', F8: 'cheques', F10: 'reports', F12: 'update' };
-      if (e.key === 'F2' && page === 'purchase') { /* در فاکتور خرید F2 یعنی فوکوس جستجوی کالا */ }
+      if (e.key === 'F2' && (page === 'purchase' || page === 'sale')) { /* خرید: فوکوس جستجو؛ فروش: ثبت و چاپ (خود صفحه) */ }
       else if (fkeys[e.key]) { e.preventDefault(); quick(fkeys[e.key]); }
       else if (e.key === 'F9') {
+        // از v0.43.12 ثبت و چاپ فروش با F2 است؛ F9 فقط به صفحهٔ فروش می‌برد.
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
-        else document.querySelector<HTMLButtonElement>('.btn.primary.big')?.click();
       } else if (e.key === 'F11') { e.preventDefault(); setCalcOpen(o => !o); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setGlobalSearch(true); }
       else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); }
@@ -523,7 +526,7 @@ export default function App() {
                 <li><span className="kbd">F6</span> دریافت</li>
                 <li><span className="kbd">F7</span> پرداخت</li>
                 <li><span className="kbd">F8</span> چک‌ها</li>
-                <li><span className="kbd">F9</span> ثبت فروش</li>
+                <li><span className="kbd">F2</span> فروش؛ در صفحهٔ فروش: ثبت و چاپ (دو بار F2)</li>
                 <li><span className="kbd">F10</span> گزارش‌ها</li>
                 <li><span className="kbd">F11</span> ماشین‌حساب</li>
                 <li><span className="kbd">Ctrl+K</span> جست‌وجوی سراسری</li>

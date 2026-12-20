@@ -74,6 +74,11 @@ function registerIpc(): void {
     fs.writeFileSync(res.filePath, pdf);
     return res.filePath;
   });
+  // چاپ مستقیم فیش فروش روی چاپگر پیش‌فرض ویندوز (بدون پنجرهٔ چاپ).
+  ipcMain.handle('receipt:print', (e) => new Promise<{ ok: boolean; reason?: string }>(resolve => {
+    e.sender.print({ silent: true, printBackground: true, margins: { marginType: 'none' } },
+      (ok, reason) => resolve(ok ? { ok: true } : { ok: false, reason: String(reason || 'چاپگر پیدا نشد') }));
+  }));
   // فایل پشتیبان رمزشده: ذخیره و خواندن با دیالوگ سیستم‌عامل.
   ipcMain.handle('backup:save', async (e, dataBase64: string) => {
     const win = BrowserWindow.fromWebContents(e.sender);

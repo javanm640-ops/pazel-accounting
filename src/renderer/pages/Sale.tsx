@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { HELD_SALES_KEY, cashChange, cleanMobileInput, cleanPct, mobileHint, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
+import { HELD_SALES_KEY, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
 import { localIsoDate } from '../../shared/jalali';
 
@@ -33,6 +33,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [requestId, setRequestId] = useState(() => newRequestId());
+  const [printDoc, setPrintDoc] = useState<any>(null);
   const [cashReceived, setCashReceived] = useState<number | null>(null);
   const [held, setHeld] = useState<HeldSale[]>(() => parseHeldSales(localStorage.getItem(HELD_SALES_KEY)));
   const [holdName, setHoldName] = useState('');
@@ -53,8 +54,12 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const paidAmount = combined ? parts.cash + parts.card_reader + parts.card_to_card
     : method === 'credit' ? 0 : method === 'cash' ? cash.recordedRials : (paid ?? total);
   const credit = total - paidAmount;
-  const canSubmit = lines.length > 0 && credit >= 0 && !(credit > 0 && !customerId && !clubMobile.trim()) && !mobileHint(clubMobile);
+  const canSubmitBase = lines.length > 0 && credit >= 0 && !(credit > 0 && !customerId && !clubMobile.trim()) && !mobileHint(clubMobile);
+  const hasBank = s.banks.some(b => b.kind === 'bank' && (b as any).active !== 0);
+  const bankMissing = needsBankAccount(method, combined, parts) && !hasBank;
+  const canSubmit = canSubmitBase && !bankMissing;
   const canSubmitRef = useRef(canSubmit); canSubmitRef.current = canSubmit;
+  const counts = cartCounts(lines.map(l => ({ qty: l.qty, unit: byId(l.productId).unit })));
   const payLabel = combined ? 'ترکیبی' : (PAY.find(m => m.key === method)?.label ?? method);
   const stockWarnLines = lines.flatMap(l => {
     const p = byId(l.productId); const w = stockWarning(l.qty, p.stockQty);
@@ -124,7 +129,14 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   // اسکن از هر جای صفحه: توالی خیلی سریعِ حرف‌ها + Enter یعنی اسکنر، نه تایپ دستی.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (submittingRef.current) { if (e.key === 'Enter') e.preventDefault(); return; }
+      if (submittingRef.current) { if (e.key === 'Enter' || e.key === 'F2') e.preventDefault(); return; }
+      // F2 اول: پیام تأیید؛ F2 دوم (یا Enter): ثبت، چاپ و تمام.
+      if (e.key === 'F2') {
+        e.preventDefault();
+        if (confirm) { setConfirm(false); void submitRef.current(); }
+        else if (linesRef.current.length && canSubmitRef.current) setConfirm(true);
+        return;
+      }
       if (confirm) {
         if (e.key === 'Enter') { e.preventDefault(); setConfirm(false); void submitRef.current(); }
         if (e.key === 'Escape') setConfirm(false);
@@ -223,13 +235,32 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
     }), 'فاکتور فروش ثبت شد');
     if (id) {
       if (club) void s.refresh();
-      onDoc(await api().getDocument(id));
+      const doc = await api().getDocument(id);
       resetCart(); // مشتری و روش پرداخت نفر بعدی از صفر است
+      await printReceipt(doc);
+    }
+  }
+
+  /** چاپ مستقیم فیش روی چاپگر پیش‌فرض؛ اگر چاپ نشد، فاکتور ثبت‌شده باز می‌شود تا از آنجا PDF/چاپ بگیرند. */
+  async function printReceipt(doc: any) {
+    const fa = (window as any).fileApi;
+    if (!fa?.printReceipt) { onDoc(doc); return; }
+    setPrintDoc(doc);
+    await new Promise(r => setTimeout(r, 120)); // فیش رندر شود
+    document.body.classList.add('printing-receipt');
+    try {
+      const r = await fa.printReceipt();
+      if (!r?.ok) { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); onDoc(doc); }
+    } finally {
+      document.body.classList.remove('printing-receipt');
+      setPrintDoc(null);
+      searchRef.current?.focus();
     }
   }
 
   return (
     <div className="grid sale">
+      {printDoc && <div className="print-receipt-only"><ReceiptPreview doc={printDoc} products={[]} hideNote /></div>}
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
           action={<span className="chip">{toShamsi(localIsoDate())}</span>}>
@@ -337,6 +368,9 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       </div>
       <div>
         <Card title="پرداخت" icon="wallet">
+          <div className="summary-line"><span>تعداد</span><strong>{faNum(counts.items)} قلم
+            {counts.countQty > 0 && <> — {faNum(counts.countQty)} عدد</>}
+            {counts.weightGrams > 0 && <> — {formatQty(counts.weightGrams, 'weight')}</>}</strong></div>
           <div className="summary-line"><span>جمع اقلام</span><strong>{faMoney(gross)}</strong></div>
           <div className="summary-line"><span>تخفیف</span><strong>{faMoney(pctDisc + discAmt)}</strong></div>
           <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(shipping)}</strong></div>
@@ -383,12 +417,14 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             <p style={{ marginTop: 12 }}><Badge kind="warn">
               هشدار موجودی: {stockWarnLines.map(({ p, w }) => w === 'out' ? `«${p.name}» ناموجود است` : `«${p.name}» بیش از موجودی است`).join('؛ ')}
             </Badge></p>)}
+          {bankMissing && <p style={{ marginTop: 12 }}><Badge kind="bad">برای کارتخوان و کارت‌به‌کارت اول حساب بانکی فروشگاه را بسازید.</Badge>{' '}
+            <button className="btn ghost" onClick={() => s.goIntent?.('cheques', 'banks')}>ساخت حساب بانکی</button></p>}
           <button className="btn primary big" style={{ marginTop: 16 }} disabled={!canSubmit || submitting}
             onClick={() => setConfirm(true)}>
-            <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و پرداخت'} <span className="kbd">F9</span>
+            <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و چاپ'} <span className="kbd">F2</span>
           </button>
           <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
-            میان‌برها: <span className="kbd">F9</span> ثبت، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
+            میان‌برها: <span className="kbd">F2</span> ثبت و چاپ (بار دوم تأیید)، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
             <span className="kbd">Alt+1 تا 4</span> روش پرداخت، <span className="kbd">Alt+H</span> نگه‌داشتن فاکتور،
             <span className="kbd">Enter</span> تأیید، <span className="kbd">Esc</span> بازگشت، <span className="kbd">F11</span> ماشین‌حساب
           </p>
@@ -397,13 +433,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       {deleteHeld && <Confirm text={`فاکتور نگه‌داشتهٔ «${deleteHeld.label}» حذف شود؟ این فاکتور هنوز ثبت نشده و اثری روی موجودی و حساب ندارد.`}
         onClose={() => setDeleteHeld(null)}
         onYes={() => setHeld(list => list.filter(x => x.id !== deleteHeld.id))} />}
-      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} با پرداخت «${payLabel}»${credit > 0 ? ` (نسیه ${faMoney(credit)})` : ''} ثبت شود؟ سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
+      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} با پرداخت «${payLabel}»${credit > 0 ? ` (نسیه ${faMoney(credit)})` : ''} ثبت و چاپ شود؟ (F2 یا Enter = تأیید، Esc = انصراف) سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
         onClose={() => setConfirm(false)} onYes={() => void submit()} />}
     </div>
   );
 }
 
-export function ReceiptPreview({ doc, products }: { doc: any; products: Product[] }) {
+export function ReceiptPreview({ doc, products, hideNote }: { doc: any; products: Product[]; hideNote?: boolean }) {
   return (
     <div>
       <div className="receipt">
@@ -429,7 +465,7 @@ export function ReceiptPreview({ doc, products }: { doc: any; products: Product[
             <span key={i} style={{ width: 2 + (Number(d) % 3) * 2 }} />)}</div>
           <div>{faMoney(products[0].storePriceRials)}</div>
         </div>)}
-      <p className="muted" style={{ textAlign: 'center' }}>پیش‌نمایش چاپ است؛ قالب نهایی پس از مشخص شدن مدل چاپگر و اندازهٔ لیبل تنظیم می‌شود.</p>
+      {!hideNote && <p className="muted" style={{ textAlign: 'center' }}>پیش‌نمایش چاپ است؛ قالب نهایی پس از مشخص شدن مدل چاپگر و اندازهٔ لیبل تنظیم می‌شود.</p>}
     </div>
   );
 }
