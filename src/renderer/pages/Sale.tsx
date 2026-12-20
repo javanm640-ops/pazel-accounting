@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, faMoney, faNum, parseNum, type Product, type Store } from '../api';
 import { Badge, Card, Confirm, Empty, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
 import { formatQty, lineAmountRials, toShamsi } from '../../shared/format';
-import { HELD_SALES_KEY, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
+import { HELD_SALES_KEY, POS_SETTINGS_KEY, parsePosSettings, type PosSettings, cartCounts, cashChange, cleanMobileInput, cleanPct, mobileHint, needsBankAccount, isScannerSequence, normalizeIranMobile, parseHeldSales, quickCashAmounts, stepQty, stockWarning, type HeldSale } from '../../shared/posUx';
 import { beep } from './PurchaseParts';
 import { localIsoDate } from '../../shared/jalali';
 
@@ -24,7 +24,13 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   const [discPct, setDiscPct] = useState(0);
   const [discAmt, setDiscAmt] = useState(0);
   const [shipping, setShipping] = useState(0);
-  const [method, setMethod] = useState<string>('card_reader');
+  // تنظیمات صندوق (چرخ‌دنده): روی همین کامپیوتر می‌ماند.
+  const [posCfg, setPosCfg] = useState<PosSettings>(() => parsePosSettings(localStorage.getItem(POS_SETTINGS_KEY)));
+  const [showCfg, setShowCfg] = useState(false);
+  useEffect(() => { localStorage.setItem(POS_SETTINGS_KEY, JSON.stringify(posCfg)); }, [posCfg]);
+  const cfgRef = useRef(posCfg); cfgRef.current = posCfg;
+  const showCfgRef = useRef(showCfg); showCfgRef.current = showCfg;
+  const [method, setMethod] = useState<string>(posCfg.defaultMethod);
   const [paid, setPaid] = useState<number | null>(null);
   const [combined, setCombined] = useState(false);
   const [parts, setParts] = useState<Record<string, number>>({ cash: 0, card_reader: 0, card_to_card: 0 });
@@ -88,7 +94,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   }
   function resetCart() {
     setLines([]); setCustomerId(0); setClubMobile(''); setClubMsg(null); setDiscPct(0); setDiscAmt(0); setShipping(0);
-    setPaid(null); setCashReceived(null); setMethod('card_reader'); setCombined(false);
+    setPaid(null); setCashReceived(null); setMethod(cfgRef.current.defaultMethod); setCombined(false);
     setParts({ cash: 0, card_reader: 0, card_to_card: 0 }); setQuery(''); setHoldName('');
     setRequestId(newRequestId());
     searchRef.current?.focus();
@@ -129,12 +135,14 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   // اسکن از هر جای صفحه: توالی خیلی سریعِ حرف‌ها + Enter یعنی اسکنر، نه تایپ دستی.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (submittingRef.current) { if (e.key === 'Enter' || e.key === 'F2') e.preventDefault(); return; }
-      // F2 اول: پیام تأیید؛ F2 دوم (یا Enter): ثبت، چاپ و تمام.
-      if (e.key === 'F2') {
-        e.preventDefault();
+      if (submittingRef.current) { if (e.key === 'Enter' || e.key === cfgRef.current.submitKey) e.preventDefault(); return; }
+      if (showCfgRef.current) return; // پنجرهٔ تنظیمات باز است
+      // کلید ثبت (پیش‌فرض F2): بار اول پیام تأیید، بار دوم (یا Enter) ثبت، چاپ و تمام.
+      // اگر در تنظیمات «پیام تأیید» خاموش باشد، همان بار اول ثبت می‌شود.
+      if (e.key === cfgRef.current.submitKey) {
+        e.preventDefault(); e.stopPropagation();
         if (confirm) { setConfirm(false); void submitRef.current(); }
-        else if (linesRef.current.length && canSubmitRef.current) setConfirm(true);
+        else if (linesRef.current.length && canSubmitRef.current) askOrSubmitRef.current();
         return;
       }
       if (confirm) {
@@ -151,7 +159,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
         // پرداخت دقیق با همان روشی که صندوقدار انتخاب کرده (نه همیشه نقدی).
         if (linesRef.current.length && canSubmitRef.current) {
           if (methodRef.current === 'cash') setCashReceived(null); else setPaid(null);
-          setConfirm(true);
+          askOrSubmitRef.current();
         }
         return;
       }
@@ -242,14 +250,20 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
   }
 
   /** چاپ مستقیم فیش روی چاپگر پیش‌فرض؛ اگر چاپ نشد، فاکتور ثبت‌شده باز می‌شود تا از آنجا PDF/چاپ بگیرند. */
+  function askOrSubmit() {
+    if (cfgRef.current.confirmBeforeSave) setConfirm(true); else void submit();
+  }
+  const askOrSubmitRef = useRef(askOrSubmit); askOrSubmitRef.current = askOrSubmit;
   async function printReceipt(doc: any) {
     const fa = (window as any).fileApi;
+    if (!cfgRef.current.autoPrint) { s.toast('فاکتور ثبت شد'); return; }
     if (!fa?.printReceipt) { onDoc(doc); return; }
     setPrintDoc(doc);
     await new Promise(r => setTimeout(r, 120)); // فیش رندر شود
     document.body.classList.add('printing-receipt');
     try {
-      const r = await fa.printReceipt();
+      let r: any = { ok: true };
+      for (let i = 0; i < cfgRef.current.printCopies && r?.ok; i++) r = await fa.printReceipt();
       if (!r?.ok) { s.toast(`فاکتور ثبت شد ولی چاپ نشد (${r?.reason ?? 'چاپگر'})؛ از پنجرهٔ فاکتور چاپ بگیرید`, 'err'); onDoc(doc); }
     } finally {
       document.body.classList.remove('printing-receipt');
@@ -263,7 +277,10 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
       {printDoc && <div className="print-receipt-only"><ReceiptPreview doc={printDoc} products={[]} hideNote /></div>}
       <div>
         <Card title="فاکتور فروش جدید" icon="cart"
-          action={<span className="chip">{toShamsi(localIsoDate())}</span>}>
+          action={<span className="row" style={{ alignItems: 'center', gap: 6 }}>
+            <span className="chip">{toShamsi(localIsoDate())}</span>
+            <button className="icon-btn" aria-label="تنظیمات صندوق" title="تنظیمات صندوق" onClick={() => setShowCfg(true)}>
+              <Icon name="settings" size={18} /></button></span>}>
           {scanMsg && <p style={{ marginBottom: 12 }}>
             <Badge kind={scanMsg.kind === 'ok' ? 'ok' : scanMsg.kind === 'warn' ? 'warn' : 'bad'}>{scanMsg.text}</Badge></p>}
           {held.length > 0 && (
@@ -396,7 +413,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
               <Field label="پول دریافتی از مشتری (تومان)">
                 <MoneyInput value={cash.receivedRials} onChange={setCashReceived} /></Field>
               <div className="row">
-                {quickCashAmounts(total).map((amt, i) => (
+                {posCfg.quickCashButtons && quickCashAmounts(total).map((amt, i) => (
                   <button key={amt} className="btn ghost" onClick={() => setCashReceived(amt)}>
                     {i === 0 ? 'دقیق' : faMoney(amt)}</button>))}
               </div>
@@ -413,27 +430,63 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
           {credit > 0 && <p style={{ marginTop: 12 }}><Badge kind="warn">مانده نسیه: {faMoney(credit)}</Badge>
             {!customerId && !clubMobile.trim() && <span className="muted"> برای نسیه مشتری را انتخاب کنید یا شماره موبایل باشگاه را بزنید.</span>}</p>}
           {credit < 0 && <p style={{ marginTop: 12 }}><Badge kind="bad">دریافتی از مبلغ فاکتور بیشتر است</Badge></p>}
-          {stockWarnLines.length > 0 && (
+          {posCfg.stockWarnings && stockWarnLines.length > 0 && (
             <p style={{ marginTop: 12 }}><Badge kind="warn">
               هشدار موجودی: {stockWarnLines.map(({ p, w }) => w === 'out' ? `«${p.name}» ناموجود است` : `«${p.name}» بیش از موجودی است`).join('؛ ')}
             </Badge></p>)}
           {bankMissing && <p style={{ marginTop: 12 }}><Badge kind="bad">برای کارتخوان و کارت‌به‌کارت اول حساب بانکی فروشگاه را بسازید.</Badge>{' '}
             <button className="btn ghost" onClick={() => s.goIntent?.('cheques', 'banks')}>ساخت حساب بانکی</button></p>}
           <button className="btn primary big" style={{ marginTop: 16 }} disabled={!canSubmit || submitting}
-            onClick={() => setConfirm(true)}>
-            <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و چاپ'} <span className="kbd">F2</span>
+            onClick={() => askOrSubmit()}>
+            <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و چاپ'} <span className="kbd">{posCfg.submitKey}</span>
           </button>
           <p className="muted" style={{ textAlign: 'center', marginTop: 10 }}>
-            میان‌برها: <span className="kbd">F2</span> ثبت و چاپ (بار دوم تأیید)، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
+            میان‌برها: <span className="kbd">{posCfg.submitKey}</span> ثبت و چاپ{posCfg.confirmBeforeSave ? ' (بار دوم تأیید)' : ''}، <span className="kbd">Ctrl+Enter</span> پرداخت دقیق با روش انتخاب‌شده،
             <span className="kbd">Alt+1 تا 4</span> روش پرداخت، <span className="kbd">Alt+H</span> نگه‌داشتن فاکتور،
             <span className="kbd">Enter</span> تأیید، <span className="kbd">Esc</span> بازگشت، <span className="kbd">F11</span> ماشین‌حساب
           </p>
         </Card>
       </div>
+      {showCfg && (
+        <Modal title="تنظیمات صندوق" onClose={() => { setShowCfg(false); searchRef.current?.focus(); }}>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <Field label="روش پرداخت پیش‌فرض هر فاکتور تازه">
+              <select className="input" value={posCfg.defaultMethod}
+                onChange={e => { const v = e.target.value as PosSettings['defaultMethod']; setPosCfg(c => ({ ...c, defaultMethod: v })); if (!lines.length) setMethod(v); }}>
+                {PAY.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+              </select></Field>
+            <Field label="کلید ثبت و چاپ">
+              <select className="input" value={posCfg.submitKey} onChange={e => setPosCfg(c => ({ ...c, submitKey: e.target.value === 'F9' ? 'F9' : 'F2' }))}>
+                <option value="F2">F2</option><option value="F9">F9</option>
+              </select></Field>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.confirmBeforeSave} onChange={e => setPosCfg(c => ({ ...c, confirmBeforeSave: e.target.checked }))} />
+              قبل از ثبت پیام تأیید بیاید (خاموش = با یک بار زدن کلید ثبت می‌شود)</label>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.autoPrint} onChange={e => setPosCfg(c => ({ ...c, autoPrint: e.target.checked }))} />
+              بعد از ثبت، فیش خودکار چاپ شود</label>
+            <Field label="تعداد چاپ فیش">
+              <select className="input" value={posCfg.printCopies} disabled={!posCfg.autoPrint}
+                onChange={e => setPosCfg(c => ({ ...c, printCopies: Number(e.target.value) }))}>
+                <option value={1}>۱ نسخه</option><option value={2}>۲ نسخه</option><option value={3}>۳ نسخه</option>
+              </select></Field>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.quickCashButtons} onChange={e => setPosCfg(c => ({ ...c, quickCashButtons: e.target.checked }))} />
+              دکمه‌های سریع پول نقد (دقیق، ۵۰، ۱۰۰، ۵۰۰ هزار)</label>
+            <label className="row" style={{ alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" checked={posCfg.stockWarnings} onChange={e => setPosCfg(c => ({ ...c, stockWarnings: e.target.checked }))} />
+              هشدار موجودی کم یا تمام‌شده</label>
+            <p className="muted">این تنظیمات فقط روی همین کامپیوتر ذخیره می‌شود و روی حساب‌ها اثری ندارد.</p>
+            <div className="row end">
+              <button className="btn ghost" onClick={() => { setPosCfg(parsePosSettings(null)); }}>برگشت به پیش‌فرض</button>
+              <button className="btn primary" onClick={() => { setShowCfg(false); searchRef.current?.focus(); }}>بستن</button>
+            </div>
+          </div>
+        </Modal>)}
       {deleteHeld && <Confirm text={`فاکتور نگه‌داشتهٔ «${deleteHeld.label}» حذف شود؟ این فاکتور هنوز ثبت نشده و اثری روی موجودی و حساب ندارد.`}
         onClose={() => setDeleteHeld(null)}
         onYes={() => setHeld(list => list.filter(x => x.id !== deleteHeld.id))} />}
-      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} با پرداخت «${payLabel}»${credit > 0 ? ` (نسیه ${faMoney(credit)})` : ''} ثبت و چاپ شود؟ (F2 یا Enter = تأیید، Esc = انصراف) سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
+      {confirm && <Confirm text={`فاکتور فروش به مبلغ ${faMoney(total)} با پرداخت «${payLabel}»${credit > 0 ? ` (نسیه ${faMoney(credit)})` : ''} ثبت و چاپ شود؟ (${posCfg.submitKey} یا Enter = تأیید، Esc = انصراف) سند ثبت‌شده قابل ویرایش نیست و اصلاح آن فقط با سند برگشتی ممکن است.`}
         onClose={() => setConfirm(false)} onYes={() => void submit()} />}
     </div>
   );

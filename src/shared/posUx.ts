@@ -164,3 +164,36 @@ export function cartCounts(lines: { qty: number; unit: 'count' | 'weight' }[]) {
     weightGrams: lines.filter(l => l.unit === 'weight').reduce((a, l) => a + l.qty, 0),
   };
 }
+
+/** تنظیمات صندوق (چرخ‌دندهٔ صفحهٔ فروش)؛ روی همین کامپیوتر ذخیره می‌شود. */
+export interface PosSettings {
+  defaultMethod: 'card_reader' | 'cash' | 'card_to_card' | 'credit';
+  submitKey: 'F2' | 'F9';
+  confirmBeforeSave: boolean;
+  autoPrint: boolean;
+  printCopies: number;
+  quickCashButtons: boolean;
+  stockWarnings: boolean;
+}
+export const POS_SETTINGS_KEY = 'pazel.posSettings.v1';
+export const DEFAULT_POS_SETTINGS: PosSettings = {
+  defaultMethod: 'card_reader', submitKey: 'F2', confirmBeforeSave: true, autoPrint: true,
+  printCopies: 1, quickCashButtons: true, stockWarnings: true,
+};
+/** خواندن تنظیمات؛ مقدار خراب یا ناشناخته به پیش‌فرض برمی‌گردد. */
+export function parsePosSettings(raw: string | null): PosSettings {
+  let o: any = {};
+  try { o = raw ? JSON.parse(raw) : {}; } catch { o = {}; }
+  if (!o || typeof o !== 'object') o = {};
+  const d = DEFAULT_POS_SETTINGS;
+  const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
+  return {
+    defaultMethod: ['card_reader', 'cash', 'card_to_card', 'credit'].includes(o.defaultMethod) ? o.defaultMethod : d.defaultMethod,
+    submitKey: o.submitKey === 'F9' ? 'F9' : 'F2',
+    confirmBeforeSave: bool(o.confirmBeforeSave, d.confirmBeforeSave),
+    autoPrint: bool(o.autoPrint, d.autoPrint),
+    printCopies: Math.min(3, Math.max(1, Math.round(Number(o.printCopies) || 1))),
+    quickCashButtons: bool(o.quickCashButtons, d.quickCashButtons),
+    stockWarnings: bool(o.stockWarnings, d.stockWarnings),
+  };
+}

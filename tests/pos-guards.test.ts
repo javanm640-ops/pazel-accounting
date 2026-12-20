@@ -115,13 +115,36 @@ describe('صندوق: F2 ثبت و چاپ، تعداد اقلام، پیام ح�
   });
   it('sale page: F2 opens confirm then posts and prints; card reader is default; count line; bank account warning', () => {
     const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
-    expect(src).toContain("e.key === 'F2'");
+    expect(src).toContain('e.key === cfgRef.current.submitKey');
     expect(src).toContain('printReceipt');
-    expect(src).toContain("useState<string>('card_reader')");
+    expect(src).toContain('useState<string>(posCfg.defaultMethod)');
     expect(src).toContain('قلم');
     expect(src).toContain('ساخت حساب بانکی');
     const main = fs.readFileSync('src/main/main.ts', 'utf8');
     expect(main).toContain("'receipt:print'");
     expect(main).toContain('silent: true');
+  });
+});
+
+import { DEFAULT_POS_SETTINGS, parsePosSettings } from '../src/shared/posUx';
+describe('چرخ‌دندهٔ تنظیمات صندوق', () => {
+  it('defaults: card reader, F2, confirm on, auto print 1 copy', () => {
+    expect(parsePosSettings(null)).toEqual(DEFAULT_POS_SETTINGS);
+    expect(DEFAULT_POS_SETTINGS).toMatchObject({ defaultMethod: 'card_reader', submitKey: 'F2', confirmBeforeSave: true, autoPrint: true, printCopies: 1 });
+  });
+  it('keeps valid choices and repairs broken ones', () => {
+    expect(parsePosSettings(JSON.stringify({ defaultMethod: 'cash', submitKey: 'F9', confirmBeforeSave: false, printCopies: 2 })))
+      .toMatchObject({ defaultMethod: 'cash', submitKey: 'F9', confirmBeforeSave: false, printCopies: 2, autoPrint: true });
+    expect(parsePosSettings(JSON.stringify({ defaultMethod: 'bitcoin', submitKey: 'F1', printCopies: 99, autoPrint: 'yes' })))
+      .toMatchObject({ defaultMethod: 'card_reader', submitKey: 'F2', printCopies: 3, autoPrint: true });
+    expect(parsePosSettings('{bad json')).toEqual(DEFAULT_POS_SETTINGS);
+  });
+  it('sale page has the gear and uses the settings', () => {
+    const src = fs.readFileSync('src/renderer/pages/Sale.tsx', 'utf8');
+    expect(src).toContain('تنظیمات صندوق');
+    expect(src).toContain('name="settings"');
+    expect(src).toContain('cfgRef.current.defaultMethod');
+    expect(src).toContain('cfgRef.current.printCopies');
+    expect(src).toContain('confirmBeforeSave');
   });
 });
