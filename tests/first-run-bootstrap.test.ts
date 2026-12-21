@@ -6,16 +6,22 @@ import { openDb } from '../src/main/db';
 import { AccountingService } from '../src/main/service';
 
 const dirs: string[] = [];
+const openDbs: any[] = [];
+function open(file: string, opts?: { firstRunBootstrap?: boolean }) {
+  const db = openDb(file, opts);
+  openDbs.push(db);
+  return db;
+}
 function freshFileDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pazel-first-run-'));
   dirs.push(dir);
   return path.join(dir, 'accounting.sqlite');
 }
-afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
+afterEach(() => { for (const db of openDbs.splice(0)) { try { db.close(); } catch { /* بسته است */ } } for (const d of dirs.splice(0)) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ویندوز: فایل هنوز قفل است */ } } });
 
 describe('first run bootstrap (fresh install)', () => {
   it('empty install: temp login, forced main admin, temp login dies, main admin works', () => {
-    const s = new AccountingService(openDb(freshFileDb(), { firstRunBootstrap: true }));
+    const s = new AccountingService(open(freshFileDb(), { firstRunBootstrap: true }));
     const st = s.authStatus();
     expect(st.bootstrapRequired).toBe(true);
     expect(st.bootstrapStage).toBe('login');
@@ -64,12 +70,12 @@ describe('first run bootstrap (fresh install)', () => {
 
   it('reopening the same fresh database keeps the pending bootstrap', () => {
     const file = freshFileDb();
-    new AccountingService(openDb(file, { firstRunBootstrap: true }));
-    const s = new AccountingService(openDb(file));
+    new AccountingService(open(file, { firstRunBootstrap: true }));
+    const s = new AccountingService(open(file));
     expect(s.authStatus().bootstrapRequired).toBe(true);
     s.bootstrapLogin('admin', '123654');
     s.createMainAdmin({ username: 'boss', name: 'مدیر', password: 'secret1' });
-    const s2 = new AccountingService(openDb(file));
+    const s2 = new AccountingService(open(file));
     expect(s2.authStatus().bootstrapRequired).toBe(false);
     expect(s2.authStatus().loginRequired).toBe(true);
     expect(s2.authStatus().currentUser).toBeNull();
@@ -78,7 +84,7 @@ describe('first run bootstrap (fresh install)', () => {
 
   it('existing install with users never sees the bootstrap flow', () => {
     // دیتابیس حافظه‌ای و نصب‌های موجود نشان راه‌اندازی اول ندارند.
-    const s = new AccountingService(openDb(':memory:'));
+    const s = new AccountingService(open(':memory:'));
     const st = s.authStatus();
     expect(st.bootstrapRequired).toBe(false);
     expect(st.bootstrapStage).toBeNull();
@@ -89,7 +95,7 @@ describe('first run bootstrap (fresh install)', () => {
   });
 
   it('bootstrap marker cannot be flipped from the UI settings path', () => {
-    const s = new AccountingService(openDb(freshFileDb(), { firstRunBootstrap: true }));
+    const s = new AccountingService(open(freshFileDb(), { firstRunBootstrap: true }));
     expect(() => s.setSetting('first_run_bootstrap', 'done')).toThrow();
     expect(s.authStatus().bootstrapRequired).toBe(true);
   });
