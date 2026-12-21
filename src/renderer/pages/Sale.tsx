@@ -338,7 +338,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                   </span>
                 </div>))}
             </div>)}
-          <div className="search-box" style={{ marginBottom: 12 }}>
+          <div className="search-box" data-tour="sale-search" style={{ marginBottom: 12 }}>
             <Icon name="barcode" size={18} />
             <input ref={searchRef} className="input" placeholder="بارکد را اسکن کنید یا نام کالا را جست‌وجو کنید… (Enter)"
               value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onSearchKey} />
@@ -352,6 +352,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                   <strong>{faMoney(p.storePriceRials)}{p.unit === 'weight' ? ' / کیلو' : ''}</strong>
                 </button>))}
             </div>)}
+          <div data-tour="sale-lines">
           {lines.length === 0 ? <Empty text="کالایی به فاکتور اضافه نشده است؛ بارکد بزنید یا جست‌وجو کنید" /> : (
             <div className="table-wrap"><table className="table">
               <thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>قیمت واحد (تومان)</th><th>مبلغ کل</th><th></th></tr></thead>
@@ -395,7 +396,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
                 </tr>;
               })}</tbody>
             </table></div>)}
-          <div className="row" style={{ marginTop: 14 }}>
+          </div>
+          <div className="row" data-tour="sale-customer" style={{ marginTop: 14 }}>
             {show('clubMobile') && <Field label="شماره موبایل مشتری (باشگاه مشتریان)">
               <input className="input num" inputMode="numeric" dir="ltr" placeholder="09xxxxxxxxx" value={clubMobile} maxLength={11}
                 onChange={e => { setClubMobile(cleanMobileInput(e.target.value)); setClubMsg(null); }}
@@ -434,8 +436,8 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
           <div className="summary-line"><span>جمع اقلام</span><strong>{faMoney(gross)}</strong></div>
           <div className="summary-line"><span>تخفیف</span><strong>{faMoney(pctDisc + discAmt)}</strong></div>
           <div className="summary-line"><span>کرایه حمل</span><strong>{faMoney(shipping)}</strong></div></>}
-          <div className="total-bar" style={{ margin: '14px 0' }}><span>مبلغ قابل پرداخت</span><span>{faMoney(total)}</span></div>
-          <div className="pay-methods">
+          <div className="total-bar" data-tour="sale-total" style={{ margin: '14px 0' }}><span>مبلغ قابل پرداخت</span><span>{faMoney(total)}</span></div>
+          <div className="pay-methods" data-tour="sale-pay">
             {PAY.filter(m => show(('method_' + m.key) as PosSectionKey) || (!combined && method === m.key)).map(m => (
               <button key={m.key} className={`pay-method ${!combined && method === m.key ? 'active' : ''}`}
                 onClick={() => { setCombined(false); setMethod(m.key); }}>
@@ -479,7 +481,7 @@ export function SalePage({ s, onDoc }: { s: Store; onDoc: (doc: any) => void }) 
             </Badge></p>)}
           {bankMissing && <p style={{ marginTop: 12 }}><Badge kind="bad">برای کارتخوان و کارت‌به‌کارت اول حساب بانکی فروشگاه را بسازید.</Badge>{' '}
             <button className="btn ghost" onClick={() => s.goIntent?.('cheques', 'banks')}>ساخت حساب بانکی</button></p>}
-          <button className="btn primary big" style={{ marginTop: 16 }} disabled={!canSubmit || submitting}
+          <button className="btn primary big" data-tour="sale-submit" style={{ marginTop: 16 }} disabled={!canSubmit || submitting}
             onClick={() => askOrSubmit()}>
             <Icon name="check" size={20} />{submitting ? 'در حال ثبت…' : 'ثبت و چاپ'} <span className="kbd">{posCfg.submitKey}</span>
           </button>

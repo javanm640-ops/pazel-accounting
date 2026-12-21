@@ -678,9 +678,9 @@ export function PurchasePage({ s }: { s: Store }) {
         </Card>)}
 
       {/* سربرگ فشرده: یک ردیف اصلی + خط خلاصهٔ تأمین‌کننده (بسته ≤ حدود ۱۴۰px) */}
-      <section className="glass card purchase-head">
+      <section className="glass card purchase-head" data-tour="purchase-head">
         <div className="purchase-head-row">
-          <div className="field supplier-combo">
+          <div className="field supplier-combo" data-tour="purchase-supplier">
             <span>تأمین‌کننده</span>
             <div className="combo-wrap">
               <input className="input" dir="auto" placeholder="نام تأمین‌کننده را بنویسید…"
@@ -785,7 +785,7 @@ export function PurchasePage({ s }: { s: Store }) {
           <button className="icon-btn small" disabled={!past.length} onClick={undo} title="بازگشت (Ctrl+Z)" aria-label="بازگشت"><Icon name="undo" size={16} /></button>
           <button className="icon-btn small" disabled={!future.length} onClick={redo} title="جلو (Ctrl+Y)" aria-label="جلو"><Icon name="redo" size={16} /></button>
         </span>}>
-        <div className="table-wrap purchase-table-wrap"><table className="table purchase-table">
+        <div className="table-wrap purchase-table-wrap" data-tour="purchase-rows"><table className="table purchase-table">
           <colgroup>
             <col style={{ width: '29%' }} /><col style={{ width: '14%' }} /><col style={{ width: '15%' }} />
             <col className="col-change" style={{ width: '13%' }} /><col style={{ width: '9%' }} />
@@ -959,7 +959,7 @@ export function PurchasePage({ s }: { s: Store }) {
             <div className="summary-line"><span>مالیات بر ارزش افزوده</span><strong>{faMoney(vatTotal)}</strong></div>
             <div className="total-bar" style={{ marginTop: 10 }}><span>مبلغ کل خرید</span><span>{faMoney(total)}</span></div>
           </div>
-          <div style={{ flex: '1 1 300px' }} className={`reconcile ${rec.entered ? (rec.matched ? 'ok' : 'bad') : ''}`}>
+          <div style={{ flex: '1 1 300px' }} data-tour="purchase-reconcile" className={`reconcile ${rec.entered ? (rec.matched ? 'ok' : 'bad') : ''}`}>
             <Field label="تطبیق با فاکتور کاغذی — جمع فاکتور کاغذی (تومان)">
               <input className="input num" inputMode="decimal" placeholder="جمع روی کاغذ"
                 value={paperText} onChange={e => {
@@ -976,7 +976,7 @@ export function PurchasePage({ s }: { s: Store }) {
         </div>
 
         <h4 className="pay-title">پرداخت این فاکتور — می‌تواند چندبخشی باشد</h4>
-        <div className="pay-methods" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+        <div className="pay-methods" data-tour="purchase-pay" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
           {([['cash', 'نقد', 'cash'], ['card', 'کارت‌به‌کارت / واریز', 'card'], ['cheque', 'چک', 'cheque'], ['credit', 'نسیه', 'users']] as const).map(([k, label, icon]) => (
             <button key={k} className="pay-method" onClick={() => addPayRow(k)} title={`افزودن ردیف ${label}`}>
               <Icon name={icon} size={22} />{label}<span className="muted">+ افزودن</span></button>))}
@@ -1049,7 +1049,7 @@ export function PurchasePage({ s }: { s: Store }) {
         <span className={paySum.overpay ? 'text-red' : paySum.remainingRials > 0 ? 'text-yellow' : ''}>
           مانده: <strong>{faMoney(Math.abs(paySum.remainingRials))}</strong></span>
         <button className="btn" onClick={() => void saveServerDraft()}>ذخیره پیش‌نویس</button>
-        <span title={submitReason ?? 'ثبت نهایی خرید'}>
+        <span data-tour="purchase-submit" title={submitReason ?? 'ثبت نهایی خرید'}>
           <button className="btn primary" disabled={!!submitReason} onClick={() => void submit()}>
             <Icon name="check" size={18} />ثبت نهایی<span className="kbd">Ctrl+Enter</span></button>
         </span>

@@ -515,6 +515,55 @@ export const START_PROGRESS = (done: number, total: number) => `${done} از ${t
 export const START_DO = 'انجام بده';
 export const START_DONE_ALL = 'همهٔ قدم‌ها انجام شده است. آفرین!';
 
+// ---------------------------------------------------------------- تور روی صفحه
+/** تور آموزشی روی خود صفحه (driver.js)؛ فقط فروش، خرید و ثبت چک، هر کدام حداکثر ۶ قدم.
+ *  تور هیچ‌چیز ثبت نمی‌کند؛ فقط جای هر کار را نشان می‌دهد. target همان data-tour روی صفحه است. */
+export interface TourStep { target: string; title: string; text: string; }
+export interface HelpTour {
+  id: 'sale' | 'purchase' | 'cheque';
+  page: string; intent?: string;
+  /** آموزش‌هایی در صفحهٔ «آموزش» که دکمهٔ تور می‌گیرند. */
+  articleIds: string[];
+  title: string;
+  steps: TourStep[];
+}
+export const TOUR_BUTTON = 'تور آموزشی';
+export const TOUR_NEXT = 'بعدی';
+export const TOUR_PREV = 'قبلی';
+export const TOUR_DONE = 'تمام شد';
+export const TOURS: HelpTour[] = [
+  { id: 'sale', page: 'sale', articleIds: ['sell'], title: 'تور فروش', steps: [
+    { target: 'sale-search', title: 'کالا را پیدا کنید', text: 'بارکد را اسکن کنید یا نام کالا را بنویسید.' },
+    { target: 'sale-lines', title: 'کالاهای فاکتور', text: 'کالاهای انتخاب‌شده و مقدارشان اینجا می‌آید.' },
+    { target: 'sale-customer', title: 'مشتری و تخفیف', text: 'موبایل مشتری، نام او و تخفیف اینجاست.' },
+    { target: 'sale-total', title: 'مبلغ قابل پرداخت', text: 'جمع فاکتور را پیش از پرداخت اینجا ببینید.' },
+    { target: 'sale-pay', title: 'روش پرداخت', text: 'نقدی، کارتخوان، کارت‌به‌کارت یا نسیه را انتخاب کنید.' },
+    { target: 'sale-submit', title: 'ثبت فروش', text: 'در پایان دکمهٔ «ثبت و چاپ» را بزنید.' },
+  ] },
+  { id: 'purchase', page: 'purchase', articleIds: ['buy'], title: 'تور خرید', steps: [
+    { target: 'purchase-supplier', title: 'تأمین‌کننده', text: 'نام تأمین‌کننده را بنویسید و انتخابش کنید.' },
+    { target: 'purchase-head', title: 'شماره و تاریخ فاکتور', text: 'شمارهٔ فاکتور کاغذی و تاریخش را بزنید.' },
+    { target: 'purchase-rows', title: 'ردیف‌های فاکتور', text: 'هر کالا را با مقدار و قیمت خرید بزنید.' },
+    { target: 'purchase-reconcile', title: 'تطبیق با فاکتور کاغذی', text: 'جمع روی کاغذ را بزنید تا اختلاف معلوم شود.' },
+    { target: 'purchase-pay', title: 'پرداخت این فاکتور', text: 'روش پرداخت را انتخاب کنید؛ چندبخشی هم می‌شود.' },
+    { target: 'purchase-submit', title: 'ثبت خرید', text: 'در پایان دکمهٔ «ثبت نهایی» را بزنید.' },
+  ] },
+  { id: 'cheque', page: 'cheques', intent: 'new-cheque', articleIds: ['cheque-give'], title: 'تور ثبت چک', steps: [
+    { target: 'cheque-party', title: 'گیرندهٔ چک', text: 'تأمین‌کننده‌ای که چک را می‌گیرد انتخاب کنید.' },
+    { target: 'cheque-bank', title: 'حساب بانکی ما', text: 'حسابی که چک از آن صادر می‌شود انتخاب کنید.' },
+    { target: 'cheque-number', title: 'شماره و صیادی', text: 'شمارهٔ چک، سری و شناسهٔ صیادی را بزنید.' },
+    { target: 'cheque-amount', title: 'مبلغ و سررسید', text: 'مبلغ چک و روز سررسیدش را بزنید.' },
+    { target: 'cheque-beneficiary', title: 'در وجه', text: 'نام ذی‌نفع چک را اینجا بنویسید.' },
+    { target: 'cheque-submit', title: 'ثبت چک', text: 'در پایان دکمهٔ «ثبت چک» را بزنید.' },
+  ] },
+];
+export function tourForPage(page: string): HelpTour | null {
+  return TOURS.find(t => t.page === page) ?? null;
+}
+export function tourByArticle(articleId: string): HelpTour | null {
+  return TOURS.find(t => t.articleIds.includes(articleId)) ?? null;
+}
+
 // ---------------------------------------------------------------- جست‌وجو و دسترسی
 /** یکسان‌سازی نوشتار: ي/ی، ك/ک، نیم‌فاصله، اعراب، اعداد فارسی و عربی، حروف بزرگ. */
 export function normalizeFa(s: string): string {

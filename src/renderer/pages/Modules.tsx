@@ -290,13 +290,13 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
       </Card>
       {(form === 'payable' || form === 'receivable') && <Modal wide title={form === 'payable' ? 'صدور چک پرداختی' : 'ثبت چک دریافتی از مشتری'} onClose={() => setForm(null)}>
         <div style={{ display: 'grid', gap: 12 }}>
-          <Field label={form === 'payable' ? 'تأمین‌کننده (گیرنده)' : 'مشتری'}>
+          <Field tour="cheque-party" label={form === 'payable' ? 'تأمین‌کننده (گیرنده)' : 'مشتری'}>
             <select className="input" value={f.partyId} onChange={e => setF({ ...f, partyId: +e.target.value })}>
               <option value={0}>انتخاب کنید</option>
               {(form === 'payable' ? s.suppliers : s.customers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select></Field>
           {form === 'payable' ? <>
-            <Field label="حساب بانکی ما"><select className="input" value={f.bankId} onChange={e => setF({ ...f, bankId: +e.target.value })}>
+            <Field tour="cheque-bank" label="حساب بانکی ما"><select className="input" value={f.bankId} onChange={e => setF({ ...f, bankId: +e.target.value })}>
               {s.banks.filter(b => b.kind === 'bank').map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
             <Field label="برگ سفید دسته‌چک (اختیاری)"><select className="input" value={f.leafId}
               onChange={e => { const leaf = leaves.find(l => l.id === +e.target.value); setF({ ...f, leafId: +e.target.value, number: leaf?.cheque_number ?? f.number, bankId: leaf?.bank_account_id ?? f.bankId }); }}>
@@ -305,23 +305,23 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             </select></Field>
           </> : <Field label="بانک چک مشتری"><select className="input" value={f.bankId} onChange={e => setF({ ...f, bankId: +e.target.value })}>
             {banks.filter(b => b.active).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
-          <div className="row">
+          <div className="row" data-tour="cheque-number">
             <Field label="شماره چک"><input className="input num" value={f.number} onChange={e => setF({ ...f, number: e.target.value })} /></Field>
             <Field label="سری"><input className="input" value={f.series} onChange={e => setF({ ...f, series: e.target.value })} /></Field>
             <Field label="شناسه صیادی (۱۶ رقم)"><input className="input num" value={f.sayad} onChange={e => setF({ ...f, sayad: e.target.value })} /></Field>
           </div>
-          <div className="row">
+          <div className="row" data-tour="cheque-amount">
             <Field label="مبلغ (تومان)"><MoneyInput value={f.amount} onChange={v => setF({ ...f, amount: v })} /></Field>
             <Field label="سررسید"><ShamsiDatePicker value={f.due} onChange={due => setF({ ...f, due })} ariaLabel="سررسید چک" /></Field>
             <Field label="بابت"><input className="input" value={f.purpose} onChange={e => setF({ ...f, purpose: e.target.value })} placeholder="مثل بابت فاکتور خرید" /></Field>
           </div>
-          <div className="row">
+          <div className="row" data-tour="cheque-beneficiary">
             <Field label="در وجه"><input className="input" value={f.beneficiary} onChange={e => setF({ ...f, beneficiary: e.target.value })} placeholder="نام ذی‌نفع" /></Field>
             <Field label="تصویر چک (پیوست)"><input className="input" type="file" accept="image/*,.pdf"
               onChange={e => setF({ ...f, attachment: (e.target.files?.[0] as any)?.path ?? e.target.files?.[0]?.name ?? '' })} /></Field>
           </div>
           <div className="row end"><button className="btn ghost" onClick={() => setForm(null)}>انصراف</button>
-            <button className="btn primary" disabled={!f.partyId || !f.number || !f.amount || !f.due}
+            <button className="btn primary" data-tour="cheque-submit" disabled={!f.partyId || !f.number || !f.amount || !f.due}
               onClick={async () => {
                 const chequeId = await s.act(() => form === 'payable'
                   ? api().issueCheque({ bankAccountId: f.bankId, chequeNumber: f.number, leafId: f.leafId || undefined, amountRials: f.amount, dueDateIso: f.due, supplierId: f.partyId, sayadId: f.sayad || undefined, series: f.series || undefined, purpose: f.purpose || undefined, beneficiaryName: f.beneficiary || undefined, attachmentPath: f.attachment || undefined })

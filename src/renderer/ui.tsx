@@ -109,12 +109,12 @@ export function useFieldHelpEnabled(): boolean {
   return on;
 }
 
-export function Field({ label, children }: any) {
+export function Field({ label, children, tour }: any) {
   const helpOn = useFieldHelpEnabled();
   const [tipOpen, setTipOpen] = useState(false);
   const tip = helpOn ? fieldHelp(label) : null;
   return (
-    <div className="field">
+    <div className="field" data-tour={tour}>
       <div className="field-label-row">
         <span>{label}</span>
         {tip && (

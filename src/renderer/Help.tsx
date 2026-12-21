@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ARTICLES, articleById, pageHelp, searchHelp, type HelpArticle } from '../shared/help';
+import { ARTICLES, articleById, pageHelp, searchHelp, tourByArticle, tourForPage, TOUR_BUTTON, type HelpArticle } from '../shared/help';
+import { startTour } from './Tour';
 import { Card, Icon, SearchBox } from './ui';
 
 const GROUPS: HelpArticle['group'][] = ['شروع', 'فروش', 'خرید و انبار', 'پول و چک', 'سایت', 'حسابداری', 'تنظیمات'];
 
 /** بدنهٔ یک آموزش: قدم‌های شماره‌دار، نکته‌ها و دکمهٔ رفتن به صفحه. */
-export function ArticleBody({ article, goIntent }: {
+export function ArticleBody({ article, goIntent, onClose }: {
   article: HelpArticle;
   goIntent: (page: string, intent?: string) => void;
+  onClose?: () => void;
 }) {
+  const tour = tourByArticle(article.id);
   return (
     <div className="help-article-body">
       <ol className="help-steps">
@@ -18,11 +21,18 @@ export function ArticleBody({ article, goIntent }: {
         <ul className="help-tips">
           {article.tips.map((tip, i) => <li key={i}>{tip}</li>)}
         </ul>)}
+      <div className="row">
       {article.goTo && (
         <button type="button" className="btn primary help-go"
           onClick={() => goIntent(article.goTo!.page, article.goTo!.intent)}>
           برو به همین صفحه
         </button>)}
+      {tour && (
+        <button type="button" className="btn help-go"
+          onClick={() => { onClose?.(); startTour(tour, goIntent); }}>
+          ▶ {TOUR_BUTTON}
+        </button>)}
+      </div>
     </div>
   );
 }
@@ -35,6 +45,7 @@ export function HelpPanel({ page, intent, goIntent, onClose }: {
   onClose: () => void;
 }) {
   const help = pageHelp(page, intent);
+  const tour = tourForPage(page);
   const [openArticle, setOpenArticle] = useState<string | null>(null);
   useEffect(() => { setOpenArticle(null); }, [page, intent]);
   if (!help) return null;
@@ -48,6 +59,11 @@ export function HelpPanel({ page, intent, goIntent, onClose }: {
       </div>
       <div className="help-panel-body">
         <p className="help-what">{help.what}</p>
+        {tour && (
+          <button type="button" className="btn primary help-tour-btn"
+            onClick={() => { onClose(); startTour(tour, goIntent); }}>
+            ▶ {TOUR_BUTTON}
+          </button>)}
         <ol className="help-steps">
           {help.steps.map((step, i) => <li key={i}>{step}</li>)}
         </ol>
@@ -73,7 +89,7 @@ export function HelpPanel({ page, intent, goIntent, onClose }: {
                       <span>{article.title}</span>
                       <span className={`nav-chev ${open ? 'open' : ''}`}><Icon name="chevron" size={15} /></span>
                     </button>
-                    {open && <ArticleBody article={article} goIntent={goIntent} />}
+                    {open && <ArticleBody article={article} goIntent={goIntent} onClose={onClose} />}
                   </div>);
               })}
             </div>

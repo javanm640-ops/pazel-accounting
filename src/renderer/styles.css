@@ -881,3 +881,22 @@ html[data-theme="dark"] .help-article{background:rgba(16,34,44,.55)}
 .start-step .btn{flex:0 0 auto;padding:11px 24px}
 html[data-theme="dark"] .start-progress{background:rgba(140,210,190,.16)}
 html[data-theme="dark"] .start-step-text strong{color:var(--navy)}
+
+/* تور آموزشی روی صفحه (driver.js) */
+.help-tour-btn{width:100%;margin:0 0 14px;padding:12px;font-size:15px}
+.driver-popover.pazel-tour{direction:rtl;text-align:right;font-family:var(--font);color:var(--ink);
+  background:var(--glass-strong);border:1px solid var(--border-soft);border-radius:16px;
+  box-shadow:var(--shadow);max-width:340px;padding:16px 18px}
+.driver-popover.pazel-tour .driver-popover-title{font-family:var(--font);font-size:16px;font-weight:800;color:var(--green-dark);margin:0 0 6px}
+.driver-popover.pazel-tour .driver-popover-description{font-family:var(--font);font-size:14.5px;line-height:1.8;color:var(--ink)}
+.driver-popover.pazel-tour .driver-popover-progress-text{font-family:var(--font);font-size:12.5px;color:var(--muted)}
+.driver-popover.pazel-tour .driver-popover-footer{gap:8px;margin-top:12px}
+.driver-popover.pazel-tour .driver-popover-navigation-btns{gap:8px}
+.driver-popover.pazel-tour .driver-popover-footer button{font-family:var(--font);font-size:14px;font-weight:700;
+  border:1px solid var(--border-soft);border-radius:10px;padding:8px 18px;cursor:pointer;
+  background:rgba(255,255,255,.85);color:var(--green-dark);text-shadow:none}
+.driver-popover.pazel-tour .driver-popover-next-btn{background:linear-gradient(120deg,var(--green-light),var(--green))!important;color:#fff!important;border-color:transparent!important}
+.driver-popover.pazel-tour .driver-popover-close-btn{color:var(--muted);font-size:18px}
+html[data-theme="dark"] .driver-popover.pazel-tour{background:#12262f;color:var(--ink)}
+html[data-theme="dark"] .driver-popover.pazel-tour .driver-popover-title{color:#7fd8bd}
+html[data-theme="dark"] .driver-popover.pazel-tour .driver-popover-footer button{background:rgba(20,42,52,.85);color:var(--ink)}
