@@ -27,7 +27,7 @@ export interface SyncRunOptions { fetchFn?: SyncFetch; sleepFn?: (ms: number) =>
 export interface JLine { account: string; tafziliType?: string | null; tafziliId?: number | null; debit?: number; credit?: number; description?: string | null; }
 /** تنظیم‌هایی که فقط خود برنامه می‌نویسد: کلید عبور موقت قفل سال مالی هنگام بستن سال، نسخهٔ ساختار دیتابیس
  * و خلاصهٔ چکاپ بعد از بازیابی. نوشتن آن‌ها از رابط می‌تواند قفل سال/ماه را دور بزند. */
-export const INTERNAL_SETTING_KEYS = new Set([FISCAL_CLOSING_KEY, 'schema_revision', 'integrity_after_restore']);
+export const INTERNAL_SETTING_KEYS = new Set([FISCAL_CLOSING_KEY, 'schema_revision', 'integrity_after_restore', 'first_run_bootstrap']);
 export const today = () => localIsoDate();
 
 /** تخصیص متناسب با باقیماندهٔ بزرگ‌ترین؛ جمع دقیقاً total می‌شود. */
@@ -49,11 +49,21 @@ export function allocateMoney(total: number, weights: number[]): number[] {
  */
 export class ServiceCore {
   currentUserId: number | null = null;
+  /** نشست ورود موقت راه‌اندازی اول؛ فقط اجازهٔ ساخت مدیر اصلی دارد. */
+  bootstrapSession = false;
   syncing = false;
   constructor(public db: Db, public dbPath?: string) {
     // پیش‌فرض: بدون صفحهٔ راه‌اندازی و بدون رمز؛ کاربر ۱ (مدیر کامل) کاربر جاری است
     // تا وقتی خود مدیر در تنظیمات رمز بگذارد و الزام ورود را روشن کند.
+    // استثنا: نصب تازه که هنوز مدیر اصلی ساخته نشده؛ آن‌جا ورود اجباری است.
     if (!this.loginRequired()) this.currentUserId = 1;
+  }
+  /** راه‌اندازی اول نصب تازه هنوز انجام نشده؟ (فقط دیتابیس نو این نشان را دارد) */
+  bootstrapPending(): boolean {
+    try {
+      const r = this.one("SELECT value FROM settings WHERE key='first_run_bootstrap'");
+      return r?.value === 'pending';
+    } catch { return false; }
   }
   /** کاربر جاری نشست؛ لاگ و سندها با همین کاربر ثبت می‌شوند. */
   actor(): number { return this.currentUserId ?? 1; }
@@ -61,8 +71,9 @@ export class ServiceCore {
   authEnabled(): boolean {
     return !!this.one("SELECT id FROM users WHERE password_hash IS NOT NULL AND password_hash<>'' LIMIT 1");
   }
-  /** الزام ورود فقط وقتی مدیر در تنظیمات روشن کرده و رمزی هم وجود دارد. */
+  /** الزام ورود: راه‌اندازی اول نصب تازه، یا وقتی مدیر در تنظیمات روشن کرده و رمزی هم وجود دارد. */
   loginRequired(): boolean {
+    if (this.bootstrapPending()) return true;
     try {
       const r = this.one("SELECT value FROM settings WHERE key='login_required'");
       return r?.value === '1' && this.authEnabled();

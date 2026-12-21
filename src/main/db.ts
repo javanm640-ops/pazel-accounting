@@ -13,7 +13,7 @@ export const SCHEMA_REVISION = '2026-12-20-pos-guards';
 
 export type Db = DatabaseSync;
 
-export function openDb(path: string): Db {
+export function openDb(path: string, opts?: { firstRunBootstrap?: boolean }): Db {
   const existing = path !== ':memory:' && fs.existsSync(path) && fs.statSync(path).size > 0;
   const db = new DatabaseSync(path);
   // WAL + synchronous=FULL: قطع برق وسط ثبت سند، سند را نصفه نمی‌کند.
@@ -30,6 +30,11 @@ export function openDb(path: string): Db {
   }
   migrate(db);
   seedReference(db);
+  // نصب تازهٔ برنامه (فایل دیتابیس نو، فقط وقتی main.ts صریح بگوید): راه‌اندازی
+  // اول اجباری است؛ نفر اول با ورود موقت وارد می‌شود و مدیر اصلی خودش را می‌سازد.
+  // دیتابیس موجود هیچ‌وقت این نشان را نمی‌گیرد تا نصب‌های فعلی و دادهٔ واقعی قفل نشوند.
+  if (opts?.firstRunBootstrap && path !== ':memory:' && !existing)
+    db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('first_run_bootstrap','pending')").run();
   seedChart(db);
   seedFiscal(db);
   seedTreasury(db);

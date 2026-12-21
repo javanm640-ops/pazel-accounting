@@ -33,7 +33,7 @@ const ARG_KINDS: Record<string, ArgKind[]> = {
   createBankAccount: ['object'], updateBankAccount: ['id', 'object'],
   createChequeBook: ['object'], setLeafStatus: ['id', 'string'],
   receiveCheque: ['object'],
-  login: ['any', 'string'], selectUser: ['id'], changePassword: ['id', 'string', 'string'],
+  login: ['any', 'string'], bootstrapLogin: ['string', 'string'], createMainAdmin: ['object'], selectUser: ['id'], changePassword: ['id', 'string', 'string'],
   createUser: ['object'], updateUser: ['id', 'object'], deleteUser: ['id'],
   createRole: ['object'], updateRole: ['id', 'object'], deleteRole: ['id'], copyRole: ['id'],
   exportEncryptedBackup: ['string'], verifyEncryptedBackup: ['string', 'string'],

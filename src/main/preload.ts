@@ -31,7 +31,7 @@ const methods = [
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
-  'authStatus','setupUsers','login','logout','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
+  'authStatus','setupUsers','login','logout','bootstrapLogin','createMainAdmin','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
     'createUser','deleteUser','listRoles','createRole','updateRole','deleteRole','copyRole','setAutoLock','loginHistory','userActivity',
   'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup','backupStatus',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',

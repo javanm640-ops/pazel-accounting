@@ -330,6 +330,10 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [gq, globalSearch]);
 
+  if (auth?.bootstrapRequired) return (
+    <FirstRunSetup stage={auth.bootstrapStage}
+      onStage={(st: any) => setAuth(st)}
+      onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} />);
   if (auth && auth.loginRequired && !auth.currentUser) return (
     <AuthLogin onDone={async (st: any) => { setAuth(st); await refresh().catch(() => {}); }} toast={toast} />);
 
@@ -613,6 +617,67 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+/** راه‌اندازی اول نصب تازه: ورود موقت، بعد ساخت اجباری مدیر اصلی. */
+function FirstRunSetup({ stage, onStage, onDone }: any) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const doLogin = async () => {
+    setBusy(true); setError('');
+    try { onStage(await api().bootstrapLogin(username.trim(), password)); setUsername(''); setPassword(''); }
+    catch (e: any) { setError(clean(e)); setPassword(''); }
+    finally { setBusy(false); }
+  };
+  const doCreate = async () => {
+    if (password !== confirm) { setError('رمز و تکرارش یکی نیست'); return; }
+    setBusy(true); setError('');
+    try { onDone(await api().createMainAdmin({ username: username.trim(), name: name.trim(), password })); }
+    catch (e: any) { setError(clean(e)); }
+    finally { setBusy(false); }
+  };
+  const creating = stage === 'create_admin';
+  return (
+    <div className="auth-wrap">
+      <div className="glass auth-card auth-card-simple">
+        <img src={logo} alt="لوگوی پازل سلامتی" className="auth-logo" />
+        <strong style={{ fontSize: 17 }}>{creating ? 'ساخت مدیر اصلی' : 'ورود'}</strong>
+        {creating
+          ? <span className="muted" style={{ fontSize: 13 }}>نام کاربری و رمز خودتان را بسازید؛ از این به بعد با همین وارد می‌شوید.</span>
+          : null}
+        {creating && (
+          <input className="input" placeholder="نام و نام خانوادگی" value={name} autoFocus
+            onChange={e => { setName(e.target.value); setError(''); }} />)}
+        <input className={`input ${error ? 'input-error' : ''}`} dir="ltr" placeholder="نام کاربری" value={username}
+          autoFocus={!creating} autoComplete="username"
+          onChange={e => { setUsername(e.target.value); setError(''); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !creating && username.trim() && password) void doLogin(); }} />
+        <input className={`input ${error ? 'input-error' : ''}`} type="password"
+          placeholder={creating ? 'رمز تازه' : 'کلمه عبور'} value={password}
+          autoComplete={creating ? 'new-password' : 'current-password'}
+          onChange={e => { setPassword(e.target.value); setError(''); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !creating && username.trim() && password) void doLogin(); }} />
+        {creating && (
+          <input className={`input ${error ? 'input-error' : ''}`} type="password" placeholder="تکرار رمز تازه" value={confirm}
+            autoComplete="new-password"
+            onChange={e => { setConfirm(e.target.value); setError(''); }}
+            onKeyDown={e => { if (e.key === 'Enter' && username.trim() && name.trim() && password && confirm) void doCreate(); }} />)}
+        {error && <div className="auth-error" role="alert"><Icon name="alert" size={17} />{error}</div>}
+        <button className="btn primary big" disabled={busy || !username.trim() || !password || (creating && (!name.trim() || !confirm))}
+          onClick={() => void (creating ? doCreate() : doLogin())}>
+          {creating ? 'ساخت مدیر اصلی و ورود' : 'ورود'}</button>
+        {!creating && (
+          <span className="muted" style={{ fontSize: 13, lineHeight: 1.9 }}>
+            راه‌اندازی اول برنامه است؛ با نام کاربری <b dir="ltr">admin</b> و کلمهٔ عبور <b dir="ltr">123654</b> وارد شوید.
+            بعد از ورود، نام کاربری و رمز خودتان را می‌سازید.
+          </span>)}
+      </div>
+    </div>);
 }
 
 function AuthLogin({ onDone }: any) {

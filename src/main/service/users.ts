@@ -14,6 +14,10 @@ import { normalizeSiteDiscounts, normalizeSiteReturns, normalizeSiteSettlements 
 
 import { allocateMoney, today, ServiceCore, type JLine, type SyncFetch, type SyncFetchResponse, type SyncRunOptions } from './core';
 
+/** هش رمز ورود موقت راه‌اندازی اول (admin)؛ متن رمز هیچ‌جا ذخیره نمی‌شود و
+ * بعد از ساخت مدیر اصلی، این ورود دیگر بررسی هم نمی‌شود. */
+const BOOTSTRAP_PASSWORD_HASH = 'scrypt$16384$8$1$aqQXbzHxvZW+S257xo2zbg==$aIELF7sHnhR2fxeK0tfWNjgM9oSyTBBqxfaMPK7eX7c=';
+
 /** کاربران، نقش‌ها و مجوزها، ورود و امنیت نشست. */
 export function UsersMixin(Base: typeof ServiceCore): any {
   return class extends Base {
@@ -188,19 +192,62 @@ export function UsersMixin(Base: typeof ServiceCore): any {
     const users = this.listUsersRaw();
     const current = this.currentUserId ? users.find(u => u.id === this.currentUserId) ?? null : null;
     const loginRequired = this.loginRequired();
+    const bootstrapRequired = this.bootstrapPending();
     return {
-      setupRequired: false,
+      setupRequired: bootstrapRequired,
+      bootstrapRequired,
+      bootstrapStage: bootstrapRequired ? (this.bootstrapSession ? 'create_admin' : 'login') : null,
       authEnabled: this.authEnabled(),
       loginRequired,
       loginRequiredSetting: this.rawSetting('login_required', '0') === '1',
-      defaultsNotice: this.rawSetting('default_users_notice_seen', '0') !== '1' && !this.authEnabled(),
+      defaultsNotice: !bootstrapRequired && this.rawSetting('default_users_notice_seen', '0') !== '1' && !this.authEnabled(),
       autoLockMinutes: Number(this.rawSetting('auto_lock_minutes', '0')) || 0,
       users, currentUser: current,
       permissions: current ? this.currentPermissions() : [],
     };
   }
+  /** ورود موقت راه‌اندازی اول نصب تازه؛ فقط تا ساخت مدیر اصلی کار می‌کند. */
+  bootstrapLogin(username: string, password: string): any {
+    if (!this.bootstrapPending()) throw new Error('راه‌اندازی اول قبلاً انجام شده است');
+    const ok = String(username ?? '').trim().toLowerCase() === 'admin'
+      && verifyPassword(String(password ?? ''), BOOTSTRAP_PASSWORD_HASH);
+    if (!ok) throw new Error('نام کاربری یا کلمه عبور اشتباه است');
+    this.bootstrapSession = true;
+    this.currentUserId = null;
+    return this.authStatus();
+  }
+  /** ساخت مدیر اصلی در راه‌اندازی اول؛ بعد از آن ورود موقت از کار می‌افتد. */
+  createMainAdmin(input: { username: string; name: string; password: string }): any {
+    if (!this.bootstrapPending()) throw new Error('راه‌اندازی اول قبلاً انجام شده است');
+    if (!this.bootstrapSession) throw new Error('اول با ورود موقت وارد شوید');
+    const username = (input?.username ?? '').trim().toLowerCase();
+    const name = (input?.name ?? '').trim();
+    const password = String(input?.password ?? '');
+    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) throw new Error('نام کاربری: ۳ تا ۳۲ نویسهٔ انگلیسی، عدد، نقطه، خط تیره یا زیرخط');
+    if (username === 'admin') throw new Error('نام کاربری دیگری انتخاب کنید؛ admin ورود موقت بود');
+    if (!name) throw new Error('نام خودتان را بنویسید');
+    if (password.length < 4) throw new Error('رمز دست‌کم ۴ نویسه باشد');
+    if (verifyPassword(password, BOOTSTRAP_PASSWORD_HASH)) throw new Error('رمز دیگری انتخاب کنید؛ این رمز موقت بود');
+    const roleId = Number(this.one("SELECT id FROM roles WHERE key='system_admin'").id);
+    this.tx(() => {
+      // کاربر ۱ همان مدیر اصلی می‌شود؛ کاربر پیش‌فرض دوم غیرفعال می‌شود تا
+      // برنامه خالی و تک‌مدیر تحویل داده شود. داده‌ای در نصب تازه نیست.
+      this.db.prepare('UPDATE users SET name=?, username=?, role=?, role_id=?, active=1, password_hash=? WHERE id=1')
+        .run(name, username, 'system_admin', roleId, hashPassword(password));
+      this.db.prepare('UPDATE users SET active=0 WHERE id=2').run();
+      this.writeSetting('first_run_bootstrap', 'done');
+      this.writeSetting('login_required', '1');
+      this.writeSetting('default_users_notice_seen', '1');
+      this.audit(1, 'create_main_admin', 'user', 1, 'username', null, username);
+    });
+    this.bootstrapSession = false;
+    this.currentUserId = 1;
+    this.db.prepare("UPDATE users SET last_login_at=datetime('now'), last_activity_at=datetime('now') WHERE id=1").run();
+    return this.authStatus();
+  }
   /** انتخاب کاربر جاری بدون رمز؛ کاربر رمزدار فقط با ورود (login) انتخاب می‌شود. */
   selectUser(userId: number): any {
+    if (this.bootstrapPending()) throw new Error('اول مدیر اصلی را بسازید');
     if (this.loginRequired()) throw new Error('ورود با رمز فعال است؛ برای تعویض کاربر اول خارج شوید');
     const u = this.one('SELECT * FROM users WHERE id=? AND active=1', userId);
     if (!u) throw new Error('کاربر فعال نیست');
@@ -271,6 +318,7 @@ export function UsersMixin(Base: typeof ServiceCore): any {
   }
   /** ورود با شناسهٔ عددی یا نام کاربری. */
   login(identifier: number | string, password: string): any {
+    if (this.bootstrapPending()) throw new Error('اول مدیر اصلی را بسازید');
     const u = typeof identifier === 'number'
       ? this.one('SELECT * FROM users WHERE id=? AND active=1', identifier)
       : this.one('SELECT * FROM users WHERE username=? AND active=1', String(identifier).trim().toLowerCase());
@@ -284,6 +332,7 @@ export function UsersMixin(Base: typeof ServiceCore): any {
   }
   logout(): any {
     if (this.currentUserId) this.audit(this.currentUserId, 'logout', 'user', this.currentUserId);
+    this.bootstrapSession = false;
     this.currentUserId = this.loginRequired() ? null : 1;
     return this.authStatus();
   }

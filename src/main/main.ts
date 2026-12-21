@@ -42,13 +42,21 @@ function registerIpc(): void {
     'purchaseReport','priceHistory','inventoryValueReport','reorderSuggestions','discrepancyReport','returnsWasteReport',
     'chequeReport','postStockAdjustment','purchaseUxData',
     'documentDetail','documentsList','globalSearch','supplierBalances','paymentsReport','productKardex',
-    'authStatus','setupUsers','login','logout','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
+    'authStatus','setupUsers','login','logout','bootstrapLogin','createMainAdmin','changePassword','updateUser','selectUser','setLoginRequired','dismissDefaultUsersNotice','removePassword','updateBank','updateChequeFields',
     'createUser','deleteUser','listRoles','createRole','updateRole','deleteRole','copyRole','setAutoLock','loginHistory','userActivity',
     'exportEncryptedBackup','verifyEncryptedBackup','restoreEncryptedBackup','backupStatus',
     'staleProducts','salesPeriodReport','profitReport','cashflowMonthly','vatReport','voidedDocuments','dashboardCards',
   ] as const;
+  // راه‌اندازی اول نصب تازه: تا مدیر اصلی ساخته نشده، هیچ کار دیگری در برنامه
+  // انجام نمی‌شود؛ فقط ورود موقت و ساخت مدیر اصلی (و خواندن تنظیم تم) مجاز است.
+  const bootstrapAllowed = new Set(['authStatus', 'bootstrapLogin', 'createMainAdmin', 'logout', 'getSetting']);
   for (const m of methods) {
-    ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => { validateIpcArgs(m, args); return (service as any)[m](...args); });
+    ipcMain.handle(`api:${m}`, (_e, ...args: any[]) => {
+      validateIpcArgs(m, args);
+      if (!bootstrapAllowed.has(m) && service.bootstrapPending())
+        throw new Error('اول مدیر اصلی را بسازید');
+      return (service as any)[m](...args);
+    });
   }
   // پیوست‌ها (تصویر فاکتور): فایل داخل پوشهٔ دادهٔ برنامه کپی می‌شود تا با جابه‌جایی
   // فایل اصلی از بین نرود؛ مسیر برگشتی در سند ذخیره می‌شود.
@@ -162,7 +170,11 @@ app.whenReady().then(() => {
       fs.renameSync(pendingRestore, dbPath);
     } catch (err) { console.error('[بازیابی پشتیبان ناموفق]', err); }
   }
-  try { service = new AccountingService(openDb(dbPath), dbPath); }
+  // نصب تازه روی کامپیوتر مسئول مغازه: فایل دیتابیس نیست و بازیابی هم در کار نیست؛
+  // راه‌اندازی اول (ورود موقت و ساخت مدیر اصلی) اجباری می‌شود. نصب موجود دست نمی‌خورد.
+  const freshInstall = !restoring && process.env.PAZEL_SEED !== '1'
+    && !(fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0);
+  try { service = new AccountingService(openDb(dbPath, { firstRunBootstrap: freshInstall }), dbPath); }
   catch (err: any) {
     dialog.showErrorBox('حسابداری پازل سلامتی', String(err?.message ?? err));
     app.quit(); return;
