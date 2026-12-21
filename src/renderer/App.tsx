@@ -25,6 +25,8 @@ import { CalculatorWindow } from './Calculator';
 import { localIsoDate } from '../shared/jalali';
 import { cleanIpcError } from '../shared/posUx';
 import { fixLinkFor, type FixLink } from '../shared/fixLinks';
+import { HelpPage, HelpPanel } from './Help';
+import { pageHelp } from '../shared/help';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -130,6 +132,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'بررسی به‌روزرسانی', page: 'settings', intent: 'update' },
       { label: 'امنیت و وضعیت برنامه', page: 'settings', intent: 'security' },
     ] },
+    { key: 'help', label: 'آموزش', icon: 'book', subs: [] },
   ] },
 ];
 const NAV = NAV_SECTIONS.flatMap(s => s.items);
@@ -157,6 +160,8 @@ export default function App() {
   const [detailDocId, setDetailDocId] = useState(0);
   const [searchData, setSearchData] = useState<any>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [helpPanel, setHelpPanel] = useState(false);
+  const [helpSeenTick, setHelpSeenTick] = useState(0);
   const [calcOpen, setCalcOpen] = useState(false);
   const [auth, setAuth] = useState<any>(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('pazel.theme') ?? 'light');
@@ -286,9 +291,10 @@ export default function App() {
         // از v0.43.12 ثبت و چاپ فروش با F2 است؛ F9 فقط به صفحهٔ فروش می‌برد.
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
-      } else if (e.key === 'F11') { e.preventDefault(); setCalcOpen(o => !o); }
+      } else if (e.key === 'F1') { e.preventDefault(); setHelpPanel(o => !o); }
+      else if (e.key === 'F11') { e.preventDefault(); setCalcOpen(o => !o); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setGlobalSearch(true); }
-      else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); }
+      else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); setHelpPanel(false); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -397,6 +403,8 @@ export default function App() {
         <header className="glass topbar">
           <button className="icon-btn" aria-label="جمع کردن منو" onClick={() => setCollapsed(c => !c)}><Icon name="menu" size={19} /></button>
           <h2 className={page === 'sales-return' || page === 'purchase-return' ? 'title-return' : ''}>{TITLES[page]}</h2>
+          <button type="button" className="btn ghost help-title-btn" title="راهنمای همین صفحه (F1)"
+            onClick={() => setHelpPanel(o => !o)}>؟ راهنما</button>
           <span className="spacer" />
           <button type="button" className={`offline-dot sync-dot sync-${syncStatus?.state ?? 'disabled'}`}
             title={`همگام‌سازی سایت: ${syncStatus?.stateFa ?? 'نامشخص'}${syncStatus?.pendingCount ? ` — ${faNum(syncStatus.pendingCount)} رویداد در صف` : ''}${syncStatus?.lastSyncAt ? ` — آخرین: ${toShamsi(String(syncStatus.lastSyncAt).slice(0, 10))}` : ''}${syncStatus?.lastError ? ` — ${syncStatus.lastError}` : ''}`}
@@ -441,6 +449,24 @@ export default function App() {
               هر وقت خواستید از <button type="button" className="link-btn" onClick={() => goIntent('settings', 'users')}>تنظیمات ← کاربران و دسترسی</button> نام، نقش و رمز را عوض کنید.</span>
             <button className="btn ghost" onClick={async () => setAuth(await api().dismissDefaultUsersNotice())}>متوجه شدم</button>
           </div>)}
+        {(() => {
+          const seenKey = 'pazel.helpSeen.' + page + (intent?.type ? ':' + intent.type : '');
+          let seen = true;
+          try { seen = localStorage.getItem(seenKey) === '1'; } catch { /* حافظه در دسترس نیست */ }
+          if (seen || !pageHelp(page, intent?.type)) return null;
+          return (
+            <div className="alert-strip help-first-strip" key={seenKey + helpSeenTick}>
+              <span>اولین بار اینجایید؟ راهنما را ببینید (F1)</span>
+              <span className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn ghost" onClick={() => setHelpPanel(true)}>راهنما را ببینید</button>
+                <button type="button" className="btn ghost" onClick={() => {
+                  try { localStorage.setItem(seenKey, '1'); } catch { /* حافظه در دسترس نیست */ }
+                  setHelpSeenTick(t => t + 1);
+                }}>متوجه شدم</button>
+              </span>
+            </div>);
+        })()}
+        <div className="content-wrap">
         <main className="content" key={page}>
           <ErrorBoundary key={page + (intent?.type ?? '')}>
           {loading || !store ? (
@@ -466,9 +492,12 @@ export default function App() {
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'ledger-std' ? <LedgerStandardPage s={store} intent={intent} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
+            : page === 'help' ? <HelpPage goIntent={goIntent} />
             : <SettingsShell s={store} version={APP_VERSION} updateState={updateState} intent={intent} theme={theme} scanSound={scanSound} onToggleTheme={toggleTheme} onToggleScanSound={toggleScanSound} />}
           </ErrorBoundary>
         </main>
+        {helpPanel && <HelpPanel page={page} intent={intent?.type} goIntent={goIntent} onClose={() => setHelpPanel(false)} />}
+        </div>
       </div>
 
       {showPrint && store && (
@@ -538,6 +567,7 @@ export default function App() {
                 <li><span className="kbd">Esc</span> بستن پنجره</li>
               </ul>
               <p className="muted">بررسی به‌روزرسانی در منوی «سیستم ← تنظیمات» است.</p>
+              <button type="button" className="btn primary" onClick={() => { setShowHelp(false); setPage('help'); setActiveSub(''); }}>آموزش کامل</button>
             </div>
             <div>
               <h4>فاکتور خرید</h4>

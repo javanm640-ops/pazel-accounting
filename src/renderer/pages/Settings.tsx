@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Store, UpdateState } from '../api';
-import { Card, Icon } from '../ui';
+import { Card, Icon, setFieldHelpEnabled, useFieldHelpEnabled } from '../ui';
 import { SettingsPage } from './Treasury';
 import { SettingsExtra } from './Modules';
 import { SiteSyncSettings } from './SiteSync';
@@ -37,6 +37,7 @@ export function SettingsShell({ s, version, updateState, intent, theme, scanSoun
     if (isSection(intent?.type)) setSection(intent.type);
   }, [intent]);
   const active = SETTINGS_SECTIONS.find(x => x.key === section)!;
+  const fieldHelpOn = useFieldHelpEnabled();
   return (
     <div className="settings-layout">
       <div className="settings-page" key={section}>
@@ -71,6 +72,17 @@ export function SettingsShell({ s, version, updateState, intent, theme, scanSoun
                 <Icon name={scanSound ? 'volume' : 'volumeOff'} size={17} />
                 {scanSound ? 'خاموش کن' : 'روشن کن'}
               </button>
+            </div>
+            <div className="settings-row">
+              <div>
+                <strong>نمایش علامت سؤال کنار خانه‌ها</strong>
+                <p className="muted">الان: {fieldHelpOn ? 'روشن' : 'خاموش'} — کنار هر خانه یک «؟» می‌آید و با رفتن موس رویش، توضیح همان خانه را نشان می‌دهد.</p>
+              </div>
+              <label className="switch" title="نمایش علامت سؤال کنار خانه‌ها">
+                <input type="checkbox" checked={fieldHelpOn}
+                  onChange={e => setFieldHelpEnabled(e.target.checked)} />
+                <span />
+              </label>
             </div>
           </Card>)}
         {section === 'update' &&

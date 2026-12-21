@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fmtInput, parseTomanToRials, readAttachment } from './api';
+import { fieldHelp } from '../shared/help';
 
 const paths: Record<string, string> = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -73,8 +74,47 @@ export function MoneyInput({ value, onChange, placeholder, autoFocus }: { value:
   return <input className="input num" inputMode="decimal" autoFocus={autoFocus} placeholder={placeholder ?? 'تومان'}
     value={fmtInput(value)} onChange={e => onChange(parseTomanToRials(e.target.value))} />;
 }
+// «؟» کنار خانه‌ها: پیش‌فرض روشن، در localStorage؛ «تنظیمات ← ظاهر و صدا» عوضش می‌کند.
+export const FIELD_HELP_KEY = 'pazel.fieldHelp';
+const FIELD_HELP_EVENT = 'pazel:field-help-changed';
+export const fieldHelpEnabled = () => {
+  try { return localStorage.getItem(FIELD_HELP_KEY) !== 'off'; } catch { return true; }
+};
+export function setFieldHelpEnabled(on: boolean) {
+  try { localStorage.setItem(FIELD_HELP_KEY, on ? 'on' : 'off'); } catch { /* حافظهٔ مرورگر در دسترس نیست */ }
+  window.dispatchEvent(new Event(FIELD_HELP_EVENT));
+}
+export function useFieldHelpEnabled(): boolean {
+  const [on, setOn] = useState(fieldHelpEnabled);
+  useEffect(() => {
+    const sync = () => setOn(fieldHelpEnabled());
+    window.addEventListener(FIELD_HELP_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener(FIELD_HELP_EVENT, sync); window.removeEventListener('storage', sync); };
+  }, []);
+  return on;
+}
+
 export function Field({ label, children }: any) {
-  return <label className="field"><span>{label}</span>{children}</label>;
+  const helpOn = useFieldHelpEnabled();
+  const [tipOpen, setTipOpen] = useState(false);
+  const tip = helpOn ? fieldHelp(label) : null;
+  return (
+    <div className="field">
+      <div className="field-label-row">
+        <span>{label}</span>
+        {tip && (
+          <span className="field-help-wrap">
+            <button type="button" tabIndex={-1} className="field-help-btn"
+              aria-label={`راهنمای ${typeof label === 'string' ? label : 'این خانه'}`}
+              onMouseEnter={() => setTipOpen(true)} onMouseLeave={() => setTipOpen(false)}
+              onFocus={() => setTipOpen(true)} onBlur={() => setTipOpen(false)}
+              onClick={e => { e.preventDefault(); e.stopPropagation(); setTipOpen(o => !o); }}>؟</button>
+            {tipOpen && <span className="field-help-tip" role="tooltip">{tip}</span>}
+          </span>)}
+      </div>
+      {children}
+    </div>);
 }
 
 const modalStack: symbol[] = [];
