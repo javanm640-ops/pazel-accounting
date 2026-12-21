@@ -67,6 +67,20 @@ export const Empty = ({ text = 'داده‌ای ثبت نشده است' }: { tex
   <div className="empty"><Icon name="box" size={34} /><p>{text}</p></div>
 );
 
+/** صفحهٔ خالی: آیکون بزرگ خاکستری، یک جملهٔ کوتاه، یک دکمهٔ بزرگ برای اولین کار. متن از help.ts می‌آید. */
+export const EmptyState = ({ icon = 'box', text, button, onAction }: {
+  icon?: string; text: string; button?: string; onAction?: () => void;
+}) => (
+  <div className="empty-state">
+    <span className="empty-state-icon"><Icon name={icon} size={52} /></span>
+    <p>{text}</p>
+    {button && onAction && (
+      <button type="button" className="btn primary empty-state-btn" onClick={onAction}>
+        <Icon name="plus" size={18} />{button}
+      </button>)}
+  </div>
+);
+
 export const Badge = ({ kind, children }: any) => <span className={`badge ${kind ?? ''}`}>{children}</span>;
 
 /** value و onChange همیشه ریال صحیح‌اند؛ کاربر تومان می‌بیند و تومان وارد می‌کند. */
@@ -154,7 +168,7 @@ export function Confirm({ text, onYes, onClose }: { text: string; onYes: () => v
 }
 
 export interface Col<T> { key: string; title: string; render: (r: T) => React.ReactNode; sortVal?: (r: T) => number | string; className?: string; }
-export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowClass, onRowDoubleClick }: { cols: Col<T>[]; rows: T[]; emptyText?: string; rowClass?: (r: T) => string; onRowDoubleClick?: (r: T) => void }) {
+export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, empty, rowClass, onRowDoubleClick }: { cols: Col<T>[]; rows: T[]; emptyText?: string; empty?: React.ReactNode; rowClass?: (r: T) => string; onRowDoubleClick?: (r: T) => void }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -165,7 +179,7 @@ export function DataTable<T extends { id?: any }>({ cols, rows, emptyText, rowCl
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fa')) * sort.dir;
     });
   }, [rows, sort, cols]);
-  if (!Array.isArray(rows) || !rows.length) return <Empty text={emptyText} />;
+  if (!Array.isArray(rows) || !rows.length) return <>{empty ?? <Empty text={emptyText} />}</>;
   return (
     <div className="table-wrap"><table className="table">
       <thead><tr>{(Array.isArray(cols) ? cols : []).map(c => (

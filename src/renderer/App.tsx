@@ -26,6 +26,7 @@ import { localIsoDate } from '../shared/jalali';
 import { cleanIpcError } from '../shared/posUx';
 import { fixLinkFor, type FixLink } from '../shared/fixLinks';
 import { HelpPage, HelpPanel } from './Help';
+import { StartPage } from './pages/Start';
 import { pageHelp } from '../shared/help';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
@@ -132,6 +133,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'بررسی به‌روزرسانی', page: 'settings', intent: 'update' },
       { label: 'امنیت و وضعیت برنامه', page: 'settings', intent: 'security' },
     ] },
+    { key: 'start', label: 'شروع کار', icon: 'check', subs: [] },
     { key: 'help', label: 'آموزش', icon: 'book', subs: [] },
   ] },
 ];
@@ -492,6 +494,7 @@ export default function App() {
             : page === 'ledger' ? <LedgerPage s={store} />
             : page === 'ledger-std' ? <LedgerStandardPage s={store} intent={intent} />
             : page === 'reports' ? <ReportsPage s={store} intent={intent} />
+            : page === 'start' ? <StartPage s={store} />
             : page === 'help' ? <HelpPage goIntent={goIntent} />
             : <SettingsShell s={store} version={APP_VERSION} updateState={updateState} intent={intent} theme={theme} scanSound={scanSound} onToggleTheme={toggleTheme} onToggleScanSound={toggleScanSound} />}
           </ErrorBoundary>

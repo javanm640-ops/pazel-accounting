@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, DOC_FA, downloadCsv, exportPdf, faMoney, faNum, fileApi, METHOD_FA, rialsToToman, todayIso, type Store } from '../api';
 import { ROLE_FA } from '../../shared/auth';
 import { versionLabel } from '../buildInfo';
-import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { Badge, Card, Confirm, DataTable, Empty, EmptyState, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { toShamsi } from '../../shared/format';
 import { UpdateCard } from '../UpdatePanel';
@@ -121,7 +122,11 @@ export function PaymentsPage({ s, intent }: { s: Store; intent?: { type: string;
           <button className={tab === 'in' ? 'active' : ''} onClick={() => setTab('in')}>دریافت‌ها</button>
           <button className={tab === 'out' ? 'active' : ''} onClick={() => setTab('out')}>پرداخت‌ها و هزینه‌ها</button>
         </div>
-        <DataTable rows={rows} emptyText="تراکنشی ثبت نشده است" cols={[
+        <DataTable rows={rows} empty={tab === 'in'
+            ? <EmptyState icon="cash" text={EMPTY_STATES.receipts.text} button={EMPTY_STATES.receipts.button}
+                onAction={() => setForm('receipt')} />
+            : <EmptyState icon="wallet" text={EMPTY_STATES.expenses.text} button={EMPTY_STATES.expenses.button}
+                onAction={() => setForm('expense')} />} cols={[
           { key: 'date', title: 'تاریخ', sortVal: p => p.date_iso, render: p => toShamsi(p.date_iso) },
           { key: 'desc', title: 'شرح', render: p => `${DOC_FA[p.doc_type] ?? 'تراکنش'}${partyName(s, p.party_type, p.party_id) ? ' — ' + partyName(s, p.party_type, p.party_id) : ''}` },
           { key: 'method', title: 'نوع', render: p => <Badge kind={p.method === 'cash' ? 'ok' : p.method === 'cheque' ? 'warn' : 'info'}>{METHOD_FA[p.method] ?? p.method}</Badge> },

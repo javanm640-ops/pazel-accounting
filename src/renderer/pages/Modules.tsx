@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, rialsToToman, todayIso, type Store } from '../api';
 import { chequeCalendarMonth, filterCheques } from '../../shared/chequeFilters';
 import { JALALI_MONTHS, JALALI_WEEKDAYS, jalaliAddMonths, jalaliParts } from '../../shared/jalali';
-import { Badge, Card, Confirm, DataTable, Empty, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { Badge, Card, Confirm, DataTable, Empty, EmptyState, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
 import { formatQty, toShamsi } from '../../shared/format';
 import { normalizeChequeDashboard } from '../../shared/reportRows';
@@ -206,7 +207,13 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
               { key: 'ops', title: 'عملیات', render: ops },
             ]} /></>}
         </div>}
-        {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} emptyText="چکی در این وضعیت نیست"
+        {(tab === 'payable' || tab === 'receivable') && <DataTable rows={rows} empty={
+            !(s.cheques as any[]).some((c: any) => (c.direction ?? 'payable') === tab)
+              ? <EmptyState icon="cheque" text={EMPTY_STATES[tab === 'payable' ? 'chequesPayable' : 'chequesReceivable'].text}
+                  button={EMPTY_STATES[tab === 'payable' ? 'chequesPayable' : 'chequesReceivable'].button}
+                  onAction={() => setForm(tab)} />
+              : <EmptyState icon="search" text={EMPTY_STATES.filtered.text} button={EMPTY_STATES.filtered.button}
+                  onAction={() => { setQ(''); setStatus('all'); setFlt({ bankKey: '', partyId: 0, from: '', to: '', min: 0, max: 0 }); }} />}
           rowClass={(c: any) => c.status === 'bounced' || ['cancelled', 'lost'].includes(c.status) || (c.due_date_iso < todayIso() && !['paid', 'collected'].includes(c.status)) ? 'row-overdue'
             : c.due_date_iso <= localIsoDate(new Date(Date.now() + 7 * 86400000)) && !['paid', 'collected'].includes(c.status) ? 'row-due-soon'
             : c.direction === 'receivable' ? 'row-info' : ''} cols={[
@@ -225,7 +232,8 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             <button className="btn primary" onClick={() => setForm('book')}><Icon name="plus" size={16} />دسته‌چک جدید</button>
             <span className="muted">صدور چک فقط از برگ سفید همین دسته‌ها ممکن است.</span>
           </div>
-          <DataTable rows={books} emptyText="دسته‌چکی ثبت نشده است" cols={[
+          <DataTable rows={books} empty={<EmptyState icon="cheque" text={EMPTY_STATES.chequeBooks.text}
+              button={EMPTY_STATES.chequeBooks.button} onAction={() => setForm('book')} />} cols={[
             { key: 'bank', title: 'حساب بانکی', render: (b: any) => b.bank_account_name },
             { key: 'series', title: 'سری', render: (b: any) => b.series ?? '—' },
             { key: 'range', title: 'از شماره تا شماره', render: (b: any) => `${b.first_number} تا ${b.last_number}` },
@@ -247,7 +255,10 @@ export function ChequesFullPage({ s, intent }: { s: Store; intent?: { type: stri
             <button className="btn" onClick={() => setForm('account')}><Icon name="plus" size={16} />حساب بانکی ما</button>
             <button className="btn" onClick={() => setForm('bank')}><Icon name="plus" size={16} />بانک جدید</button>
           </div>
-          <DataTable rows={ownAccounts.length ? ownAccounts : s.banks} emptyText="حسابی نیست؛ با دکمهٔ «حساب بانکی ما» بسازید" cols={[
+          {!(ownAccounts.length ? ownAccounts : s.banks).some((b: any) => b.kind === 'bank') &&
+            <EmptyState icon="wallet" text={EMPTY_STATES.banks.text}
+              button={EMPTY_STATES.banks.button} onAction={() => setForm('account')} />}
+          <DataTable rows={ownAccounts.length ? ownAccounts : s.banks} emptyText="" cols={[
             { key: 'name', title: 'حساب ما', render: (b: any) => b.name },
             { key: 'branch', title: 'شعبه', render: (b: any) => b.branch_name ?? '—' },
             { key: 'acc', title: 'شماره حساب', render: (b: any) => b.account_number ?? '—' },

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, asArray, faMoney, faNum, type Store } from '../api';
-import { Badge, Card, DataTable, Field, Icon } from '../ui';
+import { Badge, Card, DataTable, EmptyState, Field, Icon } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { formatQty, toShamsi } from '../../shared/format';
 import { DEFAULT_SYNC_BASE_URL } from '../../shared/siteSync';
 import { shippingMethodFa } from '../../shared/siteSection';
@@ -237,7 +238,8 @@ export function SiteOrdersPanel({ s, compact = false }: { s: Store; compact?: bo
         : <button className="btn primary" disabled={busy === 'pull'} onClick={() => void pullOrders()}>
             <Icon name="download" size={16} />{busy === 'pull' ? 'در حال دریافت…' : 'دریافت سفارش‌های سایت'}</button>}>
       {!visible.length
-        ? <p className="muted">سفارشی از سایت دریافت نشده است. با دکمهٔ «دریافت سفارش‌های سایت» سفارش‌های پرداخت‌شده اینجا می‌آیند؛ نیازی به فعال بودن همگام‌سازی خودکار نیست.</p>
+        ? <EmptyState icon="cart" text={EMPTY_STATES.siteOrders.text} button={EMPTY_STATES.siteOrders.button}
+            onAction={() => void pullOrders()} />
         : <div style={{ display: 'grid', gap: 12 }}>
           {visible.map(o => (
             <div key={o.site_order_id} className="glass" style={{ padding: 12, borderRadius: 14 }}>

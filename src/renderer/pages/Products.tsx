@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, asArray, downloadCsv, exportPdf, faMoney, faNum, isLow, rialsToToman, type Party, type Product, type Store } from '../api';
-import { Badge, Card, CategorySelect, Confirm, DataTable, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
+import { Badge, Card, CategorySelect, Confirm, DataTable, EmptyState, Field, Icon, Modal, MoneyInput, ProductThumb, SearchBox } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { formatQty, toShamsi } from '../../shared/format';
 import { ReceiptPreview } from './Sale';
 import { PartyForm } from './PartyForm';
@@ -166,7 +167,8 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
                 <div className="muted" style={{ marginTop: 6 }}>برای دیدن کالاها کلیک کنید</div>
               </button>))}
           </div>
-        ) : <p className="muted">دسته‌بندی‌ای نیست؛ در تنظیمات ← همگام‌سازی سایت، «دریافت محصولات از سایت» را بزنید تا دسته‌بندی‌ها با عکسشان بیایند.</p>
+        ) : <EmptyState icon="box" text={EMPTY_STATES.categories.text} button={EMPTY_STATES.categories.button}
+            onAction={() => { setView('products'); setForm({}); }} />
       ) : (<>
       {selected.size > 0 && <div className="row" style={{ marginBottom: 12 }}>
         <span className="chip">{faNum(selected.size)} کالا انتخاب شده</span>
@@ -178,7 +180,10 @@ export function ProductsPage({ s, warehouseOnly, intent }: { s: Store; warehouse
         }}>انتقال گروهی</button>
         <button className="btn ghost" onClick={() => setSelected(new Set())}>لغو انتخاب</button>
       </div>}
-      <DataTable rows={rows} emptyText="کالایی پیدا نشد" rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
+      <DataTable rows={rows} empty={s.products.length === 0
+          ? <EmptyState icon="box" text={EMPTY_STATES.products.text} button={EMPTY_STATES.products.button} onAction={() => setForm({})} />
+          : <EmptyState icon="search" text={EMPTY_STATES.filtered.text} button={EMPTY_STATES.filtered.button}
+              onAction={() => { setQ(''); setFilter('all'); setCatFilter(0); }} />} rowClass={p => p.stockQty <= 0 ? 'row-critical' : isLow(p) ? 'low' : ''} cols={[
         { key: 'name', title: 'کالا', sortVal: p => p.name, render: p => <div className="product-cell">
           <input type="checkbox" checked={selected.has(p.id)} aria-label="انتخاب کالا"
             onChange={e => setSelected(prev => { const n = new Set(prev); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} />
@@ -241,7 +246,11 @@ export function PartiesPage({ s, intent }: { s: Store; intent?: { type: string; 
         </div>
         <SearchBox value={q} onChange={setQ} placeholder="جست‌وجو با نام یا تلفن…" />
       </div>
-      <DataTable rows={list} emptyText={tab === 'customer' ? 'مشتری ثبت نشده است' : 'تأمین‌کننده‌ای ثبت نشده است'} cols={[
+      <DataTable rows={list} empty={(tab === 'customer' ? s.customers : s.suppliers).length === 0
+          ? <EmptyState icon="users" text={EMPTY_STATES[tab === 'customer' ? 'customers' : 'suppliers'].text}
+              button={EMPTY_STATES[tab === 'customer' ? 'customers' : 'suppliers'].button} onAction={() => setForm({})} />
+          : <EmptyState icon="search" text={EMPTY_STATES.filtered.text} button={EMPTY_STATES.filtered.button}
+              onAction={() => setQ('')} />} cols={[
         { key: 'name', title: 'نام', sortVal: p => p.name, render: p => <div><strong>{p.name}</strong>
           <div className="muted">{p.party_type === 'company' ? 'حقوقی' : 'حقیقی'}{p.active === 0 ? ' — غیرفعال' : ''}
           {p.contact_name ? ` — رابط: ${p.contact_name}` : ''}</div></div> },

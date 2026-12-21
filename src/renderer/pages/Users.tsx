@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, asArray, type Store } from '../api';
-import { Badge, Card, Confirm, DataTable, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { Badge, Card, Confirm, DataTable, EmptyState, Field, Icon, Modal, MoneyInput, SearchBox } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { PERMISSION_ACTIONS, PERMISSION_MODULES, SENSITIVE_PERMISSIONS, permKey } from '../../shared/auth';
 import { toShamsi } from '../../shared/format';
 
@@ -133,7 +134,11 @@ export function UsersPage({ s }: { s: Store }) {
               <option value="">همهٔ وضعیت‌ها</option><option value="1">فعال</option><option value="0">غیرفعال</option>
             </select>
           </div>
-          <DataTable rows={shownUsers} emptyText="کاربری نیست" cols={[
+          <DataTable rows={shownUsers} empty={users.length === 0
+              ? <EmptyState icon="users" text={EMPTY_STATES.users.text} button={EMPTY_STATES.users.button}
+                  onAction={() => setEditUser({})} />
+              : <EmptyState icon="search" text={EMPTY_STATES.filtered.text} button={EMPTY_STATES.filtered.button}
+                  onAction={() => { setQ(''); setRoleFilter(''); setStatusFilter(''); }} />} cols={[
             { key: 'name', title: 'نام کاربر', render: (u: any) => (
               <span><strong>{u.name}</strong>
                 {s.currentUser?.id === u.id && <Badge kind="info">شما</Badge>}
@@ -162,7 +167,8 @@ export function UsersPage({ s }: { s: Store }) {
         </>}
 
         {tab === 'roles' && (
-          <DataTable rows={roles} emptyText="نقشی نیست" cols={[
+          <DataTable rows={roles} empty={<EmptyState icon="users" text={EMPTY_STATES.roles.text}
+              button={EMPTY_STATES.roles.button} onAction={() => setEditRole({ permissions: [] })} />} cols={[
             { key: 'name', title: 'نقش', render: (r: any) => (
               <span><strong>{r.name}</strong>{r.is_system && <Badge kind="info">پیش‌فرض</Badge>}</span>) },
             { key: 'users', title: 'کاربران', render: (r: any) => r.user_count },

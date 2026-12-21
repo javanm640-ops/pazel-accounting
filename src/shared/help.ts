@@ -395,6 +395,12 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     tips: ['در هر صفحه با F1 راهنمای همان صفحه کنار کار باز می‌شود.', 'علامت «؟» کنار خانه‌ها را می‌شود از «تنظیمات ← ظاهر و صدا» خاموش کرد.'],
     articles: ['first-day', 'shortcuts'],
   },
+  'start': {
+    title: 'شروع کار', what: 'هشت قدم آماده‌سازی فروشگاه، به ترتیب. تیک هر قدم خودش از اطلاعات واقعی برنامه زده می‌شود.',
+    steps: ['قدم‌ها را از بالا به پایین انجام دهید.', 'دکمهٔ «انجام بده» شما را به همان صفحه می‌برد.', 'بعد از انجام هر قدم، به همین صفحه برگردید و تیکش را ببینید.'],
+    tips: ['لازم نیست همه را یک روزه تمام کنید؛ برنامه وسط راه هم کار می‌کند.'],
+    articles: ['first-day'],
+  },
 };
 
 // ---------------------------------------------------------------- لایهٔ ۳: آموزش‌ها
@@ -471,6 +477,43 @@ export const ARTICLES: HelpArticle[] = [
 ];
 
 function PAGE_HELP_STEPS_SALE(): string[] { return PAGE_HELP['sale'].steps; }
+
+
+// ---------------------------------------------------------------- صفحه‌های خالی و شروع کار
+/** متن صفحهٔ خالی هر فهرست: یک جملهٔ کوتاه و نام دکمهٔ اولین کار. */
+export interface EmptyStateText { text: string; button: string; }
+export const EMPTY_STATES: Record<string, EmptyStateText> = {
+  products: { text: 'هنوز کالایی ثبت نشده است.', button: 'افزودن اولین کالا' },
+  categories: { text: 'هنوز دسته‌بندی‌ای ساخته نشده است.', button: 'افزودن اولین کالا' },
+  customers: { text: 'هنوز مشتری‌ای ثبت نشده است.', button: 'افزودن اولین مشتری' },
+  suppliers: { text: 'هنوز تأمین‌کننده‌ای ثبت نشده است.', button: 'افزودن اولین تأمین‌کننده' },
+  chequesPayable: { text: 'هنوز چک پرداختی ثبت نشده است.', button: 'ثبت اولین چک پرداختی' },
+  chequesReceivable: { text: 'هنوز چک دریافتی ثبت نشده است.', button: 'ثبت اولین چک دریافتی' },
+  chequeBooks: { text: 'هنوز دسته‌چکی ثبت نشده است.', button: 'افزودن اولین دسته‌چک' },
+  banks: { text: 'هنوز حساب بانکی ساخته نشده است.', button: 'ساختن اولین حساب بانکی' },
+  users: { text: 'هنوز کاربری ساخته نشده است.', button: 'افزودن اولین کاربر' },
+  roles: { text: 'هنوز نقشی ساخته نشده است.', button: 'افزودن اولین نقش' },
+  siteOrders: { text: 'هنوز سفارشی از سایت نیامده است.', button: 'دریافت سفارش‌های سایت' },
+  receipts: { text: 'هنوز دریافتی ثبت نشده است.', button: 'ثبت اولین دریافت' },
+  expenses: { text: 'هنوز هزینه‌ای ثبت نشده است.', button: 'ثبت اولین هزینه' },
+  filtered: { text: 'با این جست‌وجو چیزی پیدا نشد.', button: 'پاک کردن جست‌وجو' },
+};
+
+/** قدم‌های چک‌لیست «شروع کار»؛ تیک هر قدم از دادهٔ واقعی برنامه می‌آید. */
+export interface StartStepText { id: string; title: string; what: string; page: string; intent?: string; }
+export const START_STEPS: StartStepText[] = [
+  { id: 'store', title: 'اطلاعات فروشگاه و چاپ آزمایشی', what: 'تلفن فروشگاه را بزنید و یک فیش آزمایشی چاپ کنید.', page: 'sale' },
+  { id: 'users', title: 'کاربران', what: 'نام و رمز هر کاربر را درست کنید.', page: 'settings', intent: 'users' },
+  { id: 'bank', title: 'بانک و صندوق', what: 'حساب بانکی فروشگاه را بسازید؛ صندوق آماده است.', page: 'cheques', intent: 'banks' },
+  { id: 'products', title: 'کالاها', what: 'کالاها را بسازید یا از سایت بیاورید.', page: 'products', intent: 'new-product' },
+  { id: 'stock', title: 'موجودی اول دوره', what: 'موجودی روز اول هر کالا را وارد کنید.', page: 'ledger-std', intent: 'ledger:opening' },
+  { id: 'balances', title: 'مانده‌حساب‌ها و چک‌های باز', what: 'بدهی‌ها، طلب‌ها و چک‌های باز را وارد کنید.', page: 'ledger-std', intent: 'ledger:opening' },
+  { id: 'test-sale', title: 'فروش آزمایشی و ابطال آن', what: 'یک فروش آزمایشی بزنید و بعد باطلش کنید.', page: 'sale' },
+  { id: 'backup', title: 'پشتیبان‌گیری', what: 'یک پشتیبان بگیرید و جایی امن نگه دارید.', page: 'settings', intent: 'backup' },
+];
+export const START_PROGRESS = (done: number, total: number) => `${done} از ${total} قدم انجام شده`;
+export const START_DO = 'انجام بده';
+export const START_DONE_ALL = 'همهٔ قدم‌ها انجام شده است. آفرین!';
 
 // ---------------------------------------------------------------- جست‌وجو و دسترسی
 /** یکسان‌سازی نوشتار: ي/ی، ك/ک، نیم‌فاصله، اعراب، اعداد فارسی و عربی، حروف بزرگ. */

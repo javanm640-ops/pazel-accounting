@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, asArray, faMoney, faNum, parseNum, type Store } from '../api';
-import { Badge, Card, DataTable, Empty, Field, Icon, SearchBox } from '../ui';
+import { Badge, Card, DataTable, Empty, EmptyState, Field, Icon, SearchBox } from '../ui';
+import { EMPTY_STATES } from '../../shared/help';
 import { toShamsi } from '../../shared/format';
 import {
   PUZZLE_TIME_MODES, shippingMethodFa, siteOrderStatusFa,
@@ -102,9 +103,11 @@ export function SiteShippingPage({ s }: { s: Store }) {
         <span className="chip">{faNum(visible.length)} سفارش</span>
       </div>
       {!orders.length
-        ? <Empty text="سفارشی از سایت دریافت نشده است؛ اول با دکمهٔ «دریافت سفارش‌های سایت» سفارش‌ها را بگیرید" />
+        ? <EmptyState icon="truck" text={EMPTY_STATES.siteOrders.text} button={EMPTY_STATES.siteOrders.button}
+            onAction={() => void pull()} />
         : !visible.length
-          ? <Empty text="سفارشی با این فیلتر نیست" />
+          ? <EmptyState icon="search" text={EMPTY_STATES.filtered.text} button={EMPTY_STATES.filtered.button}
+              onAction={() => setFilter('all')} />
           : <DataTable rows={visible} emptyText="" cols={[
             { key: 'order', title: 'سفارش سایت', render: (o: any) => (
               <div><strong>{o.site_order_id}</strong>
