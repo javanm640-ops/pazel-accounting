@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ARTICLES, FIELD_HELP, PAGE_HELP, articleById, fieldHelp, fieldKey, pageHelp, searchHelp } from '../src/shared/help';
+import { ARTICLES, CONFUSING_FIELDS, EMPTY_STATES, FIELD_HELP, HELP_TOP_TASKS, PAGE_HELP, START_STEPS, TOURS, articleById, fieldHelp, fieldHelpIcon, fieldKey, pageHelp, searchHelp } from '../src/shared/help';
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.tsx') ? [path.join(dir, e.name)] : []);
@@ -61,5 +61,38 @@ describe('آموزش‌ها', () => {
   it('plain language: no English jargon, money in toman, no rial', () => {
     const all = JSON.stringify([FIELD_HELP, PAGE_HELP, ARTICLES]);
     expect(all).not.toMatch(/ریال|database|journal|ledger entry|IPC|API key/i);
+  });
+});
+
+describe('خلوت کردن راهنما و خوانایی متن‌ها', () => {
+  it('«؟» فقط کنار خانه‌های گیج‌کننده است', () => {
+    expect(fieldHelpIcon('تخفیف درصدی ٪')).toBe(true);
+    expect(fieldHelpIcon('سررسید چک')).toBe(true);
+    expect(fieldHelpIcon('شناسه صیادی (۱۶ رقم)')).toBe(true);
+    expect(fieldHelpIcon('نام')).toBe(false);
+    expect(fieldHelpIcon('موبایل')).toBe(false);
+    expect(fieldHelpIcon('تلفن')).toBe(false);
+    for (const f of CONFUSING_FIELDS) expect(FIELD_HELP[f], f).toBeTruthy();
+    expect(CONFUSING_FIELDS.length).toBeLessThan(Object.keys(FIELD_HELP).length / 2);
+  });
+  it('پنج کار پرتکرار صفحهٔ آموزش به صفحهٔ واقعی می‌روند', () => {
+    expect(HELP_TOP_TASKS.map(t => t.label)).toEqual(['فروش', 'خرید', 'ثبت چک', 'پشتیبان‌گیری', 'گزارش فروش']);
+    for (const t of HELP_TOP_TASKS) expect(PAGE_HELP[t.page], t.id).toBeTruthy();
+  });
+  it('هر جملهٔ راهنما کمتر از ۱۵ کلمه است', () => {
+    const texts: string[] = [
+      ...Object.values(FIELD_HELP),
+      ...Object.values(PAGE_HELP).flatMap(p => [p.what, ...p.steps, ...(p.tips ?? [])]),
+      ...ARTICLES.flatMap(a => [...a.steps, ...(a.tips ?? [])]),
+      ...Object.values(EMPTY_STATES).map(e => e.text),
+      ...START_STEPS.map(x => x.what),
+      ...TOURS.flatMap(t => t.steps.map(x => x.text)),
+    ];
+    const bad: string[] = [];
+    for (const t of texts) for (const sent of t.split(/[.!؟]/)) {
+      const words = sent.trim().split(/\s+/).filter(Boolean);
+      if (words.length >= 15) bad.push(`${words.length}: ${sent.trim()}`);
+    }
+    expect(bad).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ARTICLES, articleById, pageHelp, searchHelp, tourByArticle, tourForPage, TOUR_BUTTON, type HelpArticle } from '../shared/help';
+import { ARTICLES, articleById, pageHelp, searchHelp, tourByArticle, tourForPage, TOUR_BUTTON, HELP_EMPTY_SEARCH, HELP_FIELD_TITLE, HELP_GROUP_COUNT, HELP_GROUP_ICONS, HELP_SEARCH_PLACEHOLDER, HELP_TOP_TASKS, HELP_TOP_TITLE, type HelpArticle } from '../shared/help';
 import { startTour } from './Tour';
 import { Card, Icon, SearchBox } from './ui';
 
@@ -38,9 +38,10 @@ export function ArticleBody({ article, goIntent, onClose }: {
 }
 
 /** پنل کناری راهنمای صفحهٔ جاری (F1 یا دکمهٔ «راهنما»)؛ کنار کار باز می‌ماند. */
-export function HelpPanel({ page, intent, goIntent, onClose }: {
+export function HelpPanel({ page, intent, fieldHelpInfo, goIntent, onClose }: {
   page: string;
   intent?: string | null;
+  fieldHelpInfo?: { label: string; text: string } | null;
   goIntent: (page: string, intent?: string) => void;
   onClose: () => void;
 }) {
@@ -58,6 +59,11 @@ export function HelpPanel({ page, intent, goIntent, onClose }: {
         </button>
       </div>
       <div className="help-panel-body">
+        {fieldHelpInfo && (
+          <div className="help-field-box">
+            <h4 className="help-subhead">{HELP_FIELD_TITLE}: {fieldHelpInfo.label}</h4>
+            <p className="help-what">{fieldHelpInfo.text}</p>
+          </div>)}
         <p className="help-what">{help.what}</p>
         {tour && (
           <button type="button" className="btn primary help-tour-btn"
@@ -121,18 +127,30 @@ export function HelpPage({ goIntent }: { goIntent: (page: string, intent?: strin
   return (
     <div className="help-page">
       <Card title="آموزش" icon="book">
-        <SearchBox value={q} onChange={setQ} placeholder="دنبال چه کاری هستید؟ مثلاً: مرجوعی، چک برگشت، چاپگر…" />
+        <div className="help-search-big">
+          <SearchBox value={q} onChange={setQ} placeholder={HELP_SEARCH_PLACEHOLDER} />
+        </div>
         {results !== null && (
           results.length
             ? <div className="help-article-list" style={{ marginTop: 12 }}>{results.map(renderArticle)}</div>
-            : <p className="help-empty">آموزشی با این واژه پیدا نشد؛ یک واژهٔ ساده‌تر امتحان کنید.</p>
+            : <p className="help-empty">{HELP_EMPTY_SEARCH}</p>
         )}
       </Card>
+      {results === null && (
+        <Card title={HELP_TOP_TITLE} icon="zap">
+          <div className="help-top-tasks">
+            {HELP_TOP_TASKS.map(t => (
+              <button key={t.id} type="button" className="help-top-task"
+                onClick={() => goIntent(t.page, t.intent)}>
+                <Icon name={t.icon} size={26} /><span>{t.label}</span>
+              </button>))}
+          </div>
+        </Card>)}
       {results === null && GROUPS.map(group => {
         const items = ARTICLES.filter(a => a.group === group);
         if (!items.length) return null;
         return (
-          <Card key={group} title={group} icon="book">
+          <Card key={group} title={`${group} — ${HELP_GROUP_COUNT(items.length.toLocaleString('fa-IR'))}`} icon={HELP_GROUP_ICONS[group]}>
             <div className="help-article-list">{items.map(renderArticle)}</div>
           </Card>);
       })}

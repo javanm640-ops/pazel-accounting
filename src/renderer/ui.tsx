@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fmtInput, parseTomanToRials, readAttachment } from './api';
-import { fieldHelp } from '../shared/help';
+import { fieldHelp, fieldHelpIcon } from '../shared/help';
 
 const paths: Record<string, string> = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -112,9 +112,9 @@ export function useFieldHelpEnabled(): boolean {
 export function Field({ label, children, tour }: any) {
   const helpOn = useFieldHelpEnabled();
   const [tipOpen, setTipOpen] = useState(false);
-  const tip = helpOn ? fieldHelp(label) : null;
+  const tip = helpOn && fieldHelpIcon(label) ? fieldHelp(label) : null;
   return (
-    <div className="field" data-tour={tour}>
+    <div className="field" data-tour={tour} data-field-label={typeof label === 'string' ? label : undefined}>
       <div className="field-label-row">
         <span>{label}</span>
         {tip && (

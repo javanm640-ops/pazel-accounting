@@ -9,7 +9,8 @@ const css = fs.readFileSync('src/renderer/styles.css', 'utf8');
 
 describe('رابط آموزش داخل برنامه', () => {
   it('«؟» کنار خانه: دکمهٔ جدا، بدون Tab و بدون ثبت فرم', () => {
-    expect(ui).toContain('fieldHelp(label)');
+    expect(ui).toContain('fieldHelpIcon(label)');
+    expect(ui).toContain('data-field-label');
     expect(ui).toContain('type="button" tabIndex={-1} className="field-help-btn"');
     expect(ui).toContain('onMouseEnter');
     expect(ui).toContain('onFocus');
@@ -24,6 +25,8 @@ describe('رابط آموزش داخل برنامه', () => {
     expect(app).toContain('؟ راهنما');
     expect(app).toContain('<HelpPanel page={page} intent={intent?.type}');
     expect(help).toContain('pageHelp(page, intent)');
+    expect(app).toContain("closest?.('.field')");
+    expect(help).toContain('fieldHelpInfo');
     expect(help).toContain('className="glass help-panel"');
   });
   it('نوار اولین ورود هر صفحه فقط یک بار', () => {
@@ -44,5 +47,16 @@ describe('رابط آموزش داخل برنامه', () => {
     expect(app).toContain('آموزش کامل');
     expect(css).toContain('.help-panel-body{overflow-y:auto;padding:14px 16px 18px;font-size:14px');
     expect(css).toContain('html[data-theme="dark"] .help-article');
+  });
+});
+
+describe('صفحهٔ آموزش خلوت', () => {
+  it('جست‌وجوی بزرگ، پنج کار پرتکرار و دسته با آیکون و تعداد', () => {
+    expect(help).toContain('help-search-big');
+    expect(help).toContain('HELP_TOP_TASKS');
+    expect(help).toContain('HELP_GROUP_ICONS[group]');
+    expect(help).toContain('HELP_GROUP_COUNT');
+    expect(css).toContain('.help-top-task');
+    expect(css).toContain('html[data-theme="dark"] .help-top-task');
   });
 });

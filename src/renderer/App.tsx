@@ -27,7 +27,7 @@ import { cleanIpcError } from '../shared/posUx';
 import { fixLinkFor, type FixLink } from '../shared/fixLinks';
 import { HelpPage, HelpPanel } from './Help';
 import { StartPage } from './pages/Start';
-import { pageHelp } from '../shared/help';
+import { fieldHelp, pageHelp } from '../shared/help';
 
 type Sub = { label: string; page: string; intent?: string; tone?: 'return' | 'warn' | 'info' };
 type NavItem = { key: string; label: string; icon: string; badge?: string; subs: Sub[] };
@@ -163,6 +163,7 @@ export default function App() {
   const [searchData, setSearchData] = useState<any>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [helpPanel, setHelpPanel] = useState(false);
+  const [fieldHelpInfo, setFieldHelpInfo] = useState<{ label: string; text: string } | null>(null);
   const [helpSeenTick, setHelpSeenTick] = useState(0);
   const [calcOpen, setCalcOpen] = useState(false);
   const [auth, setAuth] = useState<any>(null);
@@ -293,14 +294,24 @@ export default function App() {
         // از v0.43.12 ثبت و چاپ فروش با F2 است؛ F9 فقط به صفحهٔ فروش می‌برد.
         e.preventDefault();
         if (page !== 'sale') setPage('sale');
-      } else if (e.key === 'F1') { e.preventDefault(); setHelpPanel(o => !o); }
+      } else if (e.key === 'F1') {
+        e.preventDefault();
+        if (helpPanel) { setHelpPanel(false); setFieldHelpInfo(null); }
+        else {
+          const el = document.activeElement as HTMLElement | null;
+          const label = el?.closest?.('.field')?.getAttribute('data-field-label');
+          const text = label ? fieldHelp(label) : null;
+          setFieldHelpInfo(label && text ? { label, text } : null);
+          setHelpPanel(true);
+        }
+      }
       else if (e.key === 'F11') { e.preventDefault(); setCalcOpen(o => !o); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setGlobalSearch(true); }
-      else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); setHelpPanel(false); }
+      else if (e.key === 'Escape') { setGlobalSearch(false); setShowPrint(false); setHelpPanel(false); setFieldHelpInfo(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [page, quick]);
+  }, [page, quick, helpPanel]);
 
   const goIntent = useCallback((pg: string, intentType?: string) => {
     setPage(pg);
@@ -499,7 +510,7 @@ export default function App() {
             : <SettingsShell s={store} version={APP_VERSION} updateState={updateState} intent={intent} theme={theme} scanSound={scanSound} onToggleTheme={toggleTheme} onToggleScanSound={toggleScanSound} />}
           </ErrorBoundary>
         </main>
-        {helpPanel && <HelpPanel page={page} intent={intent?.type} goIntent={goIntent} onClose={() => setHelpPanel(false)} />}
+        {helpPanel && <HelpPanel page={page} intent={intent?.type} fieldHelpInfo={fieldHelpInfo} goIntent={goIntent} onClose={() => { setHelpPanel(false); setFieldHelpInfo(null); }} />}
         </div>
       </div>
 
